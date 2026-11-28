@@ -1,0 +1,179 @@
+/**
+ * The Stripe webhook handlers that change a sponsor ad: activation (subscription created),
+ * cancellation (subscription deleted) and renewal (a paid invoice).
+ *
+ * Moved from `webhook-dispatch.ts` (T-2924), which builds them with `sponsorAdService` and calls
+ * them for both Stripe routes. The dispatch imports the database, so it cannot be loaded under
+ * `tsx --test`; here the service is handed in, and the handlers are tested with an in-memory one
+ * (`__tests__/sponsor-ad-webhook.spec.ts`). Kept free of DB / email imports.
+ */
+
+import { assertRelayFulfilment } from '@/lib/payment/relay-fulfilment';
+import { readSponsorAdMarker } from '@/lib/payment/sponsor-ad-event';
+import {
+	sponsorAdActivationDecision,
+	sponsorAdCancellationDecision,
+	sponsorAdRenewalDecision
+} from '@/lib/payment/sponsor-ad-lifecycle';
+import { extractProviderSubscriptionId } from '@/lib/payment/stripe-payload-refs';
+
+/** The fields of a sponsor ad these handlers read. */
+export interface SponsorAdWebhookRecord {
+	status: string;
+	subscriptionId?: string | null;
+}
+
+/** The `sponsorAdService` methods the Stripe webhook calls. */
+export interface SponsorAdWebhookService {
+	getSponsorAdById(id: string): Promise<SponsorAdWebhookRecord | null>;
+	confirmPayment(id: string, subscriptionId?: string, customerId?: string): Promise<unknown>;
+	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
+	renewSponsorAd(id: string): Promise<unknown>;
+}
+
+/**
+ * The sponsor ad id an event should act on, or null after logging why it cannot act.
+ *
+ * A Stripe retry carries the SAME payload, so an event whose metadata names no ad, or
+ * names two different ads, can never be fulfilled by retrying it: the caller acknowledges
+ * it (and the loud log line is the reconciliation hook) instead of answering 502, which
+ * the platform would relay to Stripe as a retry for about three days.
+ */
+function sponsorAdIdToActOn(data: Record<string, unknown>, action: string): string | null {
+	const marker = readSponsorAdMarker(data);
+	if (marker?.sponsorAdId) return marker.sponsorAdId;
+	const why = marker?.conflict ? 'its metadata names more than one sponsor ad' : 'its metadata names no sponsor ad';
+	console.error(
+		`❌ Sponsor ad ${action} not applied to ${String(data.id ?? 'unknown object')}: ${why}. Acknowledged, because a retry carries the same metadata — reconcile it by hand.`
+	);
+	return null;
+}
+
+/**
+ * Log an acknowledged sponsor-ad event whose ad cannot take the action, with everything an
+ * operator needs to reconcile it in Stripe (the ad, its status, the subscription).
+ */
+function acknowledgeSponsorAdStatus(
+	action: string,
+	sponsorAdId: string,
+	status: string | null | undefined,
+	data: Record<string, unknown>
+): void {
+	const subscription = extractProviderSubscriptionId(data) ?? String(data.id ?? 'unknown');
+	console.error(
+		`❌ Sponsor ad ${action} not applied: ad ${sponsorAdId} is ${status ?? 'not found'} (subscription ${subscription}). Acknowledged without changes — if Stripe is still billing it, cancel the subscription in Stripe.`
+	);
+}
+
+export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookService) {
+	/**
+	 * Handle sponsor ad subscription created/payment succeeded
+	 * Activates the sponsor ad after successful payment
+	 */
+	async function handleSponsorAdActivation(data: Record<string, unknown>): Promise<void> {
+		const sponsorAdId = sponsorAdIdToActOn(data, 'activation');
+		if (!sponsorAdId) return;
+
+		try {
+			const subscriptionId = data.id as string;
+			const customerId = data.customer as string;
+
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			if (sponsorAdActivationDecision(existing?.status) !== 'act') {
+				// Already confirmed (a duplicate delivery), moved on, or gone: confirmPayment would
+				// throw, and no retry can change that.
+				acknowledgeSponsorAdStatus('activation', sponsorAdId, existing?.status, data);
+				return;
+			}
+
+			console.log(`🔄 Confirming payment for sponsor ad: ${sponsorAdId}`);
+
+			const confirmedAd = await sponsorAds.confirmPayment(sponsorAdId, subscriptionId, customerId);
+
+			if (confirmedAd) {
+				console.log(`✅ Sponsor ad payment confirmed, now pending admin review: ${sponsorAdId}`);
+			} else {
+				console.error(`❌ Failed to confirm sponsor ad payment: ${sponsorAdId}`);
+				assertRelayFulfilment(false, 'sponsor ad activation');
+			}
+		} catch (error) {
+			console.error('❌ Error activating sponsor ad:', error);
+			throw error;
+		}
+	}
+
+	/**
+	 * Handle sponsor ad subscription cancelled
+	 * Cancels the sponsor ad. Idempotent: an ad that is already cancelled, expired or
+	 * rejected is acknowledged (cancelSponsorAd would throw, and a retry cannot change it).
+	 */
+	async function handleSponsorAdCancellation(data: Record<string, unknown>): Promise<void> {
+		const sponsorAdId = sponsorAdIdToActOn(data, 'cancellation');
+		if (!sponsorAdId) return;
+
+		try {
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			if (sponsorAdCancellationDecision(existing?.status) !== 'act') {
+				console.log(
+					`📢 Sponsor ad ${sponsorAdId} is already ${existing?.status ?? 'gone'}; subscription deletion acknowledged without changes`
+				);
+				return;
+			}
+
+			console.log(`🔄 Cancelling sponsor ad: ${sponsorAdId}`);
+
+			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Subscription cancelled');
+
+			if (cancelledAd) {
+				console.log(`✅ Sponsor ad cancelled successfully: ${sponsorAdId}`);
+			} else {
+				console.error(`❌ Failed to cancel sponsor ad: ${sponsorAdId}`);
+				assertRelayFulfilment(false, 'sponsor ad cancellation');
+			}
+		} catch (error) {
+			console.error('❌ Error cancelling sponsor ad:', error);
+			throw error;
+		}
+	}
+
+	/**
+	 * Handle sponsor ad subscription renewal
+	 * Extends the sponsor ad end date.
+	 *
+	 * A cancelled or rejected ad whose subscription still bills (nothing in the app cancels
+	 * the Stripe subscription) is acknowledged with a loud log, not renewed and not retried.
+	 * An ad still pending payment or review stays retryable: that status can still change.
+	 */
+	async function handleSponsorAdRenewal(data: Record<string, unknown>): Promise<void> {
+		const sponsorAdId = sponsorAdIdToActOn(data, 'renewal');
+		if (!sponsorAdId) return;
+
+		try {
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			const decision = sponsorAdRenewalDecision(existing?.status);
+			if (decision === 'acknowledge') {
+				acknowledgeSponsorAdStatus('renewal', sponsorAdId, existing?.status, data);
+				return;
+			}
+			if (decision === 'retry') {
+				throw new Error(`sponsor ad renewal: ad ${sponsorAdId} is still ${existing?.status}; retry later`);
+			}
+
+			console.log(`🔄 Renewing sponsor ad: ${sponsorAdId}`);
+
+			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId);
+
+			if (renewedAd) {
+				console.log(`✅ Sponsor ad renewed successfully: ${sponsorAdId}`);
+			} else {
+				console.error(`❌ Failed to renew sponsor ad: ${sponsorAdId}`);
+				assertRelayFulfilment(false, 'sponsor ad renewal');
+			}
+		} catch (error) {
+			console.error('❌ Error renewing sponsor ad:', error);
+			throw error;
+		}
+	}
+
+	return { handleSponsorAdActivation, handleSponsorAdCancellation, handleSponsorAdRenewal };
+}
