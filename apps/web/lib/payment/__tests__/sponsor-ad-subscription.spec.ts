@@ -190,7 +190,10 @@ test('the in-app cancel routes opt in; the webhook-driven cancels do not', () =>
 		);
 	}
 	const stripeDispatch = source('../webhook-dispatch.ts');
-	assert.ok(stripeDispatch.includes('createSponsorAdWebhookHandlers(sponsorAdService)'), 'Stripe no longer cancels ads');
+	assert.ok(
+		stripeDispatch.includes('createSponsorAdWebhookHandlers(sponsorAdService)'),
+		'Stripe no longer cancels ads'
+	);
 	assert.ok(!stripeDispatch.includes('stopProviderSubscription'));
 	const lemonSqueezyRoute = source('../../../app/api/lemonsqueezy/webhook/route.ts');
 	assert.ok(lemonSqueezyRoute.includes('sponsorAds: sponsorAdService'), 'LemonSqueezy no longer cancels ads');

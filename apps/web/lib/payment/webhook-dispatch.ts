@@ -41,7 +41,7 @@ import { coreConfig, emailConfig as globalEmailConfig } from '@/lib/config/confi
 import { WebhookSubscriptionService } from '@/lib/services/webhook-subscription.service';
 import { sponsorAdService } from '@/lib/services/sponsor-ad.service';
 import { buildPaymentSucceededBaseEmailData } from '@/lib/payment/webhook-email-data';
-import { assertRelayFulfilment, reportNotificationFailure } from '@/lib/payment/relay-fulfilment';
+import { reportNotificationFailure } from '@/lib/payment/relay-fulfilment';
 import { readSponsorAdMarker, sponsorAdInvoiceAction } from '@/lib/payment/sponsor-ad-event';
 import { createSponsorAdWebhookHandlers } from '@/lib/payment/sponsor-ad-webhook';
 import { extractProviderSubscriptionId, readField, readReferenceId } from '@/lib/payment/stripe-payload-refs';
@@ -744,7 +744,7 @@ function getSponsorAdId(data: Record<string, unknown>): string | null {
 	const marker = readSponsorAdMarker(data);
 	if (marker?.conflict) {
 		// Two marked metadata bags name different ads: acting on either could extend or
-		// cancel the wrong one. Nothing acts on a null id (see sponsorAdIdToActOn).
+		// cancel the wrong one. Nothing acts on a null id (see sponsorAdIdToActOn in sponsor-ad-webhook.ts).
 		console.error('❌ Sponsor ad metadata names more than one sponsor ad; refusing to act on it');
 	}
 	return marker?.sponsorAdId ?? null;

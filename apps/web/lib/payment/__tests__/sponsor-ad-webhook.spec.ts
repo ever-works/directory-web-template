@@ -33,8 +33,14 @@ type CreateHandlers = (service: ReturnType<typeof memoryService>['service']) => 
 
 /** Loaded per test, so a missing module fails each test on its own. */
 const loadHandlers = async (service: ReturnType<typeof memoryService>['service']): Promise<Handlers> => {
-	const mod = (await import('../sponsor-ad-webhook')) as unknown as { createSponsorAdWebhookHandlers?: CreateHandlers };
-	assert.equal(typeof mod.createSponsorAdWebhookHandlers, 'function', 'createSponsorAdWebhookHandlers is not exported');
+	const mod = (await import('../sponsor-ad-webhook')) as unknown as {
+		createSponsorAdWebhookHandlers?: CreateHandlers;
+	};
+	assert.equal(
+		typeof mod.createSponsorAdWebhookHandlers,
+		'function',
+		'createSponsorAdWebhookHandlers is not exported'
+	);
 	return mod.createSponsorAdWebhookHandlers!(service);
 };
 
@@ -166,7 +172,9 @@ test("a renewal subscription's paid invoice stores that subscription and its cus
 		});
 		const handlers = await loadHandlers(service);
 
-		await handlers.handleSponsorAdRenewal(build('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create'));
+		await handlers.handleSponsorAdRenewal(
+			build('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create')
+		);
 
 		assert.deepEqual(
 			calls,
@@ -203,7 +211,9 @@ test('expired, renewed with another card, then the first subscription is deleted
 	const handlers = await loadHandlers(service);
 
 	// The owner clicks Renew; the renewal subscription's first invoice is paid.
-	await handlers.handleSponsorAdRenewal(invoice('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create'));
+	await handlers.handleSponsorAdRenewal(
+		invoice('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create')
+	);
 	assert.equal(ad.status, 'active');
 
 	// The provider gives up on the first subscription.

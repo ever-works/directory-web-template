@@ -13,9 +13,11 @@ import { readSponsorAdMarker } from '@/lib/payment/sponsor-ad-event';
 import {
 	sponsorAdActivationDecision,
 	sponsorAdCancellationDecision,
-	sponsorAdRenewalDecision
+	sponsorAdRenewalDecision,
+	sponsorAdSubscriptionDeletionDecision,
+	type SponsorAdRenewalBilling
 } from '@/lib/payment/sponsor-ad-lifecycle';
-import { extractProviderSubscriptionId } from '@/lib/payment/stripe-payload-refs';
+import { extractProviderSubscriptionId, readReferenceId } from '@/lib/payment/stripe-payload-refs';
 
 /** The fields of a sponsor ad these handlers read. */
 export interface SponsorAdWebhookRecord {
@@ -28,7 +30,7 @@ export interface SponsorAdWebhookService {
 	getSponsorAdById(id: string): Promise<SponsorAdWebhookRecord | null>;
 	confirmPayment(id: string, subscriptionId?: string, customerId?: string): Promise<unknown>;
 	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
-	renewSponsorAd(id: string): Promise<unknown>;
+	renewSponsorAd(id: string, renewal?: SponsorAdRenewalBilling): Promise<unknown>;
 }
 
 /**
@@ -106,6 +108,9 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 	 * Handle sponsor ad subscription cancelled
 	 * Cancels the sponsor ad. Idempotent: an ad that is already cancelled, expired or
 	 * rejected is acknowledged (cancelSponsorAd would throw, and a retry cannot change it).
+	 *
+	 * Only the ad's current subscription may cancel it (T-2924): a renewal replaced the first
+	 * subscription, and the later deletion of that one is acknowledged, not applied.
 	 */
 	async function handleSponsorAdCancellation(data: Record<string, unknown>): Promise<void> {
 		const sponsorAdId = sponsorAdIdToActOn(data, 'cancellation');
@@ -116,6 +121,14 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 			if (sponsorAdCancellationDecision(existing?.status) !== 'act') {
 				console.log(
 					`📢 Sponsor ad ${sponsorAdId} is already ${existing?.status ?? 'gone'}; subscription deletion acknowledged without changes`
+				);
+				return;
+			}
+
+			const deletedSubscriptionId = readReferenceId(data.id);
+			if (sponsorAdSubscriptionDeletionDecision(existing?.subscriptionId, deletedSubscriptionId) !== 'act') {
+				console.warn(
+					`📢 Sponsor ad ${sponsorAdId} not cancelled: deleted subscription ${deletedSubscriptionId ?? 'unknown'} is not its current subscription ${existing?.subscriptionId} (a renewal replaced it). Deletion acknowledged without changes.`
 				);
 				return;
 			}
@@ -143,6 +156,10 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 	 * A cancelled or rejected ad whose subscription still bills (nothing in the app cancels
 	 * the Stripe subscription) is acknowledged with a loud log, not renewed and not retried.
 	 * An ad still pending payment or review stays retryable: that status can still change.
+	 *
+	 * A renewal subscription's invoice also makes that subscription (and its customer) the ad's
+	 * (T-2924), so the in-app cancel stops the subscription that bills now. A first purchase's
+	 * cycle invoice leaves the stored subscription as it is.
 	 */
 	async function handleSponsorAdRenewal(data: Record<string, unknown>): Promise<void> {
 		const sponsorAdId = sponsorAdIdToActOn(data, 'renewal');
@@ -161,7 +178,14 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 
 			console.log(`🔄 Renewing sponsor ad: ${sponsorAdId}`);
 
-			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId);
+			const renewal: SponsorAdRenewalBilling | undefined =
+				readSponsorAdMarker(data)?.kind === 'renewal'
+					? {
+							subscriptionId: extractProviderSubscriptionId(data),
+							customerId: readReferenceId(data.customer)
+						}
+					: undefined;
+			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal);
 
 			if (renewedAd) {
 				console.log(`✅ Sponsor ad renewed successfully: ${sponsorAdId}`);
