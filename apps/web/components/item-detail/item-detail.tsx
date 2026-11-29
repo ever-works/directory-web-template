@@ -20,6 +20,7 @@ import { ItemStatsSection } from './item-stats-section';
 import dynamic from 'next/dynamic';
 import { Link } from '@/i18n/navigation';
 import { tagLabel, tagPath } from '@/lib/utils/tag-path';
+import { itemPriceFullText } from '@/lib/item-price';
 
 // Server-rendered (no `ssr: false`) so the similar items' links are in the HTML:
 // they are the item page's internal links to related items (Spec 062). Still a
@@ -60,6 +61,8 @@ export interface ItemDetailProps {
 		video_url?: string;
 		slug?: string;
 		promo_code?: PromoCode;
+		/** Display text as the data repository states it (spec 064); read through `itemPriceFullText` (the page shows it whole). */
+		price?: string | number;
 		allItems?: ItemData[];
 		action?: 'visit-website' | 'start-survey' | 'buy';
 		showSurveys?: boolean;
@@ -126,6 +129,7 @@ function ItemDetailContent({
 	const { features, isPending: featureFlagsPending } = useFeatureFlagsWithSimulation();
 	const containerWidth = useContainerWidth();
 	const isFluid = containerWidth === 'fluid';
+	const price = itemPriceFullText(meta.price);
 	// Tags without text or a usable path are left out rather than linked to `/tags/`.
 	const tagLinks = (Array.isArray(meta.tags) ? meta.tags : []).flatMap((tag) => {
 		const label = tagLabel(tag);
@@ -141,9 +145,10 @@ function ItemDetailContent({
 
 	const origin = (siteUrl || siteConfig.url).replace(/\/+$/, '');
 
-	// Product schema for SEO: the item's own data only. No Offer (there is no
-	// price) and no brand unless the item names one: before Spec 062 the
-	// directory's own brand was published as every item's brand.
+	// Product schema for SEO: the item's own data only. No Offer (an item's
+	// `price`, spec 064, is display text with no amount or currency to publish)
+	// and no brand unless the item names one: before Spec 062 the directory's
+	// own brand was published as every item's brand.
 	const productSchema = generateProductSchema({
 		name: meta.name,
 		description: meta.description,
@@ -210,6 +215,12 @@ function ItemDetailContent({
 								<h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 dark:text-white leading-tight mb-2">
 									{meta.name}
 								</h1>
+								{/* Price (spec 064): only when the item has one, so a page without it is unchanged */}
+								{price && (
+									<p className="text-lg font-semibold tabular-nums text-foreground break-words mb-2">
+										{price}
+									</p>
+								)}
 								<p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed line-clamp-2">
 									{meta.description}
 								</p>

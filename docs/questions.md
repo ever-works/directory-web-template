@@ -1185,6 +1185,31 @@ confirm, override, or refine.
 - **Owner.** Owner (copy).
 - **Status.** open
 
+## Spec 064 — Optional item price
+
+### Q-064a Structured price and a Product `Offer`
+
+- **Context.** `price` is display text ("$24.00", "Price on request"). A schema.org `Offer` needs a numeric
+  amount and a currency, and spec 062 forbids invented offers, so the item page publishes none.
+- **Options.**
+  - Keep text only (current).
+  - Add optional `price_amount` (number) and `price_currency` (ISO 4217) beside the text, and publish an
+    `Offer` only when both are present.
+- **Default.** **Keep text only.** Add the two fields when a directory needs price-rich search results.
+- **Owner.** Maintainers.
+- **Status.** open
+
+### Q-064b `price` in the item export and import
+
+- **Context.** The CSV / Excel export (`item-export.service.ts` `flattenItem`) and the import field map
+  have a fixed column list without `price`, so an export and re-import drops it (as it drops `promo_code`).
+- **Options.**
+  - Leave the columns as they are (current).
+  - Add a `price` column to the export and a `price` alias to the import.
+- **Default.** **Add it with the next change to the export columns**, so the column list changes once.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ## How to add a question
 
 1. Pick the next available `Q-NNN…` id under the relevant spec.

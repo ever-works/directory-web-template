@@ -26,15 +26,15 @@ The Stripe checkout integration provides a server-side API that creates Stripe C
 
 ```typescript
 interface CreateCheckoutRequest {
-  priceId: string;                          // Stripe price ID (e.g., "price_1234567890abcdef")
+  priceId: string;                          // A price of one of the site's plans, or 400 (spec 065)
   mode?: 'one_time' | 'subscription';       // Defaults to "one_time"
-  trialPeriodDays?: number;                 // Trial days (subscription mode only, default: 0)
+  trialPeriodDays?: number;                 // > 0 asks for the plan's trial; its length comes from the plan card
   billingInterval?: 'month' | 'year';       // Billing interval (default: "month")
-  trialAmountId?: string;                   // Price ID for trial setup fee
-  isAuthorizedTrialAmount?: boolean;        // Whether trial amount is authorized
-  successUrl: string;                       // Redirect URL after success
-  cancelUrl: string;                        // Redirect URL after cancel
-  metadata?: Record<string, string>;        // Custom metadata (planId, planName, etc.)
+  trialAmountId?: string;                   // Ignored: the plan card's trial amount is used
+  isAuthorizedTrialAmount?: boolean;        // Must be true to ask for the trial
+  successUrl: string;                       // Kept only on this site's origins, otherwise the default page
+  cancelUrl: string;                        // Same rule as successUrl
+  metadata?: Record<string, string>;        // Ignored: the server writes userId, planId and planName
 }
 ```
 
@@ -50,11 +50,7 @@ curl -X POST /api/stripe/checkout \
     "trialPeriodDays": 14,
     "billingInterval": "month",
     "successUrl": "https://example.com/success",
-    "cancelUrl": "https://example.com/cancel",
-    "metadata": {
-      "planId": "pro_plan",
-      "planName": "Pro Plan"
-    }
+    "cancelUrl": "https://example.com/cancel"
   }'
 ```
 
@@ -102,24 +98,18 @@ The `getCustomerId` method follows a three-step resolution:
 
 If customer creation fails, the endpoint returns a `400` error.
 
-## Trial Configuration
+## Plan, Price and Trial (spec 065)
 
-Trials require two conditions to be met:
-
-```typescript
-const hasTrial = trialPeriodDays > 0 && isAuthorizedTrialAmount;
-```
-
-When a trial is enabled, `trialAmountId` is required. This allows a setup fee to be charged during the trial period. The `buildCheckoutLineItems` helper constructs line items that include both the subscription price and the optional trial amount.
-
-If `hasTrial` is true but `trialAmountId` is missing, the endpoint returns:
+The server decides what is sold. `priceId` must be a price of one of the site's plans: a price the billing config (`STRIPE_CONFIG`) or a plan card (`works.yml` `pricing.plans`, or the built-in defaults) names, or a price whose product carries `metadata.plan` (dynamic pricing). Any other price, a sponsor-ad price included, gets a `400`:
 
 ```json
 {
-  "error": "Invalid trial configuration",
-  "message": "trialAmountId is required when trial is enabled"
+  "error": "Invalid price",
+  "message": "This price is not one of the plans of this site"
 }
 ```
+
+The plan stored on the subscription is the plan of that price. A trial is granted only when the request asks for one (`trialPeriodDays > 0` and `isAuthorizedTrialAmount`) and the plan card configures it: the length is the card's `trialPeriodDays` and the trial amount is the card's `trialAmountId`, charged only when the card's `isAuthorizedTrialAmount` is true. A trialing subscription counts as an active plan, so these values never come from the request. `buildCheckoutLineItems` adds the trial amount before the subscription price.
 
 ## Subscription-Specific Configuration
 
@@ -129,10 +119,10 @@ When the mode is `subscription`, additional configuration is applied via `applyS
 if (stripeMode === 'subscription') {
   applySubscriptionConfig(checkoutParams, {
     userId: session.user.id || '',
-    planId: metadata.planId,
-    planName: metadata.planName,
+    planId,                       // the plan of the price
+    planName,                     // the plan card's name
     billingInterval,
-    trialPeriodDays: hasTrial ? trialPeriodDays : 0
+    trialPeriodDays: trial?.days ?? 0
   });
 }
 ```
@@ -153,6 +143,8 @@ metadata: {
 This ensures that user identity information (ID, email, name) is always attached to the checkout session for reconciliation in webhook handlers.
 
 ## Retrieving a Checkout Session (GET)
+
+Only the buyer reads a session: another user's session gets a `404` (`Checkout session not found`).
 
 ### Query Parameters
 
@@ -228,7 +220,8 @@ When `NEXT_PUBLIC_STRIPE_DYNAMIC_PRICING=true`, the `/api/stripe/products` endpo
 | Status | Error | Cause |
 |--------|-------|-------|
 | 400 | `Failed to create customer` | Customer resolution/creation failed |
-| 400 | `Invalid trial configuration` | Trial enabled without `trialAmountId` |
+| 400 | `Invalid price` | `priceId` is not a price of one of the site's plans |
+| 404 | `Checkout session not found` | GET for another user's session |
 | 400 | `Session ID is required` | GET request missing `session_id` param |
 | 401 | `Unauthorized` | No authenticated session |
 | 500 | `Failed to create checkout session` | Stripe API error or internal error |

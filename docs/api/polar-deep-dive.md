@@ -70,23 +70,11 @@ The checkout route handles two flows:
 2. Uses the Polar SDK directly to create a checkout
 3. Returns the checkout URL
 
-### Metadata Sanitization
+### Product, Plan and Metadata (spec 065)
 
-Polar requires that all metadata values are non-null and non-undefined:
+`productId` must be a product of one of the site's plans (`POLAR_CONFIG` or a plan card's `polarProductId`), otherwise the route answers `400` (`Invalid product`). The metadata is built on the server only: `userId`, the plan of the product as `planId`, the plan card's name, the billing interval and the return URLs. No other key of the request is forwarded, so a plan checkout cannot carry `type: 'sponsor_ad'` or a `sponsorAdId`. `successUrl` and `cancelUrl` are kept only on this site's origins, otherwise the default page is used.
 
-```typescript
-const sanitizedMetadata: Record<string, any> = {
-  userId: session.user.id || ''
-};
-if (metadata.planId) sanitizedMetadata.planId = metadata.planId;
-if (metadata.planName) sanitizedMetadata.planName = metadata.planName;
-// Only include defined values
-Object.entries(metadata).forEach(([key, value]) => {
-  if (value !== undefined && value !== null) {
-    sanitizedMetadata[key] = value;
-  }
-});
-```
+The webhook takes a subscription for a sponsor ad only when its product is a sponsor-ad product (`POLAR_SPONSOR_*_PRICE_ID`), and books a plan subscription with the plan of its product.
 
 ### Success Response (200)
 
@@ -102,6 +90,8 @@ Object.entries(metadata).forEach(([key, value]) => {
 ```
 
 ## Retrieving a Checkout Session (GET)
+
+Only the buyer reads a checkout: another user's checkout gets a `404` (`Checkout not found`).
 
 ### Query Parameters
 
