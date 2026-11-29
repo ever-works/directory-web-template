@@ -78,9 +78,10 @@ describe('the card and the item page show a price only when the item has one', (
 	const card = read('components/item.tsx');
 	const page = read('components/item-detail/item-detail.tsx');
 
-	it('both read the price through itemPriceText', () => {
+	it('the card reads the cut price and the page the whole one', () => {
 		assert.match(card, /const price = itemPriceText\(props\.price\);/);
-		assert.match(page, /const price = itemPriceText\(meta\.price\);/);
+		assert.match(page, /const price = itemPriceFullText\(meta\.price\);/);
+		assert.match(page, /break-words/);
 		assert.match(card, /title=\{priceTitle\}/);
 		assert.match(card, /const priceTitle = itemPriceFullText\(props\.price\)/);
 	});

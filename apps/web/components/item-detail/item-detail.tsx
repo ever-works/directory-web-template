@@ -20,7 +20,7 @@ import { ItemStatsSection } from './item-stats-section';
 import dynamic from 'next/dynamic';
 import { Link } from '@/i18n/navigation';
 import { tagLabel, tagPath } from '@/lib/utils/tag-path';
-import { itemPriceText } from '@/lib/item-price';
+import { itemPriceFullText } from '@/lib/item-price';
 
 // Server-rendered (no `ssr: false`) so the similar items' links are in the HTML:
 // they are the item page's internal links to related items (Spec 062). Still a
@@ -61,7 +61,7 @@ export interface ItemDetailProps {
 		video_url?: string;
 		slug?: string;
 		promo_code?: PromoCode;
-		/** Display text as the data repository states it (spec 064); read through `itemPriceText`. */
+		/** Display text as the data repository states it (spec 064); read through `itemPriceFullText` (the page shows it whole). */
 		price?: string | number;
 		allItems?: ItemData[];
 		action?: 'visit-website' | 'start-survey' | 'buy';
@@ -129,7 +129,7 @@ function ItemDetailContent({
 	const { features, isPending: featureFlagsPending } = useFeatureFlagsWithSimulation();
 	const containerWidth = useContainerWidth();
 	const isFluid = containerWidth === 'fluid';
-	const price = itemPriceText(meta.price);
+	const price = itemPriceFullText(meta.price);
 	// Tags without text or a usable path are left out rather than linked to `/tags/`.
 	const tagLinks = (Array.isArray(meta.tags) ? meta.tags : []).flatMap((tag) => {
 		const label = tagLabel(tag);
@@ -217,7 +217,7 @@ function ItemDetailContent({
 								</h1>
 								{/* Price (spec 064): only when the item has one, so a page without it is unchanged */}
 								{price && (
-									<p className="text-lg font-semibold tabular-nums text-foreground mb-2">
+									<p className="text-lg font-semibold tabular-nums text-foreground break-words mb-2">
 										{price}
 									</p>
 								)}
