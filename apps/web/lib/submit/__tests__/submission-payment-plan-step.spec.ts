@@ -50,4 +50,17 @@ describe('submit wizard plan step', () => {
 		assert.match(detailsForm, /onSelectFlow=\{handleFlowSelect\}/);
 		assert.match(detailsForm, /if \(prev\.paymentFlow === flow\) \{\s*return prev;\s*\}/);
 	});
+
+	it('shows the flow the form holds when the wizard comes back to the plan step', () => {
+		const paymentStep = source('components/directory/details-form/steps/payment-step.tsx');
+		const detailsForm = source('components/directory/details-form.tsx');
+		const pricingSection = source('components/pricing/pricing-section.tsx');
+		const hook = source('hooks/use-pricing-section.ts');
+
+		assert.match(detailsForm, /selectedFlow=\{formData\.paymentFlow\}/);
+		assert.match(paymentStep, /const initialFlow = parsePaymentFlowParam\(selectedFlow \?\? null\);/);
+		assert.match(paymentStep, /initialFlow=\{initialFlow\}/);
+		assert.match(pricingSection, /isReview,\s*initialFlow\s*\}\);/);
+		assert.match(hook, /const startFlow = flowFromUrl \?\? initialFlow \?\? null;/);
+	});
 });

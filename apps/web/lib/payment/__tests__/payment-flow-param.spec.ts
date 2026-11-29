@@ -26,11 +26,10 @@ describe('pricing page flow from the address', () => {
 	it('starts the pricing section flow, and the stored flow is not restored over it', () => {
 		const hook = readFileSync(join(__dirname, '../../../hooks/use-pricing-section.ts'), 'utf8');
 
-		assert.match(
-			hook,
-			/usePaymentFlow\(\s*getPaymentFlowOptions\(parsePaymentFlowParam\(searchParams\.get\('flow'\)\)\)\s*\)/
-		);
-		assert.match(hook, /return \{ enableAnimations: true, autoSave: false, initialFlow: flowFromUrl \};/);
+		assert.match(hook, /const flowFromUrl = parsePaymentFlowParam\(searchParams\.get\('flow'\)\);/);
+		assert.match(hook, /const startFlow = flowFromUrl \?\? initialFlow \?\? null;/);
+		assert.match(hook, /usePaymentFlow\(getPaymentFlowOptions\(startFlow\)\)/);
+		assert.match(hook, /return \{ enableAnimations: true, autoSave: false, initialFlow: startFlow \};/);
 		assert.doesNotMatch(hook, /void selectFlow\(flowFromUrl\)/);
 	});
 });

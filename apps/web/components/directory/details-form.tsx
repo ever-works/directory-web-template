@@ -161,6 +161,7 @@ export function DetailsForm({
 								onSelectPlan={handlePlanSelect}
 								selectedPlan={formData.selectedPlan}
 								onSelectFlow={handleFlowSelect}
+								selectedFlow={formData.paymentFlow}
 							/>
 						)}
 

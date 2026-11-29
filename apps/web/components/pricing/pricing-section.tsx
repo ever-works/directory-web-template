@@ -24,6 +24,8 @@ interface PricingSectionProps {
 	initialSelectedPlan?: PaymentPlan | null;
 	/** Submit wizard only: told the payment flow the paid plan cards show. */
 	onSelectFlow?: (flow: PaymentFlow) => void;
+	/** Submit wizard only: the flow its form already holds, shown again when the step remounts. */
+	initialFlow?: PaymentFlow | null;
 }
 
 function getFlowChangeHandler(
@@ -44,7 +46,13 @@ function getWizardFlow(offersFlowChoice: boolean, selectedFlow: PaymentFlow): Pa
 	return selectedFlow;
 }
 
-export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan, onSelectFlow }: PricingSectionProps) {
+export function PricingSection({
+	onSelectPlan,
+	isReview,
+	initialSelectedPlan,
+	onSelectFlow,
+	initialFlow
+}: PricingSectionProps) {
 	const { resolvedTheme } = useTheme();
 	const theme = resolvedTheme as 'light' | 'dark';
 	const { isOpen: isModalOpen, onOpen: onOpenSelectorModal, onClose: onCloseSelectorModal } = useDisclosure();
@@ -90,7 +98,8 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan, on
 	} = usePricingSection({
 		onSelectPlan: onSelectPlan,
 		initialSelectedPlan: initialSelectedPlan,
-		isReview
+		isReview,
+		initialFlow
 	});
 
 	// Spec 064: the submit wizard offers "Pay now" and "Pay later" when this site runs its own checkout.

@@ -33,6 +33,8 @@ export interface UsePricingSectionParams {
 	onSelectPlan?: (plan: PaymentPlan) => void;
 	initialSelectedPlan?: PaymentPlan | null;
 	isReview?: boolean;
+	/** Submit wizard: the flow its form already holds, kept when the plan step mounts again. */
+	initialFlow?: PaymentFlow | null;
 }
 
 export interface UsePricingSectionState {
@@ -79,14 +81,15 @@ function validateAndMapPlanName(planId: string): 'free' | 'standard' | 'premium'
 }
 
 /**
- * A `?flow=` value (a submission's "Pay now" link sends `pay_at_start`, spec 064) is the flow of
- * this visit: it starts the hook and the stored flow is neither restored over it nor replaced.
+ * A `?flow=` value (a submission's "Pay now" link sends `pay_at_start`, spec 064), or the flow the
+ * submit wizard already holds, is the flow of this visit: it starts the hook and the stored flow is
+ * neither restored over it nor replaced.
  */
-function getPaymentFlowOptions(flowFromUrl: PaymentFlow | null) {
-	if (!flowFromUrl) {
+function getPaymentFlowOptions(startFlow: PaymentFlow | null) {
+	if (!startFlow) {
 		return { enableAnimations: true, autoSave: true };
 	}
-	return { enableAnimations: true, autoSave: false, initialFlow: flowFromUrl };
+	return { enableAnimations: true, autoSave: false, initialFlow: startFlow };
 }
 
 export interface UsePricingSectionReturn extends UsePricingSectionState, UsePricingSectionActions {
@@ -142,7 +145,7 @@ export interface UsePricingSectionReturn extends UsePricingSectionState, UsePric
  * Custom hook that encapsulates all PricingSection logic
  */
 export function usePricingSection(params: UsePricingSectionParams = {}): UsePricingSectionReturn {
-	const { onSelectPlan, initialSelectedPlan, isReview } = params;
+	const { onSelectPlan, initialSelectedPlan, isReview, initialFlow } = params;
 	// Hooks
 	const searchParams = useSearchParams();
 	const router = useRouter();
@@ -190,9 +193,9 @@ export function usePricingSection(params: UsePricingSectionParams = {}): UsePric
 	const { createSubscription } = useSubscription(); // Subscription management hook
 
 	// Hook for payment flow
-	const { selectedFlow, selectFlow, triggerAnimation } = usePaymentFlow(
-		getPaymentFlowOptions(parsePaymentFlowParam(searchParams.get('flow')))
-	);
+	const flowFromUrl = parsePaymentFlowParam(searchParams.get('flow'));
+	const startFlow = flowFromUrl ?? initialFlow ?? null;
+	const { selectedFlow, selectFlow, triggerAnimation } = usePaymentFlow(getPaymentFlowOptions(startFlow));
 
 	// Get payment availability to determine default plan
 	const { shouldShowPaidPlans } = usePaymentAvailability();
