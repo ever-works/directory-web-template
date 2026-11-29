@@ -68,7 +68,7 @@ Submissions can follow one of two payment flows configured in `lib/config/paymen
 }
 ```
 
-The submission is saved and goes to the review queue, then the submitter is sent to the plan checkout (`/pricing?plan=<plan>&flow=pay_at_start`). Paying does not skip the review. See [spec 064](../spec/064-submission-payment-timing/spec.md).
+The `subtitle` and `features` of this entry predate spec 064 and promise more than the submit flow does: a pay-first submission is not published at once and is not guaranteed a listing. The submission is saved and goes to the review queue, then the submitter is sent to the plan checkout (`/pricing?plan=<plan>&flow=pay_at_start`). Paying does not skip the review. See [spec 064](../spec/064-submission-payment-timing/spec.md).
 
 ### Pay at End (Default)
 
