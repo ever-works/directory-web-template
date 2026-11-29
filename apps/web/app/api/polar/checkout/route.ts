@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth, getOrCreatePolarProvider } from '@/lib/auth';
 import { safeErrorResponse } from '@/lib/utils/api-error';
+import { checkoutRedirect } from '@/lib/payment/checkout-redirect';
+import { isOwnCheckout } from '@/lib/payment/checkout-ownership';
+import { findPlanCard, planCardName, planOfCatalogId } from '@/lib/payment/plan-price-catalog';
+import { checkoutReturnOrigins, loadPlanCards, loadPolarPlanProductCatalog } from '@/lib/payment/plan-checkout-config';
 
 /**
  * @swagger
@@ -163,6 +167,29 @@ export async function POST(request: NextRequest) {
 			);
 		}
 
+		// Spec 065: what is sold and the plan it grants come from the product, read from the site's
+		// configuration. The plan and the metadata of the request are not read.
+		const planId = planOfCatalogId(await loadPolarPlanProductCatalog(), productId);
+		if (!planId) {
+			return NextResponse.json(
+				{
+					error: 'Invalid product',
+					message: 'This product is not one of the plans of this site'
+				},
+				{ status: 400 }
+			);
+		}
+		const planName = planCardName(findPlanCard(await loadPlanCards(), planId), planId);
+		const billingInterval = typeof metadata?.billingInterval === 'string' ? metadata.billingInterval : undefined;
+		const returnOrigins = checkoutReturnOrigins(request);
+		const requestOrigin = request.nextUrl.origin;
+		const finalSuccessUrl = checkoutRedirect(
+			successUrl,
+			returnOrigins,
+			`${requestOrigin}/pricing/success?checkout_id={CHECKOUT_ID}`
+		);
+		const finalCancelUrl = checkoutRedirect(cancelUrl, returnOrigins, `${requestOrigin}/pricing?cancelled=true`);
+
 		// Get or create Polar customer
 		const polarCustomerId = await polarProvider.getCustomerId(session.user as any);
 		if (!polarCustomerId) {
@@ -177,29 +204,15 @@ export async function POST(request: NextRequest) {
 
 		// Create checkout session based on mode
 		if (mode === 'subscription') {
-			// Sanitize metadata to remove undefined values (Polar doesn't accept undefined)
+			// Built on the server only: a request key such as `type` or `sponsorAdId` would reach the webhook.
 			const sanitizedMetadata: Record<string, any> = {
 				userId: session.user.id || '',
-				successUrl,
-				cancelUrl
+				planId,
+				planName,
+				successUrl: finalSuccessUrl,
+				cancelUrl: finalCancelUrl,
+				...(billingInterval ? { billingInterval } : {})
 			};
-			
-			if (metadata.planId) {
-				sanitizedMetadata.planId = metadata.planId;
-			}
-			if (metadata.planName) {
-				sanitizedMetadata.planName = metadata.planName;
-			}
-			if (metadata.billingInterval) {
-				sanitizedMetadata.billingInterval = metadata.billingInterval;
-			}
-			
-			// Add any other metadata that's not undefined
-			Object.entries(metadata).forEach(([key, value]) => {
-				if (value !== undefined && value !== null && !['planId', 'planName', 'billingInterval', 'userId', 'successUrl', 'cancelUrl'].includes(key)) {
-					sanitizedMetadata[key] = value;
-				}
-			});
 
 			// For subscriptions, use createSubscription which creates a checkout
 			const subscriptionResult = await polarProvider.createSubscription({
@@ -242,34 +255,20 @@ export async function POST(request: NextRequest) {
 				);
 			}
 
-			// Sanitize metadata to remove undefined values (Polar doesn't accept undefined)
+			// Built on the server only, as for subscriptions.
 			const sanitizedMetadata: Record<string, any> = {
-				userId: session.user.id || ''
+				userId: session.user.id || '',
+				planId,
+				planName,
+				...(billingInterval ? { billingInterval } : {})
 			};
-			
-			if (metadata.planId) {
-				sanitizedMetadata.planId = metadata.planId;
-			}
-			if (metadata.planName) {
-				sanitizedMetadata.planName = metadata.planName;
-			}
-			if (metadata.billingInterval) {
-				sanitizedMetadata.billingInterval = metadata.billingInterval;
-			}
-			
-			// Add any other metadata that's not undefined
-			Object.entries(metadata).forEach(([key, value]) => {
-				if (value !== undefined && value !== null && !['planId', 'planName', 'billingInterval', 'userId'].includes(key)) {
-					sanitizedMetadata[key] = value;
-				}
-			});
 
 			const checkout = await polar.checkouts.create({
 				products: [productId],
 				organizationId: organizationId,
 				customerId: polarCustomerId,
-				successUrl: successUrl,
-				cancelUrl: cancelUrl,
+				successUrl: finalSuccessUrl,
+				cancelUrl: finalCancelUrl,
 				metadata: sanitizedMetadata
 			} as any);
 
@@ -434,6 +433,11 @@ export async function GET(request: NextRequest) {
 
 		// Retrieve checkout session from Polar
 		const checkout = await polar.checkouts.get({ id: checkoutId } as any);
+
+		// Spec 065: only the buyer reads a checkout; another user's is reported as missing.
+		if (!isOwnCheckout((checkout as any).metadata, session.user.id)) {
+			return NextResponse.json({ error: 'Checkout not found' }, { status: 404 });
+		}
 
 		return NextResponse.json({
 			checkout: checkout,

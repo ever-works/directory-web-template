@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useDetailForm } from '@/hooks/use-detail-form';
+import { useSubmitDraft } from '@/hooks/use-submit-draft';
 import { useEditorFieldSync } from '@/lib/editor/hooks/use-editor-sync';
 import { Container } from '../ui/container';
 import type { Category, ItemData, Tag as TagType } from '@/lib/content';
@@ -70,6 +71,8 @@ export function DetailsForm({
 		fieldName: 'introduction',
 		enableLogging: true
 	});
+
+	const { saveDraftBeforeSignIn, signInCallbackUrl } = useSubmitDraft({ formData, setFormData, setCurrentStep });
 
 	const isLastStep = currentStep === STEP_DEFINITIONS.length;
 	const canProceed = validateStep(currentStep) || isLastStep;
@@ -142,7 +145,12 @@ export function DetailsForm({
 
 						{/* Step 2: Payment */}
 						{currentStep === 2 && (
-							<PaymentStep onSelectPlan={handlePlanSelect} selectedPlan={formData.selectedPlan} />
+							<PaymentStep
+								onSelectPlan={handlePlanSelect}
+								selectedPlan={formData.selectedPlan}
+								onBeforeSignIn={saveDraftBeforeSignIn}
+								signInCallbackUrl={signInCallbackUrl}
+							/>
 						)}
 
 						{/* Step 3: Review */}

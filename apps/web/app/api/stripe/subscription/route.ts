@@ -3,6 +3,8 @@ import { auth, getOrCreateStripeProvider } from '@/lib/auth';
 import { getSubscriptionByProviderSubscriptionId, getUserPaymentAccountByProvider } from '@/lib/db/queries';
 import { PaymentProvider } from '@/lib/constants';
 import { isOwnStripeSubscription, SUBSCRIPTION_NOT_FOUND_MESSAGE } from '@/lib/payment/subscription-ownership';
+import { findPlanCard, resolveStripeTrial } from '@/lib/payment/plan-price-catalog';
+import { loadPlanCards, resolveStripePlanForPrice } from '@/lib/payment/plan-checkout-config';
 
 /**
  * Whether the signed-in user may change this subscription: its local row, or, before the
@@ -145,6 +147,14 @@ export async function POST(request: NextRequest) {
 
     const { priceId, paymentMethodId, trialPeriodDays } = await request.json();
 
+    // Spec 065: the plan and the trial come from the price and its plan card, not from the request.
+    const planId = await resolveStripePlanForPrice(priceId, { requireActive: true });
+    if (!planId) {
+      return NextResponse.json({ error: 'This price is not one of the plans of this site' }, { status: 400 });
+    }
+    const planCard = findPlanCard(await loadPlanCards(), planId);
+    const trial = resolveStripeTrial(planCard, { requested: Number(trialPeriodDays) > 0, withAmount: false });
+
     // Get or create Stripe provider (singleton)
     const stripeProvider = getOrCreateStripeProvider();
     // Get or create customer
@@ -159,9 +169,11 @@ export async function POST(request: NextRequest) {
       customerId,
       priceId,
       paymentMethodId,
-      trialPeriodDays,
+      // 0, not undefined: createSubscription charges at once only for exactly 0.
+      trialPeriodDays: trial?.days ?? 0,
       metadata: {
-        userId: session.user.id
+        userId: session.user.id,
+        planId
       }
     });
 
