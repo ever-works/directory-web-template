@@ -138,5 +138,11 @@ test.describe('Submission payment timing', () => {
 		await submitPage.submitButton.click();
 
 		await expect(clientPage).toHaveURL(/\/pricing\?plan=standard&flow=pay_at_start/, { timeout: 60_000 });
+		// The pricing page opens on "Pay now", so the Standard card starts the checkout.
+		const pricingStandard = clientPage.locator('article').nth(1);
+		await expect(pricingStandard.getByRole('button', { name: /^pay now$/i })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
 	});
 });
