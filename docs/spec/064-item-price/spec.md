@@ -32,8 +32,8 @@ this change, renders exactly as before.
   Whitespace is collapsed and an empty value is no price. A value longer than 40 characters is cut with an
   ellipsis, so a wrong field cannot stretch a card (`itemPriceText`).
 - **R3.** Card: the price sits at the end of the top row (the inline end, so after the name in a
-  right-to-left locale too), at the name's size, truncated to at most 45% of the row with the shown text
-  in its `title`. It adds no row, so the grid layout's fixed card height is unchanged.
+  right-to-left locale too), at the name's size, truncated to at most 45% of the row with the whole text
+  (whitespace collapsed, not cut: `itemPriceFullText`) in its `title`. It adds no row, so the grid layout's fixed card height is unchanged.
 - **R4.** Item page: the price sits between the title and the description.
 - **R5.** Without a `price`, the card and the page render the same markup as before (both render the
   price behind a check).
@@ -56,8 +56,8 @@ this change, renders exactly as before.
 
 - **AC-1.** `itemPriceText` returns the trimmed text for a string, the number as text for a finite number,
   and `null` for a missing, empty or non-text value; a long value is cut to 40 characters with an ellipsis.
-- **AC-2.** The card and the page read the price only through `itemPriceText` and render it only when it
-  is not `null` (source guards in `lib/__tests__/item-price.spec.ts`).
+- **AC-2.** The card and the page read the price only through `itemPriceText` (the card's `title` through
+  `itemPriceFullText`) and render it only when it is not `null` (source guards in `lib/__tests__/item-price.spec.ts`).
 - **AC-3.** A directory whose items have no `price` shows no change on any page.
 - **AC-4.** An admin edit or review of a priced item keeps its `price` in the YAML
   (`lib/services/__tests__/item-price-admin-write.spec.ts`, a real git repository in a temp folder).

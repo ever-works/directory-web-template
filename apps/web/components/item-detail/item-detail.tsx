@@ -62,7 +62,7 @@ export interface ItemDetailProps {
 		slug?: string;
 		promo_code?: PromoCode;
 		/** Display text as the data repository states it (spec 064); read through `itemPriceText`. */
-		price?: string;
+		price?: string | number;
 		allItems?: ItemData[];
 		action?: 'visit-website' | 'start-survey' | 'buy';
 		showSurveys?: boolean;
@@ -217,7 +217,7 @@ function ItemDetailContent({
 								</h1>
 								{/* Price (spec 064): only when the item has one, so a page without it is unchanged */}
 								{price && (
-									<p className="text-lg font-semibold tabular-nums text-gray-900 dark:text-white mb-2">
+									<p className="text-lg font-semibold tabular-nums text-foreground mb-2">
 										{price}
 									</p>
 								)}

@@ -30,7 +30,7 @@ export interface ItemData {
   updated_at?: string;      // Optional raw timestamp (e.g. "2024-06-15 10:30"); an item without one is still listed
   updatedAt?: Date;          // Parsed updated_at; undefined when it is missing or not a date
   promo_code?: PromoCode;
-  price?: string;            // Optional price as display text ("$24.00", "Price on request"); shown only when present (spec 064)
+  price?: string | number;   // Optional price as display text ("$24.00", "Price on request"); shown only when present (spec 064)
   markdown?: string;
   is_source_url_active?: boolean;
   action?: 'visit-website' | 'start-survey' | 'buy';

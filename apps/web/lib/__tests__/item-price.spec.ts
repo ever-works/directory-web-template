@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { ITEM_PRICE_MAX_LENGTH, itemPriceText } from '../item-price';
+import { ITEM_PRICE_MAX_LENGTH, itemPriceFullText, itemPriceText } from '../item-price';
 
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
@@ -59,6 +59,21 @@ describe('itemPriceText', () => {
 	});
 });
 
+describe('itemPriceFullText', () => {
+	it('collapses whitespace and never cuts, for the card title', () => {
+		const long = 'From €9 a month, billed yearly, or €12 a month billed monthly';
+		assert.ok(Array.from(long).length > ITEM_PRICE_MAX_LENGTH);
+		assert.equal(itemPriceFullText(`  ${long.replace(/ /g, '\n')} `), long);
+		assert.equal(itemPriceFullText(24), '24');
+	});
+
+	it('is no price exactly where itemPriceText is none', () => {
+		for (const value of [undefined, null, '', '   ', Number.NaN, true, {}, ['$24']]) {
+			assert.equal(itemPriceFullText(value), null);
+		}
+	});
+});
+
 describe('the card and the item page show a price only when the item has one', () => {
 	const card = read('components/item.tsx');
 	const page = read('components/item-detail/item-detail.tsx');
@@ -66,6 +81,8 @@ describe('the card and the item page show a price only when the item has one', (
 	it('both read the price through itemPriceText', () => {
 		assert.match(card, /const price = itemPriceText\(props\.price\);/);
 		assert.match(page, /const price = itemPriceText\(meta\.price\);/);
+		assert.match(card, /title=\{priceTitle\}/);
+		assert.match(card, /const priceTitle = itemPriceFullText\(props\.price\)/);
 	});
 
 	it('both render it behind a check, so an item without a price renders as before', () => {

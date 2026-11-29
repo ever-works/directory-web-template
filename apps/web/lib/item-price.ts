@@ -13,7 +13,12 @@
  */
 export const ITEM_PRICE_MAX_LENGTH = 40;
 
-export function itemPriceText(value: unknown): string | null {
+/**
+ * The price with whitespace collapsed and no length cut, or `null` when the
+ * value is no price. The card puts it in its `title`, so a hover shows the
+ * whole text where the card shows it cut.
+ */
+export function itemPriceFullText(value: unknown): string | null {
 	let text: string;
 	if (typeof value === 'string') {
 		text = value;
@@ -23,6 +28,11 @@ export function itemPriceText(value: unknown): string | null {
 		return null;
 	}
 	text = text.replace(/\s+/g, ' ').trim();
+	return text || null;
+}
+
+export function itemPriceText(value: unknown): string | null {
+	const text = itemPriceFullText(value);
 	if (!text) return null;
 	const chars = Array.from(text);
 	return chars.length > ITEM_PRICE_MAX_LENGTH

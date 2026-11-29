@@ -21,7 +21,7 @@ import { useItemDistance } from '@/components/filters/context/location-distance-
 import { DistanceBadge } from '@/components/ui/distance-badge';
 import { Globe } from 'lucide-react';
 import type { ItemEngagementMetrics } from '@/lib/db/queries/engagement.queries';
-import { itemPriceText } from '@/lib/item-price';
+import { itemPriceFullText, itemPriceText } from '@/lib/item-price';
 
 type ItemProps = ItemData & {
 	onNavigate?: () => void;
@@ -45,6 +45,7 @@ const Item = memo(function Item(props: ItemProps) {
 
 	const shouldShowFallbackIcon = shouldShowFallback(props.icon_url || '');
 	const price = itemPriceText(props.price);
+	const priceTitle = itemPriceFullText(props.price) ?? undefined;
 
 	const getTagName = (tag: string | Tag): string => {
 		if (typeof tag === 'string') return tag;
@@ -117,8 +118,8 @@ const Item = memo(function Item(props: ItemProps) {
 						{/* Price (spec 064): only when the item has one, so a card without it is unchanged */}
 						{price && (
 							<p
-								title={price}
-								className="ms-auto shrink-0 max-w-[45%] self-center truncate text-sm font-semibold tabular-nums text-text dark:text-text-dark"
+								title={priceTitle}
+								className="ms-auto shrink-0 max-w-[45%] self-center truncate text-sm font-semibold tabular-nums text-foreground"
 							>
 								{price}
 							</p>
