@@ -67,6 +67,47 @@ export function takeSubmitDraft(storage: SubmitDraftStorage, now: number = Date.
 	return { plan: stored.plan, formData: stored.formData };
 }
 
+/**
+ * Session storage can hold anything, so a draft field replaces a form field only when it keeps
+ * the kind of value the form has there: `links: null`, or `links: [null]`, would break the
+ * wizard's `links.find(...)`. Fields the form does not set yet are restored as they are.
+ */
+export function mergeDraftIntoForm<T extends object>(form: T, draftFields: Record<string, unknown>): T {
+	const merged: Record<string, unknown> = Object.fromEntries(Object.entries(form));
+	for (const [field, draftValue] of Object.entries(draftFields)) {
+		if (keepsValueKind(merged[field], draftValue)) {
+			merged[field] = draftValue;
+		}
+	}
+	return merged as T;
+}
+
+function keepsValueKind(formValue: unknown, draftValue: unknown): boolean {
+	const formHasNoValue = formValue === undefined || formValue === null;
+	if (formHasNoValue) {
+		return true;
+	}
+	if (kindOf(formValue) !== kindOf(draftValue)) {
+		return false;
+	}
+	const formHasEntries = Array.isArray(formValue) && formValue.length > 0;
+	if (!formHasEntries || !Array.isArray(draftValue)) {
+		return true;
+	}
+	const entryKind = kindOf(formValue[0]);
+	return draftValue.every((entry) => kindOf(entry) === entryKind);
+}
+
+function kindOf(value: unknown): string {
+	if (value === null) {
+		return 'null';
+	}
+	if (Array.isArray(value)) {
+		return 'array';
+	}
+	return typeof value;
+}
+
 function readAndRemove(storage: SubmitDraftStorage): string | null {
 	try {
 		const raw = storage.getItem(SUBMIT_DRAFT_STORAGE_KEY);

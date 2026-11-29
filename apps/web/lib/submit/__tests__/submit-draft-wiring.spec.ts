@@ -64,6 +64,11 @@ describe('submit wizard keeps its draft through sign-in', () => {
 			'the page that saved it does not take it'
 		);
 		assert.match(source, /takeSubmitDraft\(storage\)/);
+		assert.match(
+			source,
+			/mergeDraftIntoForm\(prev, draft\.formData\)/,
+			'restored fields keep the kinds the form expects'
+		);
 		assert.match(source, /selectedPlan: draft\.plan/);
 		assert.match(source, /setCurrentStep\(PLAN_STEP\)/);
 	});

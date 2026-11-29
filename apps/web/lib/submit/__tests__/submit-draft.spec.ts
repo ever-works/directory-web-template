@@ -5,6 +5,7 @@ import { PaymentPlan } from '../../constants/payment';
 import {
 	SUBMIT_DRAFT_MAX_AGE_MS,
 	SUBMIT_DRAFT_STORAGE_KEY,
+	mergeDraftIntoForm,
 	saveSubmitDraft,
 	takeSubmitDraft,
 	type SubmitDraftStorage
@@ -160,5 +161,44 @@ describe('submit draft', () => {
 
 		assert.equal(saved, false);
 		assert.equal(draft, null);
+	});
+});
+
+describe('restoring a draft into the form', () => {
+	const MAIN_LINK = { id: 'main', url: '', label: 'Website', type: 'main' };
+	const FORM = { name: '', description: '', links: [MAIN_LINK], tags: [] as string[], category: undefined };
+
+	it('restores what the visitor typed', () => {
+		const draftLink = { ...MAIN_LINK, url: 'https://example.com' };
+
+		const form = mergeDraftIntoForm(FORM, { name: 'Bench Tool', links: [draftLink], tags: ['time'] });
+
+		assert.equal(form.name, 'Bench Tool');
+		assert.deepEqual(form.links, [draftLink]);
+		assert.deepEqual(form.tags, ['time']);
+	});
+
+	it('keeps the form links when the draft has none', () => {
+		const form = mergeDraftIntoForm(FORM, { links: null });
+
+		assert.deepEqual(form.links, [MAIN_LINK]);
+	});
+
+	it('keeps the form links when a draft link is not a link', () => {
+		const form = mergeDraftIntoForm(FORM, { links: [null] });
+
+		assert.deepEqual(form.links, [MAIN_LINK]);
+	});
+
+	it('keeps a text field when the draft holds another kind of value', () => {
+		const form = mergeDraftIntoForm(FORM, { name: 42 });
+
+		assert.equal(form.name, '');
+	});
+
+	it('restores a field the form does not set yet', () => {
+		const form = mergeDraftIntoForm(FORM, { category: 'tools' });
+
+		assert.equal(form.category, 'tools');
 	});
 });

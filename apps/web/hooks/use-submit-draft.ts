@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } fr
 import { usePathname } from 'next/navigation';
 import type { FormData } from '@/components/directory/details-form/validation/form-validators';
 import type { PaymentPlan } from '@/lib/constants/payment';
-import { saveSubmitDraft, takeSubmitDraft, type SubmitDraftStorage } from '@/lib/submit/submit-draft';
+import {
+	mergeDraftIntoForm,
+	saveSubmitDraft,
+	takeSubmitDraft,
+	type SubmitDraftStorage
+} from '@/lib/submit/submit-draft';
 import { useCurrentUser } from './use-current-user';
 
 const PLAN_STEP = 2;
@@ -44,7 +49,7 @@ export function useSubmitDraft({ formData, setFormData, setCurrentStep }: UseSub
 		if (!draft) {
 			return;
 		}
-		setFormData((prev) => ({ ...prev, ...draft.formData, selectedPlan: draft.plan }));
+		setFormData((prev) => ({ ...mergeDraftIntoForm(prev, draft.formData), selectedPlan: draft.plan }));
 		setCurrentStep(PLAN_STEP);
 	}, [userId, setFormData, setCurrentStep]);
 
