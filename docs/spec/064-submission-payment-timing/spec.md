@@ -45,8 +45,10 @@ opened `/submit`.
 - **R6.** Pay now does not skip the review: the submission waits in the review queue like any
   other. After a pay-now submission whose state is `due`, the wizard opens
   `/pricing?plan=<plan>&flow=pay_at_start`, where the plan card starts the checkout.
-- **R7.** `/pricing` reads `?flow=pay_at_start|pay_at_end` and selects that flow after the
-  stored one is restored.
+- **R7.** `/pricing` reads `?flow=pay_at_start|pay_at_end` and starts on that flow; the
+  stored flow is neither restored over it nor replaced on that visit.
+- **R11.** "Next Step" on the plan step opens the review step and never submits the form;
+  only "Submit Product" does.
 - **R8.** `GET /api/client/items` and `GET /api/admin/items` add `payment: { plan, flow,
 status }` to items submitted with a paid plan. The submissions list shows the state and a
   "Pay Now" link to the checkout while it is `due`; the admin list shows the state without the
