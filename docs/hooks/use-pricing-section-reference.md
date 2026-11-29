@@ -39,8 +39,8 @@ interface UsePricingSectionParams {
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `onSelectPlan` | `(plan: PaymentPlan) => void` | `undefined` | Callback invoked when a plan is selected |
-| `initialSelectedPlan` | `PaymentPlan \| null` | `null` | Pre-select a plan on mount. Falls back to `STANDARD` if paid plans are available, `FREE` otherwise |
-| `isReview` | `boolean` | `undefined` | When `true`, disables dynamic Stripe product fetching (for review/preview contexts) |
+| `initialSelectedPlan` | `PaymentPlan \| null` | `null` | Pre-select a plan on mount. Falls back to `STANDARD` if paid plans are available, `FREE` otherwise. With `isReview`, there is no fallback: no card is selected until the visitor picks one |
+| `isReview` | `boolean` | `undefined` | When `true` (the submit wizard's plan step), disables dynamic Stripe product fetching, and the card shown as selected on mount is only `initialSelectedPlan` or the `?plan=` value, so it always matches the plan the wizard's form holds |
 
 ## Return Value
 
