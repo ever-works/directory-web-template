@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+
+/**
+ * Spec 064 shows the "Pay now" / "Pay later" toggle of the paid plan cards on the submit wizard,
+ * which is a form. These components import Next.js and cannot be loaded under `tsx --test`, so the
+ * checks read the source. Run with: `pnpm --filter @ever-works/web test:unit`
+ */
+
+const APP_ROOT = join(__dirname, '../../..');
+
+function source(file: string): string {
+	return readFileSync(join(APP_ROOT, file), 'utf8');
+}
+
+describe('pay now / pay later toggle', () => {
+	it('never submits the form it sits in', () => {
+		const toggleGroup = source('components/ui/toggle-group.tsx');
+
+		assert.match(toggleGroup, /<button\s+key=\{option\.value\}\s+type="button"/);
+		assert.match(toggleGroup, /aria-pressed=\{value === option\.value\}/);
+	});
+});
