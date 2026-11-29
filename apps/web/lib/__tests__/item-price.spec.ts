@@ -50,10 +50,12 @@ describe('itemPriceText', () => {
 		assert.equal(itemPriceText(exact), exact);
 	});
 
-	it('counts characters, not UTF-16 units, so a cut never splits one', () => {
-		const shown = itemPriceText('€'.repeat(ITEM_PRICE_MAX_LENGTH + 5));
+	it('counts code points, not UTF-16 units, so a cut never splits a surrogate pair', () => {
+		// U+1F4B6 is two UTF-16 units: a `.slice` on the string would leave half of one.
+		const shown = itemPriceText('\u{1F4B6}'.repeat(ITEM_PRICE_MAX_LENGTH + 5));
 		assert.ok(shown);
 		assert.equal(Array.from(shown).length, ITEM_PRICE_MAX_LENGTH);
+		assert.doesNotMatch(shown, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 	});
 });
 
@@ -76,5 +78,7 @@ describe('the card and the item page show a price only when the item has one', (
 
 	it('publishes no Offer in the Product JSON-LD (the price has no amount or currency)', () => {
 		assert.doesNotMatch(page, /offers\s*:/);
+		// The JSON-LD itself is built here (`generateProductSchema`).
+		assert.doesNotMatch(read('lib/seo/schema.ts'), /offers/);
 	});
 });

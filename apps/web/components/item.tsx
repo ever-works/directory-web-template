@@ -118,7 +118,7 @@ const Item = memo(function Item(props: ItemProps) {
 						{price && (
 							<p
 								title={price}
-								className="ml-auto shrink-0 max-w-[45%] self-center truncate text-sm font-semibold tabular-nums text-text dark:text-text-dark"
+								className="ms-auto shrink-0 max-w-[45%] self-center truncate text-sm font-semibold tabular-nums text-text dark:text-text-dark"
 							>
 								{price}
 							</p>

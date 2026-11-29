@@ -31,12 +31,15 @@ this change, renders exactly as before.
 - **R2.** Only a string or a finite number is a price (an unquoted `price: 24` parses as a number).
   Whitespace is collapsed and an empty value is no price. A value longer than 40 characters is cut with an
   ellipsis, so a wrong field cannot stretch a card (`itemPriceText`).
-- **R3.** Card: the price sits at the end of the top row, after the name, at the name's size, truncated
-  to at most 45% of the row with the full text in its `title`. It adds no row, so the grid layout's fixed
-  card height is unchanged.
+- **R3.** Card: the price sits at the end of the top row (the inline end, so after the name in a
+  right-to-left locale too), at the name's size, truncated to at most 45% of the row with the shown text
+  in its `title`. It adds no row, so the grid layout's fixed card height is unchanged.
 - **R4.** Item page: the price sits between the title and the description.
 - **R5.** Without a `price`, the card and the page render the same markup as before (both render the
   price behind a check).
+- **R7.** The admin's writes keep it: `ItemGitService` reads an item through a fixed field list and writes
+  that list back on an edit, a review, a soft delete or a restore, so `price` is in that list (readers and
+  `writeItemFile`). An item without a price gets no `price` key.
 - **R6.** No `Offer` in the Product JSON-LD: the text has no separate amount or currency, and spec 062
   forbids invented offers. See Q-064a.
 
@@ -46,6 +49,8 @@ this change, renders exactly as before.
 - Sorting or filtering by price.
 - Structured price data (amount, currency) and its `Offer` (Q-064a).
 - The agent-access dataset (`lib/agent-access`), whose item shape is a published contract (spec 062).
+- The CSV / Excel export and import columns: an export and re-import drops `price`, as it drops `promo_code`
+  (Q-064b).
 
 ## 5. Acceptance
 
@@ -54,3 +59,5 @@ this change, renders exactly as before.
 - **AC-2.** The card and the page read the price only through `itemPriceText` and render it only when it
   is not `null` (source guards in `lib/__tests__/item-price.spec.ts`).
 - **AC-3.** A directory whose items have no `price` shows no change on any page.
+- **AC-4.** An admin edit or review of a priced item keeps its `price` in the YAML
+  (`lib/services/__tests__/item-price-admin-write.spec.ts`, a real git repository in a temp folder).
