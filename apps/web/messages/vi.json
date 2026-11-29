@@ -913,6 +913,7 @@
 			"TOAST_SUBMIT_SUCCESS": "Đã gửi mục thành công!",
 			"TOAST_SUBMIT_FAILED": "Gửi mục thất bại",
 			"TOAST_SUBMIT_ERROR": "Lỗi khi gửi biểu mẫu. Vui lòng thử lại.",
+			"TOAST_PAYMENT_DUE": "Đã lưu bài gửi. Hoàn tất thanh toán để được xét duyệt ưu tiên.",
 			"TITLE": "Hãy cho chúng tôi biết về sản phẩm của bạn",
 			"DESCRIPTION": "Chia sẻ những chi tiết sẽ giúp người dùng khám phá và hiểu được sản phẩm tuyệt vời của bạn",
 			"STEP_INDICATOR": "Bước {bước} trên 3 · Chi tiết sản phẩm",
@@ -3832,6 +3833,9 @@
 			"STATUS_PENDING": "Đang chờ",
 			"STATUS_REJECTED": "Bị từ chối",
 			"STATUS_DRAFT": "Bản nháp",
+			"PAYMENT_DUE": "Chờ thanh toán",
+			"PAYMENT_AFTER_APPROVAL": "Thanh toán sau khi duyệt",
+			"PAYMENT_PAID": "Đã thanh toán",
 			"STATUS_OPTIONS": {
 				"approved": "Đã duyệt",
 				"pending": "Đang chờ",

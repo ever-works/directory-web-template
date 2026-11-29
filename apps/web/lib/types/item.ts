@@ -1,4 +1,5 @@
 import type { MapProvider } from './location';
+import type { SubmissionPayment } from '../submit/submission-payment';
 
 /**
  * Location data for items that can be geocoded.
@@ -42,6 +43,8 @@ export interface ItemData {
   price?: string | number; // Optional price as display text (spec 064); kept by admin writes
   // Location fields
   location?: ItemLocationData;
+  /** Spec 066: added by the item lists for a submission made with a paid plan, never stored in YAML. */
+  payment?: SubmissionPayment;
 }
 
 export interface CreateItemRequest {

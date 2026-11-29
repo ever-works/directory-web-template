@@ -80,6 +80,8 @@ export function ToggleGroup({
       {options.map((option) => (
         <button
           key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
           onClick={() => !option.disabled && onValueChange(option.value)}
           disabled={option.disabled}
           className={cn(

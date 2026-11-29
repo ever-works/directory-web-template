@@ -68,7 +68,7 @@ Submissions can follow one of two payment flows configured in `lib/config/paymen
 }
 ```
 
-The user pays before submitting details. Once payment is confirmed the item is published immediately without admin review.
+The `subtitle` and `features` of this entry predate spec 066 and promise more than the submit flow does: a pay-first submission is not published at once and is not guaranteed a listing. The submission is saved and goes to the review queue, then the submitter is sent to the plan checkout (`/pricing?plan=<plan>&flow=pay_at_start`). Paying does not skip the review. See [spec 066](../spec/066-submission-payment-timing/spec.md).
 
 ### Pay at End (Default)
 
@@ -88,7 +88,7 @@ The user pays before submitting details. Once payment is confirmed the item is p
 }
 ```
 
-The user submits first. An admin reviews and approves the item. Payment is collected only after approval.
+The user submits first. An admin reviews and approves the item. Once it is approved, the submissions list shows "Awaiting payment" with a "Pay Now" link to the plan checkout. Approval publishes the item as before; the plan's extras follow the subscription.
 
 Use `getDefaultPaymentFlow()` and `getPaymentFlowConfig(flowId)` to read the active configuration.
 

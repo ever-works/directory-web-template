@@ -1,6 +1,8 @@
 'use client';
 
+import { useCallback } from 'react';
 import { useTranslations } from 'next-intl';
+import type { PaymentFlow } from '@/lib/constants';
 import { useDetailForm } from '@/hooks/use-detail-form';
 import { useSubmitDraft } from '@/hooks/use-submit-draft';
 import { useEditorFieldSync } from '@/lib/editor/hooks/use-editor-sync';
@@ -81,6 +83,19 @@ export function DetailsForm({
 		setFormData((prev) => ({ ...prev, selectedPlan: planId }));
 	};
 
+	// The plan step reports its flow on every change; an unchanged flow keeps the same form object.
+	const handleFlowSelect = useCallback(
+		(flow: PaymentFlow) => {
+			setFormData((prev) => {
+				if (prev.paymentFlow === flow) {
+					return prev;
+				}
+				return { ...prev, paymentFlow: flow };
+			});
+		},
+		[setFormData]
+	);
+
 	return (
 		<div className="relative min-h-screen overflow-hidden">
 			<div className="absolute inset-x-0 top-0 w-full h-[300px] flex justify-center items-start z-10">
@@ -148,6 +163,8 @@ export function DetailsForm({
 							<PaymentStep
 								onSelectPlan={handlePlanSelect}
 								selectedPlan={formData.selectedPlan}
+								onSelectFlow={handleFlowSelect}
+								selectedFlow={formData.paymentFlow}
 								onBeforeSignIn={saveDraftBeforeSignIn}
 								signInCallbackUrl={signInCallbackUrl}
 							/>

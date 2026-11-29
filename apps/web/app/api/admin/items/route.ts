@@ -9,6 +9,7 @@ import { safeErrorResponse } from '@/lib/utils/api-error';
 import { checkAdminAuth, requireAdminSession } from '@/lib/auth/admin-guard';
 import { emitActivityEvent } from '@/lib/services/platform-activity-feed/push-client';
 import { invalidateContentCaches } from '@/lib/cache-invalidation';
+import { withSubmissionPayments } from '@/lib/services/submission-payment.service';
 
 const itemRepository = new ItemRepository();
 
@@ -284,9 +285,11 @@ export async function GET(request: NextRequest) {
       sortOrder,
     });
 
+    const items = await withSubmissionPayments(result.items);
+
     return NextResponse.json({
       success: true,
-      data: result.items,
+      data: items,
       meta: {
         total: result.total,
         page: result.page,
@@ -294,7 +297,7 @@ export async function GET(request: NextRequest) {
         totalPages: result.totalPages,
       },
       // Legacy fields retained for backward compatibility (see EW-606)
-      items: result.items,
+      items,
       total: result.total,
       page: result.page,
       limit: result.limit,
