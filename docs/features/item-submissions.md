@@ -239,7 +239,7 @@ Additional plan-gated features for submissions:
 
 ## Paying for a Standard or Premium submission
 
-On step 2 of `/submit`, the Standard and Premium cards offer **Pay now** or **Pay later**, and the review step shows the plan and the choice. The wizard sends them as `plan` and `payment_flow` with `POST /api/client/items`; they are stored in the `item_submission_plans` table, keyed by the item slug ([spec 064](../spec/064-submission-payment-timing/spec.md)).
+On step 2 of `/submit`, the Standard and Premium cards offer **Pay now** or **Pay later**, and the review step shows the plan and the choice. The wizard sends them as `plan` and `payment_flow` with `POST /api/client/items`; they are stored in the `item_submission_plans` table, keyed by the item slug ([spec 066](../spec/066-submission-payment-timing/spec.md)).
 
 Paying means buying the plan's subscription through the checkout `/pricing` already runs, so a submission is paid when the submitter's current plan is the plan picked or a higher one. With **Pay now** the submitter goes to that checkout right after submitting, and the submission waits in the review queue like any other. With **Pay later** nothing is asked until an admin approves it; the submissions list then shows "Awaiting payment" with a "Pay Now" link. Admins see the same state in the items list. Free submissions, and requests sent without these fields, behave as before.
 

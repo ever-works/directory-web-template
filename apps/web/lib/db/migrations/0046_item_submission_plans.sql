@@ -1,4 +1,4 @@
--- Item Submission Plans (Spec 064)
+-- Item Submission Plans (Spec 066)
 --
 -- The paid plan a submitter picked on the submit wizard and when they chose to pay
 -- for it: before the review (`pay_at_start`) or once approved (`pay_at_end`). Items

@@ -10,7 +10,7 @@ import {
 } from '../submission-payment-records';
 
 /**
- * Spec 064: the plan picked on the submit wizard is kept per submission, and each listed
+ * Spec 066: the plan picked on the submit wizard is kept per submission, and each listed
  * submission says whether payment is due.
  * Run with: `pnpm --filter @ever-works/web test:unit`
  */

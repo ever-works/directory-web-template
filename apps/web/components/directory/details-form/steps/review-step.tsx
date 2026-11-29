@@ -50,7 +50,7 @@ function getFlowMessagesKey(paymentFlow: unknown): string {
 	return 'payment.flowSelector.payLater';
 }
 
-/** Spec 064: the plan picked on step 2 and, for a paid plan, when it is paid for. */
+/** Spec 066: the plan picked on step 2 and, for a paid plan, when it is paid for. */
 function ReviewPlanFields({ formData, t }: ReviewStepProps) {
 	const { getPlanConfig } = usePricingFeatures();
 	const plan = formData.selectedPlan;

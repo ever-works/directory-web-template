@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 /**
- * Spec 064: the plan step of the submit wizard offers "Pay now" and "Pay later" on the paid plan
+ * Spec 066: the plan step of the submit wizard offers "Pay now" and "Pay later" on the paid plan
  * cards and keeps the choice in the wizard's form. These components import Next.js and cannot be
  * loaded under `tsx --test`, so the checks read the source.
  * Run with: `pnpm --filter @ever-works/web test:unit`

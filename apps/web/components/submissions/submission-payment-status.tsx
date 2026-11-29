@@ -12,7 +12,7 @@ import {
 } from '@/lib/submit/submission-payment';
 
 /**
- * Spec 064: where a submission made with a paid plan stands with its payment. The submitter gets
+ * Spec 066: where a submission made with a paid plan stands with its payment. The submitter gets
  * a "Pay Now" link while payment is due; an admin sees the same states without the link.
  */
 

@@ -106,7 +106,7 @@ export function PricingSection({
 		initialFlow
 	});
 
-	// Spec 064: the submit wizard offers "Pay now" and "Pay later" when this site runs its own checkout.
+	// Spec 066: the submit wizard offers "Pay now" and "Pay later" when this site runs its own checkout.
 	const offersFlowChoice = !isReview || !isManualCheckout;
 	// The wizard keeps the choice at once: Next can unmount this step before the selection delay ends.
 	const selectPaidPlanFlow = useCallback(

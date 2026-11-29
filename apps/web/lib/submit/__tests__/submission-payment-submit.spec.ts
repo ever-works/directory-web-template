@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 /**
- * Spec 064: the submit wizard sends the paid plan and its timing, and a pay-first submitter goes
+ * Spec 066: the submit wizard sends the paid plan and its timing, and a pay-first submitter goes
  * from the saved submission to the plan checkout. The component imports Next.js and cannot be
  * loaded under `tsx --test`, so the checks read the source.
  * Run with: `pnpm --filter @ever-works/web test:unit`

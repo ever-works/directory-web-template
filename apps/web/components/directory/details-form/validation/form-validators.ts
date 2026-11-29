@@ -19,7 +19,7 @@ export interface FormData {
 	introduction: string;
 	video_url?: string;
 	selectedPlan?: string;
-	/** Spec 064: when a paid plan is paid for, `pay_at_start` or `pay_at_end`. */
+	/** Spec 066: when a paid plan is paid for, `pay_at_start` or `pay_at_end`. */
 	paymentFlow?: string;
 	location?: ItemLocationData;
 	[key: string]: unknown;

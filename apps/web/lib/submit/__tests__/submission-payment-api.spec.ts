@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { clientCreateItemSchema } from '../../validations/client-item';
 
 /**
- * Spec 064: `POST /api/client/items` accepts the plan picked on the submit wizard and when it is
+ * Spec 066: `POST /api/client/items` accepts the plan picked on the submit wizard and when it is
  * paid for, and both item lists say whether payment is due. The route handlers import NextAuth and
  * the database and cannot be loaded under `tsx --test`, so their wiring is checked in the source.
  * Run with: `pnpm --filter @ever-works/web test:unit`

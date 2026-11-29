@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 /**
- * Spec 064: the review step of the submit wizard shows the plan picked on step 2 and, for a paid
+ * Spec 066: the review step of the submit wizard shows the plan picked on step 2 and, for a paid
  * plan, when it is paid for. The component imports Next.js and cannot be loaded under `tsx --test`,
  * so the checks read the source. Run with: `pnpm --filter @ever-works/web test:unit`
  */

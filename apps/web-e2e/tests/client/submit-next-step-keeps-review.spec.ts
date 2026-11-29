@@ -7,7 +7,7 @@ import { TEST_DATA } from '../../helpers/test-data';
  * "Next Step" and "Submit Product" sat in the same slot of the wizard navigation. React reused the
  * clicked <button> and turned it into type="submit" during the click, so the browser submitted the
  * form from the plan step: the visitor never saw the review step, and a pay-now submitter was sent
- * to checkout (spec 064) without it.
+ * to checkout (spec 066) without it.
  */
 
 async function selectFirstCategoryIfShown(page: Page, submitPage: ClientSubmitPage) {

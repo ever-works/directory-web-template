@@ -187,7 +187,7 @@ export async function GET(request: NextRequest) {
  *               plan:
  *                 type: string
  *                 enum: ["free", "standard", "premium"]
- *                 description: "Plan picked on the submit wizard (spec 064). Omitted for a free submission."
+ *                 description: "Plan picked on the submit wizard (spec 066). Omitted for a free submission."
  *               payment_flow:
  *                 type: string
  *                 enum: ["pay_at_start", "pay_at_end"]

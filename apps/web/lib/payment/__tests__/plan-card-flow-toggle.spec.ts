@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 /**
- * Spec 064 shows the "Pay now" / "Pay later" toggle of the paid plan cards on the submit wizard,
+ * Spec 066 shows the "Pay now" / "Pay later" toggle of the paid plan cards on the submit wizard,
  * which is a form. These components import Next.js and cannot be loaded under `tsx --test`, so the
  * checks read the source. Run with: `pnpm --filter @ever-works/web test:unit`
  */

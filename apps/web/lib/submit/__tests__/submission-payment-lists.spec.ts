@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 /**
- * Spec 064: the submitter's submissions list says where a paid submission stands with its payment
+ * Spec 066: the submitter's submissions list says where a paid submission stands with its payment
  * and links to the plan checkout while payment is due; the admin items list shows the same states.
  * These components import Next.js and cannot be loaded under `tsx --test`, so the checks read the
  * source. Run with: `pnpm --filter @ever-works/web test:unit`

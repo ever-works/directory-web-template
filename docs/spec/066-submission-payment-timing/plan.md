@@ -1,10 +1,10 @@
 ---
-id: spec-064-submission-payment-timing-plan
-title: 'Spec 064 — Plan'
-sidebar_label: '064 Plan'
+id: spec-066-submission-payment-timing-plan
+title: 'Spec 066 — Plan'
+sidebar_label: '066 Plan'
 ---
 
-# Plan — `064-submission-payment-timing`
+# Plan — `066-submission-payment-timing`
 
 ## Approach
 

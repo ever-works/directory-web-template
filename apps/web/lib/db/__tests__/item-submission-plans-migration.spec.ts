@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 /**
- * Spec 064: `0046_item_submission_plans` creates the table `itemSubmissionPlans` in `schema.ts`
+ * Spec 066: `0046_item_submission_plans` creates the table `itemSubmissionPlans` in `schema.ts`
  * describes. Startup and build run migrations on every deployment, so the file must be safe to run
  * again. The schema module imports the database client and cannot be loaded under `tsx --test`, so
  * both files are read as text. Run with: `pnpm --filter @ever-works/web test:unit`

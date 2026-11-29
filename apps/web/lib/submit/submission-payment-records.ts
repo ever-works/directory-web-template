@@ -8,7 +8,7 @@ import {
 } from './submission-payment';
 
 /**
- * Spec 064. Keeps the plan picked on the submit wizard and its payment timing, and tells for each
+ * Spec 066. Keeps the plan picked on the submit wizard and its payment timing, and tells for each
  * listed submission whether payment is due. Without a database, or when it fails, submissions
  * behave as before: nothing is recorded and no payment is asked for.
  */

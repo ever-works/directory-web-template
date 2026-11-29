@@ -1174,7 +1174,7 @@ export type ItemCompany = typeof itemsCompanies.$inferSelect;
 // ######################### Item Submission Plans Schema #########################
 /**
  * The paid plan a submitter picked on the submit wizard, and when they chose to pay for it
- * (spec 064). Items live in the content repository, whose YAML writer keeps a fixed list of
+ * (spec 066). Items live in the content repository, whose YAML writer keeps a fixed list of
  * fields and whose read path is public, so this side table holds it instead. Whether the
  * submission is paid is never stored: it follows the submitter's subscription.
  */

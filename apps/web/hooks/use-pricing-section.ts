@@ -82,7 +82,7 @@ function validateAndMapPlanName(planId: string): 'free' | 'standard' | 'premium'
 }
 
 /**
- * A `?flow=` value (a submission's "Pay now" link sends `pay_at_start`, spec 064), or the flow the
+ * A `?flow=` value (a submission's "Pay now" link sends `pay_at_start`, spec 066), or the flow the
  * submit wizard already holds, is the flow of this visit: it starts the hook and the stored flow is
  * neither restored over it nor replaced.
  */

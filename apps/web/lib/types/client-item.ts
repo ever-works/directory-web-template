@@ -8,7 +8,7 @@ import type { SubmissionPayment } from '../submit/submission-payment';
 export interface ClientSubmissionData extends ItemData {
   views?: number;
   likes?: number;
-  /** Spec 064: set when the item was submitted with a paid plan. */
+  /** Spec 066: set when the item was submitted with a paid plan. */
   payment?: SubmissionPayment;
 }
 
@@ -55,9 +55,9 @@ export interface ClientCreateItemRequest {
   tags?: string[];
   icon_url?: string;
   location?: ItemLocationData;
-  /** Spec 064: the plan picked on the submit wizard. Omitted for a free submission. */
+  /** Spec 066: the plan picked on the submit wizard. Omitted for a free submission. */
   plan?: PaymentPlan;
-  /** Spec 064: when the submitter pays for a paid plan. Defaults to after approval. */
+  /** Spec 066: when the submitter pays for a paid plan. Defaults to after approval. */
   payment_flow?: PaymentFlow;
 }
 
@@ -83,7 +83,7 @@ export interface ClientCreateItemResponse {
   item?: ClientSubmissionData;
   error?: string;
   message?: string;
-  /** Spec 064: set when the item was submitted with a paid plan. */
+  /** Spec 066: set when the item was submitted with a paid plan. */
   payment?: SubmissionPayment;
 }
 

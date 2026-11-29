@@ -33,7 +33,7 @@ export interface Submission {
 	views: number;
 	likes: number;
 	source_url?: string;
-	/** Spec 064: set when the item was submitted with a paid plan. */
+	/** Spec 066: set when the item was submitted with a paid plan. */
 	payment?: SubmissionPayment;
 }
 

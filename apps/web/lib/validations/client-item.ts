@@ -117,7 +117,7 @@ export const clientCreateItemSchema = z.object({
     .optional()
     .or(z.literal('')),
   location: locationSchema,
-  // Spec 064: the plan picked on the submit wizard and when the submitter pays for it.
+  // Spec 066: the plan picked on the submit wizard and when the submitter pays for it.
   // A request without them is a free submission, as before.
   plan: z.enum(PaymentPlan).optional(),
   payment_flow: z.enum(PaymentFlow).optional(),

@@ -1,10 +1,10 @@
 ---
-id: spec-064-submission-payment-timing
-title: 'Spec 064 — Submission payment timing'
-sidebar_label: '064 Submission payment timing'
+id: spec-066-submission-payment-timing
+title: 'Spec 066 — Submission payment timing'
+sidebar_label: '066 Submission payment timing'
 ---
 
-# Feature spec — `064-submission-payment-timing`
+# Feature spec — `066-submission-payment-timing`
 
 > **Status:** in-progress · **Plan:** [`plan.md`](./plan.md) · **Tasks:** [`tasks.md`](./tasks.md)
 

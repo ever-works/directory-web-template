@@ -7,7 +7,7 @@ import { PaymentFlow } from '../../constants/payment';
 import { parsePaymentFlowParam } from '../payment-flow-param';
 
 /**
- * Spec 064: a submission's "Pay now" link opens `/pricing?plan=…&flow=pay_at_start`, so the plan
+ * Spec 066: a submission's "Pay now" link opens `/pricing?plan=…&flow=pay_at_start`, so the plan
  * card starts the checkout instead of going back to `/submit`.
  * Run with: `pnpm --filter @ever-works/web test:unit`
  */

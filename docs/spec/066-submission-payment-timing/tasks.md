@@ -1,10 +1,10 @@
 ---
-id: spec-064-submission-payment-timing-tasks
-title: 'Spec 064 — Tasks'
-sidebar_label: '064 Tasks'
+id: spec-066-submission-payment-timing-tasks
+title: 'Spec 066 — Tasks'
+sidebar_label: '066 Tasks'
 ---
 
-# Tasks — `064-submission-payment-timing`
+# Tasks — `066-submission-payment-timing`
 
 - [x] T1. Pure rule: payment state, plan fields of a request, checkout path.
 - [x] T2. `item_submission_plans` table, migration `0046`, queries.

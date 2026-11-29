@@ -7,7 +7,7 @@ import { TEST_DATA } from '../../helpers/test-data';
 const CONTENT_TIMEOUT = 120_000;
 
 /**
- * Spec 064: a Standard or Premium submission is paid for now (before the review) or later (once
+ * Spec 066: a Standard or Premium submission is paid for now (before the review) or later (once
  * approved), through the plan checkout of /pricing. The submitter's payment state comes back
  * with the submission and in their list; admins see it in the items list.
  */
