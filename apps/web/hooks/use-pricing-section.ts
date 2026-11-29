@@ -195,6 +195,7 @@ export function usePricingSection(params: UsePricingSectionParams = {}): UsePric
 		getInitialPlanSelection({
 			planFromUrl: searchParams.get('plan'),
 			initialSelectedPlan,
+			isReview,
 			shouldShowPaidPlans
 		})
 	);

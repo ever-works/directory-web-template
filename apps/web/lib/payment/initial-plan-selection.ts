@@ -5,6 +5,8 @@ export interface InitialPlanSelectionInput {
 	planFromUrl: string | null;
 	/** The plan the caller already holds, such as the submit wizard's form. */
 	initialSelectedPlan?: PaymentPlan | null;
+	/** True on the plan step of the submit wizard. */
+	isReview?: boolean;
 	shouldShowPaidPlans: boolean;
 }
 
@@ -15,6 +17,11 @@ export interface InitialPlanSelectionInput {
 export function getInitialPlanSelection(input: InitialPlanSelectionInput): PaymentPlan | null {
 	if (isPaymentPlan(input.planFromUrl)) {
 		return input.planFromUrl;
+	}
+	// The wizard opens "Next Step" only once its form holds a plan, so a card shown as
+	// selected there must be that plan, and no card is while the visitor has not picked one.
+	if (input.isReview) {
+		return input.initialSelectedPlan ?? null;
 	}
 	if (!input.shouldShowPaidPlans) {
 		return PaymentPlan.FREE;
