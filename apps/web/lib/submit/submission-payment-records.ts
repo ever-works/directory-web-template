@@ -29,6 +29,8 @@ export interface SubmissionPaymentStore {
 		paymentFlow: PaymentFlow;
 	}): Promise<unknown>;
 	findPlans(itemSlugs: string[]): Promise<StoredSubmissionPlan[]>;
+	/** Removes the row of a slug, left behind when a paid item was hard-deleted. */
+	deletePlan(itemSlug: string): Promise<unknown>;
 	/** The user's effective plan today, from their subscription. */
 	getUserPlan(userId: string): Promise<string>;
 	logError(message: string, data: Record<string, unknown>): void;
@@ -51,10 +53,11 @@ export interface SubmissionPaymentSubject {
 
 export function createSubmissionPayments(store: SubmissionPaymentStore) {
 	async function recordSubmissionPayment(input: NewSubmissionPayment): Promise<SubmissionPayment | undefined> {
-		if (!isPaidSubmissionPlan(input.plan)) {
+		if (!store.isAvailable()) {
 			return undefined;
 		}
-		if (!store.isAvailable()) {
+		if (!isPaidSubmissionPlan(input.plan)) {
+			await clearStalePlan(input.itemSlug);
 			return undefined;
 		}
 
@@ -68,6 +71,15 @@ export function createSubmissionPayments(store: SubmissionPaymentStore) {
 		} catch (error) {
 			store.logError('Could not record the plan of a new submission', { itemSlug: input.itemSlug, error });
 			return undefined;
+		}
+	}
+
+	/** A free submission on a slug reused after a hard delete must not show the old item's payment. */
+	async function clearStalePlan(itemSlug: string): Promise<void> {
+		try {
+			await store.deletePlan(itemSlug);
+		} catch (error) {
+			store.logError('Could not clear the old plan of a reused slug', { itemSlug, error });
 		}
 	}
 

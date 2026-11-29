@@ -47,3 +47,14 @@ export async function getItemSubmissionPlansBySlugs(itemSlugs: string[]): Promis
 		.from(itemSubmissionPlans)
 		.where(and(eq(itemSubmissionPlans.tenantId, tenantId), inArray(itemSubmissionPlans.itemSlug, itemSlugs)));
 }
+
+export async function deleteItemSubmissionPlan(itemSlug: string): Promise<void> {
+	const tenantId = await getTenantId();
+	if (!tenantId) {
+		return;
+	}
+
+	await db
+		.delete(itemSubmissionPlans)
+		.where(and(eq(itemSubmissionPlans.tenantId, tenantId), eq(itemSubmissionPlans.itemSlug, itemSlug)));
+}

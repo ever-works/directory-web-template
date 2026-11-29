@@ -1,5 +1,9 @@
 import { logger } from '@/lib/logger';
-import { getItemSubmissionPlansBySlugs, saveItemSubmissionPlan } from '@/lib/db/queries/item-submission-plan.queries';
+import {
+	deleteItemSubmissionPlan,
+	getItemSubmissionPlansBySlugs,
+	saveItemSubmissionPlan
+} from '@/lib/db/queries/item-submission-plan.queries';
 import { getUserPlan } from '@/lib/db/queries/subscription.queries';
 import { createSubmissionPayments } from '@/lib/submit/submission-payment-records';
 
@@ -8,6 +12,7 @@ export const { recordSubmissionPayment, withSubmissionPayments } = createSubmiss
 	isAvailable: () => Boolean(process.env.DATABASE_URL),
 	savePlan: saveItemSubmissionPlan,
 	findPlans: getItemSubmissionPlansBySlugs,
+	deletePlan: deleteItemSubmissionPlan,
 	getUserPlan,
 	logError: (message, data) => logger.error(message, data)
 });

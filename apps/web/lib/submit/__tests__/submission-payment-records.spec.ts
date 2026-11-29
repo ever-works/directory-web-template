@@ -31,6 +31,12 @@ function memoryStore(userPlans: Record<string, string> = {}): MemoryStore {
 			rows.push({ ...input });
 		},
 		findPlans: async (slugs) => rows.filter((row) => slugs.includes(row.itemSlug)),
+		deletePlan: async (slug) => {
+			const index = rows.findIndex((row) => row.itemSlug === slug);
+			if (index >= 0) {
+				rows.splice(index, 1);
+			}
+		},
 		getUserPlan: async (userId) => userPlans[userId] ?? PaymentPlan.FREE,
 		logError: (message) => {
 			errors.push(message);
@@ -43,7 +49,7 @@ function failingStore(): MemoryStore {
 	const fail = async (): Promise<never> => {
 		throw new Error('database is down');
 	};
-	return { ...store, savePlan: fail, findPlans: fail };
+	return { ...store, savePlan: fail, findPlans: fail, deletePlan: fail };
 }
 
 describe('recording the plan of a new submission', () => {
@@ -127,6 +133,43 @@ describe('recording the plan of a new submission', () => {
 
 		assert.equal(payment, undefined);
 		assert.equal(store.errors.length, 1);
+	});
+
+	it('clears the paid row a hard-deleted item left on a slug that a free submission reuses', async () => {
+		const store = memoryStore({ 'user-1': PaymentPlan.PREMIUM });
+		store.rows.push({ itemSlug: 'reused-tool', userId: 'user-1', plan: 'premium', paymentFlow: 'pay_at_start' });
+		const { recordSubmissionPayment, withSubmissionPayments } = createSubmissionPayments(store);
+
+		const payment = await recordSubmissionPayment({
+			userId: 'user-1',
+			itemSlug: 'reused-tool',
+			itemStatus: 'pending',
+			plan: PaymentPlan.FREE,
+			flow: undefined
+		});
+		const [listed] = await withSubmissionPayments([
+			{ id: 'reused-tool', slug: 'reused-tool', status: 'pending', submitted_by: 'user-1' }
+		]);
+
+		assert.equal(payment, undefined);
+		assert.equal(store.rows.length, 0);
+		assert.equal(listed.payment, undefined);
+	});
+
+	it('keeps a free submission going when the old row cannot be cleared', async () => {
+		const store = failingStore();
+		const { recordSubmissionPayment } = createSubmissionPayments(store);
+
+		const payment = await recordSubmissionPayment({
+			userId: 'user-1',
+			itemSlug: 'reused-tool',
+			itemStatus: 'pending',
+			plan: PaymentPlan.FREE,
+			flow: undefined
+		});
+
+		assert.equal(payment, undefined);
+		assert.deepEqual(store.errors, ['Could not clear the old plan of a reused slug']);
 	});
 });
 
