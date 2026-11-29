@@ -3,7 +3,7 @@
 import { PlanCard } from './plan-card';
 import { Check, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { PaymentInterval, PaymentPlan, SponsorAdPricing } from '@/lib/constants';
+import { PaymentFlow, PaymentInterval, PaymentPlan, SponsorAdPricing } from '@/lib/constants';
 import { PaymentFlowSelectorModal } from '../payment';
 import { PricingConfig } from '@/lib/content';
 import { usePricingSection } from '@/hooks/use-pricing-section';
@@ -22,9 +22,29 @@ interface PricingSectionProps {
 	onSelectPlan?: (plan: PaymentPlan) => void;
 	isReview?: boolean;
 	initialSelectedPlan?: PaymentPlan | null;
+	/** Submit wizard only: told the payment flow the paid plan cards show. */
+	onSelectFlow?: (flow: PaymentFlow) => void;
 }
 
-export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: PricingSectionProps) {
+function getFlowChangeHandler(
+	offersFlowChoice: boolean,
+	handleFlowSelect: (flow: PaymentFlow) => Promise<void>
+): ((flow: PaymentFlow) => Promise<void>) | undefined {
+	if (!offersFlowChoice) {
+		return undefined;
+	}
+	return handleFlowSelect;
+}
+
+/** Without an in-site checkout, a paid plan picked on the wizard is always paid after approval. */
+function getWizardFlow(offersFlowChoice: boolean, selectedFlow: PaymentFlow): PaymentFlow {
+	if (!offersFlowChoice) {
+		return PaymentFlow.PAY_AT_END;
+	}
+	return selectedFlow;
+}
+
+export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan, onSelectFlow }: PricingSectionProps) {
 	const { resolvedTheme } = useTheme();
 	const theme = resolvedTheme as 'light' | 'dark';
 	const { isOpen: isModalOpen, onOpen: onOpenSelectorModal, onClose: onCloseSelectorModal } = useDisclosure();
@@ -65,12 +85,24 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 		formatPrice,
 		currency,
 		paymentForm,
-		provider
+		provider,
+		isManualCheckout
 	} = usePricingSection({
 		onSelectPlan: onSelectPlan,
 		initialSelectedPlan: initialSelectedPlan,
 		isReview
 	});
+
+	// Spec 064: the submit wizard offers "Pay now" and "Pay later" when this site runs its own checkout.
+	const offersFlowChoice = !isReview || !isManualCheckout;
+	const onPaidPlanFlowChange = getFlowChangeHandler(offersFlowChoice, handleFlowSelect);
+	const wizardFlow = getWizardFlow(offersFlowChoice, selectedFlow);
+
+	useEffect(() => {
+		if (isReview) {
+			onSelectFlow?.(wizardFlow);
+		}
+	}, [isReview, wizardFlow, onSelectFlow]);
 
 	useEffect(() => {
 		if (!isReview) {
@@ -217,7 +249,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 								handleCheckout(STANDARD as PricingConfig);
 							}}
 							selectedFlow={selectedFlow}
-							onFlowChange={isReview ? undefined : handleFlowSelect}
+							onFlowChange={onPaidPlanFlowChange}
 							onOpenModal={isReview ? undefined : onOpenSelectorModal}
 						>
 							{getSavingsText(STANDARD as PricingConfig) && (
@@ -263,7 +295,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 								handleCheckout(PREMIUM as PricingConfig);
 							}}
 							selectedFlow={selectedFlow}
-							onFlowChange={isReview ? undefined : handleFlowSelect}
+							onFlowChange={onPaidPlanFlowChange}
 							onOpenModal={isReview ? undefined : onOpenSelectorModal}
 						>
 							{getSavingsText(PREMIUM as PricingConfig) && (
