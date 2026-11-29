@@ -32,6 +32,16 @@ describe('submit wizard plan step', () => {
 		assert.match(pricingSection, /if \(!offersFlowChoice\) \{\s*return PaymentFlow\.PAY_AT_END;\s*\}/);
 	});
 
+	it('gives the wizard a pay now / pay later click at once, before the selection delay', () => {
+		const pricingSection = source('components/pricing/pricing-section.tsx');
+
+		assert.match(
+			pricingSection,
+			/if \(isReview\) \{\s*onSelectFlow\?\.\(flow\);\s*\}\s*return handleFlowSelect\(flow\);/
+		);
+		assert.match(pricingSection, /getFlowChangeHandler\(offersFlowChoice, selectPaidPlanFlow\)/);
+	});
+
 	it('keeps the flow in the wizard form without re-rendering for an unchanged flow', () => {
 		const paymentStep = source('components/directory/details-form/steps/payment-step.tsx');
 		const detailsForm = source('components/directory/details-form.tsx');

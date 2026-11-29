@@ -14,7 +14,7 @@ import { useDisclosure } from '@heroui/react';
 import { Link } from '@/i18n/navigation';
 import { Button } from '@/components/ui/button';
 import { PaymentFormModal } from '@/components/payment/stripe-payment-modal';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { AnalyticsEvent } from '@/lib/analytics/types';
 
@@ -95,7 +95,17 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan, on
 
 	// Spec 064: the submit wizard offers "Pay now" and "Pay later" when this site runs its own checkout.
 	const offersFlowChoice = !isReview || !isManualCheckout;
-	const onPaidPlanFlowChange = getFlowChangeHandler(offersFlowChoice, handleFlowSelect);
+	// The wizard keeps the choice at once: Next can unmount this step before the selection delay ends.
+	const selectPaidPlanFlow = useCallback(
+		(flow: PaymentFlow) => {
+			if (isReview) {
+				onSelectFlow?.(flow);
+			}
+			return handleFlowSelect(flow);
+		},
+		[isReview, onSelectFlow, handleFlowSelect]
+	);
+	const onPaidPlanFlowChange = getFlowChangeHandler(offersFlowChoice, selectPaidPlanFlow);
 	const wizardFlow = getWizardFlow(offersFlowChoice, selectedFlow);
 
 	useEffect(() => {
