@@ -22,9 +22,17 @@ interface PricingSectionProps {
 	onSelectPlan?: (plan: PaymentPlan) => void;
 	isReview?: boolean;
 	initialSelectedPlan?: PaymentPlan | null;
+	onBeforeSignIn?: (plan: PaymentPlan) => void;
+	signInCallbackUrl?: string;
 }
 
-export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: PricingSectionProps) {
+export function PricingSection({
+	onSelectPlan,
+	isReview,
+	initialSelectedPlan,
+	onBeforeSignIn,
+	signInCallbackUrl
+}: PricingSectionProps) {
 	const { resolvedTheme } = useTheme();
 	const theme = resolvedTheme as 'light' | 'dark';
 	const { isOpen: isModalOpen, onOpen: onOpenSelectorModal, onClose: onCloseSelectorModal } = useDisclosure();
@@ -71,6 +79,11 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 		initialSelectedPlan: initialSelectedPlan,
 		isReview
 	});
+
+	const promptSignIn = (plan: PaymentPlan) => {
+		onBeforeSignIn?.(plan);
+		loginModal?.onOpen('Please sign in to continue with your purchase.', signInCallbackUrl);
+	};
 
 	useEffect(() => {
 		if (!isReview) {
@@ -159,7 +172,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 					isButton={isReview ? false : isButton}
 					onClick={() => {
 						if (!user?.id) {
-							loginModal?.onOpen('Please sign in to continue with your purchase.');
+							promptSignIn(PaymentPlan.FREE);
 							return;
 						}
 						if (isReview) {
@@ -207,7 +220,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 							isButton={isReview ? false : isButton}
 							onClick={() => {
 								if (!user?.id) {
-									loginModal?.onOpen('Please sign in to continue with your purchase.');
+									promptSignIn(PaymentPlan.STANDARD);
 									return;
 								}
 								if (isReview) {
@@ -253,7 +266,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 							isLoading={processingPlan === PREMIUM?.id && isLoading}
 							onClick={() => {
 								if (!user?.id) {
-									loginModal?.onOpen('Please sign in to continue with your purchase.');
+									promptSignIn(PaymentPlan.PREMIUM);
 									return;
 								}
 								if (isReview) {
