@@ -39,6 +39,7 @@ export interface ItemData {
   action?: 'visit-website' | 'start-survey' | 'buy'; // CTA action type
   showSurveys?: boolean; // Whether to show surveys section (default: true)
   publisher?: string; // Publisher name for display
+  price?: string | number; // Optional price as display text (spec 064); kept by admin writes
   // Location fields
   location?: ItemLocationData;
 }

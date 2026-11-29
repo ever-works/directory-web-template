@@ -30,6 +30,7 @@ export interface ItemData {
   updated_at?: string;      // Optional raw timestamp (e.g. "2024-06-15 10:30"); an item without one is still listed
   updatedAt?: Date;          // Parsed updated_at; undefined when it is missing or not a date
   promo_code?: PromoCode;
+  price?: string | number;   // Optional price as display text ("$24.00", "Price on request"); shown only when present (spec 064)
   markdown?: string;
   is_source_url_active?: boolean;
   action?: 'visit-website' | 'start-survey' | 'buy';
@@ -52,6 +53,8 @@ tags:
 featured: true
 updated_at: "2024-06-15 10:30"
 ```
+
+An item may also carry a `price`: display text, written as its seller writes it (`price: "$24.00"`, `price: "From €9 a month"`, `price: "Price on request"`). The card shows it next to the name and the item page under its title; an item without one renders exactly as before. The directory never computes with it and publishes no `Offer` for it in the page's structured data, since the text has no separate amount or currency. Quote it in YAML so a value such as `24.00` keeps its zeros.
 
 ### Supporting Types
 
