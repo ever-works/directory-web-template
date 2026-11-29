@@ -27311,6 +27311,16 @@
 										"type": "string",
 										"format": "uri",
 										"description": "URL to item icon"
+									},
+									"plan": {
+										"type": "string",
+										"enum": ["free", "standard", "premium"],
+										"description": "Plan picked on the submit wizard (spec 064). Omitted for a free submission."
+									},
+									"payment_flow": {
+										"type": "string",
+										"enum": ["pay_at_start", "pay_at_end"],
+										"description": "When a paid plan is paid for: before the review, or once approved (default)."
 									}
 								},
 								"required": ["name", "description", "source_url"]
@@ -27320,7 +27330,7 @@
 				},
 				"responses": {
 					"201": {
-						"description": "Item created successfully"
+						"description": "Item created successfully. With a paid plan, `payment.status` is `due` (pay now), `after_approval` or `paid` (the submitter's plan already covers it)."
 					},
 					"400": {
 						"description": "Bad request - Invalid input"
