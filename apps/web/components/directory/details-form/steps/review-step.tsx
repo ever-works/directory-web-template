@@ -1,6 +1,9 @@
 'use client';
 
-import { Link, Tag, Type, FileText, MapPin, Globe, CheckCircle2 } from 'lucide-react';
+import { Link, Tag, Type, FileText, MapPin, Globe, CheckCircle2, CreditCard, Clock } from 'lucide-react';
+import { PaymentFlow, PaymentPlan } from '@/lib/constants';
+import { usePricingFeatures } from '@/hooks/use-pricing-features';
+import { isPaidSubmissionPlan, toSubmissionPaymentFlow } from '@/lib/submit/submission-payment';
 import { STEP_CARD_CLASSES } from '../validation/form-validators';
 import type { FormData } from '../validation/form-validators';
 
@@ -32,6 +35,42 @@ function ReviewField({
 				</div>
 			</div>
 		</div>
+	);
+}
+
+function isPaymentPlan(plan: unknown): plan is PaymentPlan {
+	return (Object.values(PaymentPlan) as unknown[]).includes(plan);
+}
+
+/** The `payment.flowSelector` messages for the flow the visitor chose on the plan step. */
+function getFlowMessagesKey(paymentFlow: unknown): string {
+	if (toSubmissionPaymentFlow(paymentFlow) === PaymentFlow.PAY_AT_START) {
+		return 'payment.flowSelector.payNow';
+	}
+	return 'payment.flowSelector.payLater';
+}
+
+/** Spec 064: the plan picked on step 2 and, for a paid plan, when it is paid for. */
+function ReviewPlanFields({ formData, t }: ReviewStepProps) {
+	const { getPlanConfig } = usePricingFeatures();
+	const plan = formData.selectedPlan;
+	if (!isPaymentPlan(plan)) {
+		return null;
+	}
+	const flowMessagesKey = getFlowMessagesKey(formData.paymentFlow);
+
+	return (
+		<>
+			<ReviewField icon={CreditCard} label={t('directory.REVIEW.SELECTED_PLAN')}>
+				{getPlanConfig(plan).name}
+			</ReviewField>
+			{isPaidSubmissionPlan(plan) && (
+				<ReviewField icon={Clock} label={t('payment.flowSelector.title')}>
+					<p className="font-medium">{t(`${flowMessagesKey}.title`)}</p>
+					<p className="text-xs text-gray-500 dark:text-gray-400">{t(`${flowMessagesKey}.description`)}</p>
+				</ReviewField>
+			)}
+		</>
 	);
 }
 
@@ -128,6 +167,8 @@ export function ReviewStep({ formData, t }: ReviewStepProps) {
 							</div>
 						</ReviewField>
 					)}
+
+					<ReviewPlanFields formData={formData} t={t} />
 				</div>
 
 				{/* Full-width fields */}
