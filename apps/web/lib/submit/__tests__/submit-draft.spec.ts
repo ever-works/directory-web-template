@@ -143,4 +143,22 @@ describe('submit draft', () => {
 		assert.equal(saved, false);
 		assert.equal(draft, null);
 	});
+
+	it('never brings back an older draft when saving the newer one fails', () => {
+		const storage = memoryStorage();
+		saveSubmitDraft(storage, { plan: PaymentPlan.FREE, formData: { name: 'First try' } }, SAVED_AT);
+		storage.setItem = () => {
+			throw new Error('storage is full');
+		};
+
+		const saved = saveSubmitDraft(
+			storage,
+			{ plan: PaymentPlan.PREMIUM, formData: { name: 'Second try' } },
+			SAVED_AT
+		);
+		const draft = takeSubmitDraft(storage, SAVED_AT);
+
+		assert.equal(saved, false);
+		assert.equal(draft, null);
+	});
 });

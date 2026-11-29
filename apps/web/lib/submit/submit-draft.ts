@@ -34,7 +34,17 @@ export function saveSubmitDraft(storage: SubmitDraftStorage, draft: SubmitDraft,
 		storage.setItem(SUBMIT_DRAFT_STORAGE_KEY, JSON.stringify(stored));
 		return true;
 	} catch {
+		// A draft saved by an earlier sign-in attempt would come back instead of this one.
+		removeDraft(storage);
 		return false;
+	}
+}
+
+function removeDraft(storage: SubmitDraftStorage): void {
+	try {
+		storage.removeItem(SUBMIT_DRAFT_STORAGE_KEY);
+	} catch {
+		// Storage that refuses removal holds nothing this page can restore either.
 	}
 }
 
