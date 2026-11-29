@@ -27,6 +27,7 @@ import { useStripeDynamicPricingEnabled } from './use-public-payment-config';
 import { mapStripeProductsToPricingPlans } from '@/lib/services/stripe-products.service';
 import { collectPaymentModeConfig } from '@/lib/config/schemas/payment.schema';
 import { useRouter } from '@/i18n/navigation';
+import { parsePaymentFlowParam } from '@/lib/payment/payment-flow-param';
 
 export interface UsePricingSectionParams {
 	onSelectPlan?: (plan: PaymentPlan) => void;
@@ -211,6 +212,7 @@ export function usePricingSection(params: UsePricingSectionParams = {}): UsePric
 	// Tracks the last `?plan=` value applied from the URL, so we don't re-apply it
 	// over a user's manual plan selection on subsequent renders.
 	const lastAppliedUrlPlanRef = useRef<string | null>(null);
+	const lastAppliedUrlFlowRef = useRef<PaymentFlow | null>(null);
 
 	// Static plans from config (with proper typing)
 	const staticPlans = useMemo(
@@ -548,6 +550,16 @@ export function usePricingSection(params: UsePricingSectionParams = {}): UsePric
 		lastAppliedUrlPlanRef.current = planFromUrl;
 		handleSelectPlan(planFromUrl as PaymentPlan);
 	}, [searchParams, handleSelectPlan]);
+
+	// A valid `?flow=` value chooses the payment flow, after the stored one is restored: a
+	// submission's "Pay now" link sends `flow=pay_at_start` so the plan card starts the checkout.
+	useEffect(() => {
+		const flowFromUrl = parsePaymentFlowParam(searchParams.get('flow'));
+		if (!flowFromUrl || flowFromUrl === lastAppliedUrlFlowRef.current) return;
+
+		lastAppliedUrlFlowRef.current = flowFromUrl;
+		void selectFlow(flowFromUrl);
+	}, [searchParams, selectFlow]);
 
 	// Effect to handle checkout error
 	const lemonSqueezyEmbedded = collectPaymentModeConfig().lemonSqueezy;
