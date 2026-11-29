@@ -121,38 +121,39 @@ describe('plan ids and cards', () => {
 });
 
 describe('Stripe trial', () => {
-	const card = { id: 'standard', trialPeriodDays: 4, trialAmountId: 'price_trial_amount' };
+	const card = {
+		id: 'standard',
+		trialPeriodDays: 4,
+		trialAmountId: 'price_trial_amount',
+		isAuthorizedTrialAmount: true
+	};
 
 	it('grants the plan card trial, whatever length the request asked for', () => {
-		const trial = resolveStripeTrial(card, { requested: true, trialAmountAuthorized: true, withAmount: true });
+		const trial = resolveStripeTrial(card, { requested: true, withAmount: true });
 
 		assert.deepEqual(trial, { days: 4, amountPriceId: 'price_trial_amount' });
 	});
 
 	it('grants no trial when the plan has none', () => {
-		const trial = resolveStripeTrial(
-			{ id: 'premium' },
-			{ requested: true, trialAmountAuthorized: true, withAmount: true }
-		);
+		const trial = resolveStripeTrial({ id: 'premium' }, { requested: true, withAmount: true });
 
 		assert.equal(trial, null);
 	});
 
 	it('grants no trial nobody asked for', () => {
-		const trial = resolveStripeTrial(card, { requested: false, trialAmountAuthorized: true, withAmount: true });
+		const trial = resolveStripeTrial(card, { requested: false, withAmount: true });
 
 		assert.equal(trial, null);
 	});
 
 	it('charges a trial amount only when the site enables it and the plan names one', () => {
-		const notAuthorized = resolveStripeTrial(card, {
-			requested: true,
-			trialAmountAuthorized: false,
-			withAmount: true
-		});
+		const notAuthorized = resolveStripeTrial(
+			{ ...card, isAuthorizedTrialAmount: false },
+			{ requested: true, withAmount: true }
+		);
 		const noAmount = resolveStripeTrial(
-			{ id: 'standard', trialPeriodDays: 4 },
-			{ requested: true, trialAmountAuthorized: true, withAmount: true }
+			{ id: 'standard', trialPeriodDays: 4, isAuthorizedTrialAmount: true },
+			{ requested: true, withAmount: true }
 		);
 
 		assert.equal(notAuthorized, null);
@@ -160,7 +161,7 @@ describe('Stripe trial', () => {
 	});
 
 	it('gives the embedded form the plan card length without a trial amount', () => {
-		const trial = resolveStripeTrial(card, { requested: true, trialAmountAuthorized: false, withAmount: false });
+		const trial = resolveStripeTrial(card, { requested: true, withAmount: false });
 
 		assert.deepEqual(trial, { days: 4 });
 	});

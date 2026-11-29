@@ -43,11 +43,14 @@ export interface BillingPlanEntry {
 /** The plan card fields the checkouts read (`lib/content.ts` `PricingConfig`). */
 export interface PlanCard {
 	id?: unknown;
+	name?: unknown;
 	stripePriceId?: unknown;
 	annualPriceId?: unknown;
 	polarProductId?: unknown;
 	trialPeriodDays?: unknown;
 	trialAmountId?: unknown;
+	/** The site charges this plan's trial amount (`NEXT_PUBLIC_AUTHORIZED_TRIAL_AMOUNT` for the defaults). */
+	isAuthorizedTrialAmount?: unknown;
 }
 
 export function normalizeCatalogId(value: unknown): string | undefined {
@@ -191,6 +194,14 @@ export function findPlanCard(cards: ReadonlyArray<PlanCard>, planId: string): Pl
 	return cards.find((card) => toCheckoutPlanId(card.id) === planId);
 }
 
+/** The name to show for a plan: its card's name, or the plan id. */
+export function planCardName(card: PlanCard | undefined, planId: string): string {
+	if (typeof card?.name === 'string' && card.name.trim()) {
+		return card.name.trim();
+	}
+	return planId;
+}
+
 export interface StripeTrial {
 	days: number;
 	/** The trial-amount price charged at the start, when the plan configures one. */
@@ -200,8 +211,6 @@ export interface StripeTrial {
 export interface StripeTrialRequest {
 	/** The buyer asked for the plan's trial. */
 	requested: boolean;
-	/** Trial amounts are charged only when the site enables them (`NEXT_PUBLIC_AUTHORIZED_TRIAL_AMOUNT`). */
-	trialAmountAuthorized: boolean;
 	/** The checkout charges a trial amount (the hosted checkout does, the embedded form does not). */
 	withAmount: boolean;
 }
@@ -223,7 +232,8 @@ export function resolveStripeTrial(card: PlanCard | undefined, request: StripeTr
 		return { days };
 	}
 	const amountPriceId = normalizeCatalogId(card.trialAmountId);
-	if (!request.trialAmountAuthorized || !amountPriceId) {
+	const amountAuthorized = card.isAuthorizedTrialAmount === true;
+	if (!amountAuthorized || !amountPriceId) {
 		return null;
 	}
 	return { days, amountPriceId };
