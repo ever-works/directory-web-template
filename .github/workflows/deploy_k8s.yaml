@@ -94,11 +94,19 @@ jobs:
                   COMMIT_SHA: ${{ inputs.commit_sha }}
                   PR_NUMBER: ${{ inputs.pr_number }}
                   HAS_KUBECONFIG: ${{ secrets.K8S_TOKEN != '' }}
+                  CLUSTER_SOURCE: ${{ secrets.K8S_CLUSTER_SOURCE }}
               run: |
                   echo "Deploying to $TARGET_ENVIRONMENT"
                   # Fail before the image build, not after it.
                   if [ "$HAS_KUBECONFIG" != "true" ]; then
                       echo "::error::No kubeconfig: the K8S_TOKEN secret is not set."
+                      exit 1
+                  fi
+                  # The platform deploys its own clusters server-side; a K8S_TOKEN
+                  # left in a repository whose Work now targets one of them must
+                  # not be used from here. (Unset = a repository set up by hand.)
+                  if [ -n "$CLUSTER_SOURCE" ] && [ "$CLUSTER_SOURCE" != "custom-kubeconfig" ]; then
+                      echo "::error::This repository's Work deploys to a platform-managed cluster (K8S_CLUSTER_SOURCE=$CLUSTER_SOURCE); the platform applies it, not this workflow."
                       exit 1
                   fi
                   if [ "$TARGET_ENVIRONMENT" != "production" ]; then
@@ -507,7 +515,8 @@ jobs:
                   else
                       # Still applied, empty: server-side apply then drops the keys an
                       # earlier run wrote (a deploy credential before the deny-list
-                      # above, say) instead of leaving them in the pod's environment.
+                      # above, say) from the Secret. Running pods keep their
+                      # environment until they restart.
                       kubectl create secret generic "${WORK_SLUG}-runtime-env" -n "$NAMESPACE" \
                           --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
                       echo "No runtime-env keys forwarded; ${WORK_SLUG}-runtime-env applied empty"
