@@ -10,9 +10,18 @@ interface PaymentStepProps {
 	onSelectFlow?: (flow: PaymentFlow) => void;
 	/** The flow the wizard form already holds, so a return to this step keeps it. */
 	selectedFlow?: string;
+	onBeforeSignIn?: (plan: PaymentPlan) => void;
+	signInCallbackUrl?: string;
 }
 
-export function PaymentStep({ onSelectPlan, selectedPlan, onSelectFlow, selectedFlow }: PaymentStepProps) {
+export function PaymentStep({
+	onSelectPlan,
+	selectedPlan,
+	onSelectFlow,
+	selectedFlow,
+	onBeforeSignIn,
+	signInCallbackUrl
+}: PaymentStepProps) {
 	// Convert string to PaymentPlan enum if provided
 	const initialPlan = selectedPlan as PaymentPlan | null;
 	const initialFlow = parsePaymentFlowParam(selectedFlow ?? null);
@@ -24,6 +33,8 @@ export function PaymentStep({ onSelectPlan, selectedPlan, onSelectFlow, selected
 			initialSelectedPlan={initialPlan}
 			onSelectFlow={onSelectFlow}
 			initialFlow={initialFlow}
+			onBeforeSignIn={onBeforeSignIn}
+			signInCallbackUrl={signInCallbackUrl}
 		/>
 	);
 }

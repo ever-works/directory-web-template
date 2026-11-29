@@ -17,9 +17,9 @@ Le **Modèle** est un site web Next.js autonome, prêt pour la production, que v
 
 Oui. Le modèle fonctionne de manière indépendante en tant qu'application Next.js autonome avec ses propres routes API, authentification et base de données.
 
-### Qu'est-ce que Pinler.com ?
+### Où puis-je utiliser la version hébergée d’Ever Works ?
 
-[Pinler.com](https://pinler.com) est un service SaaS d'annuaires construit sur la plateforme et le modèle Ever Works. Il démontre un déploiement en production de la pile complète Ever Works.
+Connectez-vous à [Ever Works](https://app.ever.works) pour gérer vos espaces de travail, vos agents et vos pipelines.
 
 ## Modèle
 

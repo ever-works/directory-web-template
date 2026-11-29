@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import type { PaymentFlow } from '@/lib/constants';
 import { useDetailForm } from '@/hooks/use-detail-form';
+import { useSubmitDraft } from '@/hooks/use-submit-draft';
 import { useEditorFieldSync } from '@/lib/editor/hooks/use-editor-sync';
 import { Container } from '../ui/container';
 import type { Category, ItemData, Tag as TagType } from '@/lib/content';
@@ -72,6 +73,8 @@ export function DetailsForm({
 		fieldName: 'introduction',
 		enableLogging: true
 	});
+
+	const { saveDraftBeforeSignIn, signInCallbackUrl } = useSubmitDraft({ formData, setFormData, setCurrentStep });
 
 	const isLastStep = currentStep === STEP_DEFINITIONS.length;
 	const canProceed = validateStep(currentStep) || isLastStep;
@@ -162,6 +165,8 @@ export function DetailsForm({
 								selectedPlan={formData.selectedPlan}
 								onSelectFlow={handleFlowSelect}
 								selectedFlow={formData.paymentFlow}
+								onBeforeSignIn={saveDraftBeforeSignIn}
+								signInCallbackUrl={signInCallbackUrl}
 							/>
 						)}
 

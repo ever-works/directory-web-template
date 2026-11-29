@@ -26,6 +26,8 @@ interface PricingSectionProps {
 	onSelectFlow?: (flow: PaymentFlow) => void;
 	/** Submit wizard only: the flow its form already holds, shown again when the step remounts. */
 	initialFlow?: PaymentFlow | null;
+	onBeforeSignIn?: (plan: PaymentPlan) => void;
+	signInCallbackUrl?: string;
 }
 
 function getFlowChangeHandler(
@@ -51,7 +53,9 @@ export function PricingSection({
 	isReview,
 	initialSelectedPlan,
 	onSelectFlow,
-	initialFlow
+	initialFlow,
+	onBeforeSignIn,
+	signInCallbackUrl
 }: PricingSectionProps) {
 	const { resolvedTheme } = useTheme();
 	const theme = resolvedTheme as 'light' | 'dark';
@@ -122,6 +126,11 @@ export function PricingSection({
 			onSelectFlow?.(wizardFlow);
 		}
 	}, [isReview, wizardFlow, onSelectFlow]);
+
+	const promptSignIn = (plan: PaymentPlan) => {
+		onBeforeSignIn?.(plan);
+		loginModal?.onOpen('Please sign in to continue with your purchase.', signInCallbackUrl);
+	};
 
 	useEffect(() => {
 		if (!isReview) {
@@ -210,7 +219,7 @@ export function PricingSection({
 					isButton={isReview ? false : isButton}
 					onClick={() => {
 						if (!user?.id) {
-							loginModal?.onOpen('Please sign in to continue with your purchase.');
+							promptSignIn(PaymentPlan.FREE);
 							return;
 						}
 						if (isReview) {
@@ -258,7 +267,7 @@ export function PricingSection({
 							isButton={isReview ? false : isButton}
 							onClick={() => {
 								if (!user?.id) {
-									loginModal?.onOpen('Please sign in to continue with your purchase.');
+									promptSignIn(PaymentPlan.STANDARD);
 									return;
 								}
 								if (isReview) {
@@ -304,7 +313,7 @@ export function PricingSection({
 							isLoading={processingPlan === PREMIUM?.id && isLoading}
 							onClick={() => {
 								if (!user?.id) {
-									loginModal?.onOpen('Please sign in to continue with your purchase.');
+									promptSignIn(PaymentPlan.PREMIUM);
 									return;
 								}
 								if (isReview) {

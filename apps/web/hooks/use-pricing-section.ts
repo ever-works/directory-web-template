@@ -28,6 +28,7 @@ import { mapStripeProductsToPricingPlans } from '@/lib/services/stripe-products.
 import { collectPaymentModeConfig } from '@/lib/config/schemas/payment.schema';
 import { useRouter } from '@/i18n/navigation';
 import { parsePaymentFlowParam } from '@/lib/payment/payment-flow-param';
+import { getInitialPlanSelection } from '@/lib/payment/initial-plan-selection';
 
 export interface UsePricingSectionParams {
 	onSelectPlan?: (plan: PaymentPlan) => void;
@@ -204,17 +205,14 @@ export function usePricingSection(params: UsePricingSectionParams = {}): UsePric
 	const [showSelector, setShowSelector] = useState<boolean>(false);
 	const [billingInterval, setBillingInterval] = useState<PaymentInterval>(PaymentInterval.MONTHLY);
 	const [processingPlan, setProcessingPlan] = useState<string | null>(null);
-	// Default to FREE when paid plans aren't available, otherwise use initialSelectedPlan or STANDARD
-	const defaultPlan = shouldShowPaidPlans ? (initialSelectedPlan ?? PaymentPlan.STANDARD) : PaymentPlan.FREE;
-	// A valid `?plan=` query param (free|standard|premium) takes precedence on first render,
-	// so deep links like `/pricing?plan=premium` pre-select the requested plan without a flash.
-	const [selectedPlan, setSelectedPlan] = useState<PaymentPlan | null>(() => {
-		const planFromUrl = searchParams.get('plan');
-		if (planFromUrl && (Object.values(PaymentPlan) as string[]).includes(planFromUrl)) {
-			return planFromUrl as PaymentPlan;
-		}
-		return defaultPlan;
-	});
+	const [selectedPlan, setSelectedPlan] = useState<PaymentPlan | null>(() =>
+		getInitialPlanSelection({
+			planFromUrl: searchParams.get('plan'),
+			initialSelectedPlan,
+			isReview,
+			shouldShowPaidPlans
+		})
+	);
 	const [showPaymentForm, setShowPaymentForm] = useState(false);
 	const [planForPayment, setPlanForPayment] = useState<PricingConfig | null>(null);
 	const loginModal = useLoginModal();
