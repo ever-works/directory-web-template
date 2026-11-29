@@ -6,7 +6,7 @@ sidebar_label: 064 Item price
 
 # Feature spec — `064-item-price`
 
-> **Status:** in-progress (PR pending) · **Code:** `apps/web/lib/item-price.ts`, `apps/web/lib/content.ts`
+> **Status:** in-progress (PR #1233) · **Code:** `apps/web/lib/item-price.ts`, `apps/web/lib/content.ts`
 > (`ItemData.price`), `apps/web/components/item.tsx`, `apps/web/components/item-detail/item-detail.tsx`
 
 ## 1. Summary
