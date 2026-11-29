@@ -505,7 +505,12 @@ jobs:
                       printf 'Provisioned %s-runtime-env (%d keys): %s\n' \
                           "$WORK_SLUG" "${#ARGS[@]}" "${KEYS_FWD[*]}"
                   else
-                      echo "No runtime-env secrets present; skipping ${WORK_SLUG}-runtime-env"
+                      # Still applied, empty: server-side apply then drops the keys an
+                      # earlier run wrote (a deploy credential before the deny-list
+                      # above, say) instead of leaving them in the pod's environment.
+                      kubectl create secret generic "${WORK_SLUG}-runtime-env" -n "$NAMESPACE" \
+                          --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
+                      echo "No runtime-env keys forwarded; ${WORK_SLUG}-runtime-env applied empty"
                   fi
 
             - name: Render and apply manifests
