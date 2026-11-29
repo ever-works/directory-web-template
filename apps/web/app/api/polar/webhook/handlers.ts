@@ -15,6 +15,8 @@ import { sponsorAdService } from '@/lib/services/sponsor-ad.service';
 import { PaymentProvider } from '@/lib/constants';
 import { Logger } from '@/lib/logger';
 import type { PolarWebhookData } from './types';
+import { isPolarSponsorAdSubscription, withPlanOfPaidPolarProduct } from '@/lib/payment/polar-paid-product';
+import { loadPolarPlanProductCatalog, polarSponsorAdProductIds } from '@/lib/payment/plan-checkout-config';
 import {
 	normalizeEmailConfig,
 	createEmailData,
@@ -140,7 +142,9 @@ export async function handleSubscriptionCreated(data: PolarWebhookData): Promise
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionCreated(data);
+		await webhookSubscriptionService.handleSubscriptionCreated(
+			await withPlanOfPaidPolarProduct(data, loadPolarPlanProductCatalog)
+		);
 
 		// Try to send email, but don't fail if email config is incomplete
 		try {
@@ -198,7 +202,9 @@ export async function handleSubscriptionUpdated(data: PolarWebhookData): Promise
 	logger.info('Processing subscription updated', { subscriptionId: data.id });
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionUpdated(data);
+		await webhookSubscriptionService.handleSubscriptionUpdated(
+			await withPlanOfPaidPolarProduct(data, loadPolarPlanProductCatalog)
+		);
 
 		// Try to send email, but don't fail if email config is incomplete
 		try {
@@ -453,14 +459,11 @@ export async function handleSubscriptionPaymentFailed(data: PolarWebhookData): P
 // ######################### Sponsor Ad Webhook Handlers #########################
 
 /**
- * Check if subscription metadata indicates a sponsor ad
- * Polar uses metadata field for custom data
+ * Check if subscription metadata indicates a sponsor ad. Spec 065: only on a sponsor-ad product;
+ * the same metadata on a plan product is the plan subscription it pays for.
  */
 function isSponsorAdSubscription(data: PolarWebhookData): boolean {
-	const metadata = data.metadata;
-	const subscriptionMetadata = data.subscription?.metadata;
-
-	return metadata?.type === 'sponsor_ad' || subscriptionMetadata?.type === 'sponsor_ad';
+	return isPolarSponsorAdSubscription(data, polarSponsorAdProductIds());
 }
 
 /**
