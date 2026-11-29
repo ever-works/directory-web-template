@@ -22,4 +22,11 @@ describe('pay now / pay later toggle', () => {
 		assert.match(toggleGroup, /<button\s+key=\{option\.value\}\s+type="button"/);
 		assert.match(toggleGroup, /aria-pressed=\{value === option\.value\}/);
 	});
+
+	it('shows on paid plans whatever the language of the plan title', () => {
+		const planCard = source('components/pricing/plan-card.tsx');
+
+		assert.match(planCard, /const planKey = getPlanKey\(plan, title\);/);
+		assert.match(planCard, /planKey === PLAN_TYPES\.STANDARD \|\| planKey === PLAN_TYPES\.PREMIUM/);
+	});
 });

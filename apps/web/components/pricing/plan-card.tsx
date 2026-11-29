@@ -45,6 +45,14 @@ const PLAN_TYPES = {
   PREMIUM: "PREMIUM",
 } as const;
 
+/** The title is translated ("Стандарт" in Russian), so the `plan` prop decides when it is given. */
+function getPlanKey(plan: PaymentPlan | undefined, title: string): string {
+  if (plan) {
+    return plan.toUpperCase();
+  }
+  return title.toUpperCase();
+}
+
 export function PlanCard({
   plan,
   title,
@@ -71,8 +79,9 @@ export function PlanCard({
   const tBilling = useTranslations("billing");
 
   const upperTitle = title.toUpperCase();
+  const planKey = getPlanKey(plan, title);
   const isPaidPlan =
-    upperTitle === PLAN_TYPES.STANDARD || upperTitle === PLAN_TYPES.PREMIUM;
+    planKey === PLAN_TYPES.STANDARD || planKey === PLAN_TYPES.PREMIUM;
   const isHighlight = isPopular || upperTitle === PLAN_TYPES.STANDARD;
 
   const paymentFlowOptions = useMemo(
