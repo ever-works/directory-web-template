@@ -135,7 +135,7 @@ test.describe('Submission payment timing', () => {
 		await submitPage.nextStepButton.click();
 
 		await expect(clientPage.getByText('Payment processed immediately. Priority review queue.')).toBeVisible();
-		await clientPage.locator('button[type="submit"]').last().click();
+		await submitPage.submitButton.click();
 
 		await expect(clientPage).toHaveURL(/\/pricing\?plan=standard&flow=pay_at_start/, { timeout: 60_000 });
 	});
