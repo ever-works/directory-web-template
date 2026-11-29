@@ -248,6 +248,10 @@ Additional plan-gated features for submissions:
 7. **Edit** -- Users can edit submissions (within plan modification limits)
 8. **Delete** -- Users can delete their own submissions with confirmation dialog
 
+### Signing in from the plan step
+
+`/submit` is open to signed-out visitors, but `POST /api/client/items` needs a session. A signed-out visitor who clicks a plan on step 2 gets the sign-in dialog. Before it opens, the wizard saves what they typed and the plan they clicked in the tab's session storage (`lib/submit/submit-draft.ts`), and the dialog sends them back to `/submit` instead of `/client/dashboard`. Once they are signed in, the wizard restores the draft on step 2 with that plan selected (`hooks/use-submit-draft.ts`). The draft is read once and kept for at most an hour. Creating an account from the dialog's "Sign up" link still ends on the dashboard; opening `/submit` again in the same tab within the hour brings the draft back.
+
 ## Internationalization
 
 All UI text uses `next-intl` translations under the `client.submissions` namespace:
