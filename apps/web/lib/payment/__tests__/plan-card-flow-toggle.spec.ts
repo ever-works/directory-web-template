@@ -23,6 +23,15 @@ describe('pay now / pay later toggle', () => {
 		assert.match(toggleGroup, /aria-pressed=\{value === option\.value\}/);
 	});
 
+	it('sits under the plan title on phones instead of squeezing the description', () => {
+		const planCard = source('components/pricing/plan-card.tsx');
+
+		assert.match(
+			planCard,
+			/<header className="flex flex-col items-start gap-3 mb-2 sm:flex-row sm:justify-between">/
+		);
+	});
+
 	it('shows on paid plans whatever the language of the plan title', () => {
 		const planCard = source('components/pricing/plan-card.tsx');
 

@@ -150,7 +150,7 @@ export function PlanCard({
 
   return (
     <article className={cardStyles}>
-      <header className="flex items-start justify-between gap-3 mb-2">
+      <header className="flex flex-col items-start gap-3 mb-2 sm:flex-row sm:justify-between">
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white capitalize">
