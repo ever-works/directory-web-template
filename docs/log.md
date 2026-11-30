@@ -9,7 +9,7 @@ sidebar_position: 99
 
 ## 2026-11-30
 
-- `.github/workflows/deploy_vercel.yaml` `.github/workflows/deploy_k8s.yaml`: the `environment` (Vercel) and `commit_sha` input checks validate the whole value (`[[ =~ ]]`) instead of each line (`grep`), so a value with one matching line no longer passes; the Vercel environment is printed only after the check (#1240). Trivial fix, no spec.
+- `.github/workflows/deploy_vercel.yaml` `.github/workflows/deploy_k8s.yaml`: the `environment` (Vercel) and `commit_sha` input checks validate the whole value (`[[ =~ ]]`) instead of each line (`grep`), so a value with one matching line no longer passes; both print the environment only after the check, and a refused value is not printed (#1240). Trivial fix, no spec.
 
 ## 2026-11-29
 
