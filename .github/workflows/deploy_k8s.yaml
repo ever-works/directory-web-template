@@ -453,6 +453,13 @@ jobs:
                       --docker-password="$REGISTRY_PASSWORD" \
                       -n "$NAMESPACE" \
                       --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
+                  # A Secret made before the switch to --server-side (#1006) keeps
+                  # the annotation, and server-side apply by kubectl keeps it up
+                  # to date while it exists: remove it (once gone, it is not
+                  # written again; removing an absent annotation succeeds).
+                  kubectl annotate secret "${WORK_SLUG}-pull" -n "$NAMESPACE" \
+                      kubectl.kubernetes.io/last-applied-configuration- >/dev/null \
+                      || echo "::warning::Could not remove the last-applied-configuration annotation of ${WORK_SLUG}-pull"
 
             - name: Provision runtime-env secret
               # Materialize every repo secret as a Kubernetes Secret that the
@@ -537,6 +544,11 @@ jobs:
                           --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
                       echo "No runtime-env keys forwarded; ${WORK_SLUG}-runtime-env applied empty"
                   fi
+                  # Same leftover as on the image-pull secret above: here the
+                  # annotation would hold every forwarded secret.
+                  kubectl annotate secret "${WORK_SLUG}-runtime-env" -n "$NAMESPACE" \
+                      kubectl.kubernetes.io/last-applied-configuration- >/dev/null \
+                      || echo "::warning::Could not remove the last-applied-configuration annotation of ${WORK_SLUG}-runtime-env"
 
             - name: Render and apply manifests
               env:
