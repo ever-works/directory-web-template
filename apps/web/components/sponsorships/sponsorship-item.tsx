@@ -50,7 +50,7 @@ export function SponsorshipItem({
 	// Determine which actions are available based on status
 	const canPayNow = status === 'pending_payment';
 	const canCancel = status === 'pending_payment' || status === 'pending' || status === 'active';
-	// Renew only when the renew route allows it (the detail modal offers it only for expired ads): an
+	// Renew only when the renew route allows it (the detail modal asks the same rule, T-2971): an
 	// active ad that stores a subscription already renews through it, and a renewal would start a
 	// second subscription while the first keeps billing (T-2960).
 	const canRenew = canStartSponsorAdRenewal(sponsorAd);
@@ -114,6 +114,7 @@ export function SponsorshipItem({
 					{onViewDetails && (
 						<button
 							onClick={handleViewDetails}
+							data-testid="sponsorship-view-details"
 							className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-white/8 rounded-lg transition-colors"
 						>
 							<FiEye className="w-3.5 h-3.5" />

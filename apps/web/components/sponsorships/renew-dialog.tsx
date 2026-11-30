@@ -85,7 +85,13 @@ export function RenewDialog({ isOpen, sponsorAd, pricingConfig, isSubmitting, on
 
 	return (
 		<div className={MODAL_OVERLAY} onClick={(e) => e.target === e.currentTarget && !isSubmitting && onClose()}>
-			<div className={MODAL_CONTAINER} role="dialog" aria-modal="true" aria-labelledby="renew-dialog-title">
+			<div
+				className={MODAL_CONTAINER}
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="renew-dialog-title"
+				data-testid="sponsorship-renew-dialog"
+			>
 				{/* Header */}
 				<div className={MODAL_HEADER}>
 					<div className="flex items-center space-x-3">
@@ -142,6 +148,7 @@ export function RenewDialog({ isOpen, sponsorAd, pricingConfig, isSubmitting, on
 						<Button
 							color="success"
 							onPress={onConfirm}
+							data-testid="sponsorship-renew-confirm"
 							isLoading={isSubmitting}
 							isDisabled={isSubmitting}
 							endContent={!isSubmitting && <ExternalLink className="h-4 w-4" />}
