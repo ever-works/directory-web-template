@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+/**
+ * Run with: `pnpm --filter @ever-works/web test:unit`
+ *
+ * T-2924. A renewal is bought as a NEW subscription (`app/api/sponsor-ads/user/[id]/renew/route.ts`
+ * stamps `type: 'sponsor_ad_renewal'` on it), but the renewal webhook only moved the ad's dates, so
+ * the ad kept the first subscription's id. The subscription-deleted handler cancelled the ad named
+ * in the metadata without comparing the deleted subscription with the ad's. An ad that expired
+ * because the card on its first subscription failed, and was then renewed with another card, was
+ * cancelled when the provider later gave up on that first subscription. The renewal subscription
+ * kept billing, each of its invoices was acknowledged without renewing the cancelled ad, and the
+ * owner could not stop it from the app (the in-app cancel stops the stored, already deleted, one).
+ *
+ * These tests run the Stripe sponsor-ad webhook handlers (`lib/payment/sponsor-ad-webhook.ts`, the
+ * ones `webhook-dispatch.ts` calls) against an in-memory sponsor-ad service. `webhook-dispatch.ts`
+ * itself imports the database through `server-only` and cannot be loaded under `tsx --test`.
+ */
+
+type Billing = { subscriptionId?: string | null; customerId?: string | null };
+type Ad = { id: string; status: string; subscriptionId: string | null; customerId: string | null };
+type Data = Record<string, unknown>;
+
+interface Handlers {
+	handleSponsorAdActivation(data: Data): Promise<void>;
+	handleSponsorAdCancellation(data: Data): Promise<void>;
+	handleSponsorAdRenewal(data: Data): Promise<void>;
+}
+type CreateHandlers = (service: ReturnType<typeof memoryService>['service']) => Handlers;
+
+/** Loaded per test, so a missing module fails each test on its own. */
+const loadHandlers = async (service: ReturnType<typeof memoryService>['service']): Promise<Handlers> => {
+	const mod = (await import('../sponsor-ad-webhook')) as unknown as {
+		createSponsorAdWebhookHandlers?: CreateHandlers;
+	};
+	assert.equal(
+		typeof mod.createSponsorAdWebhookHandlers,
+		'function',
+		'createSponsorAdWebhookHandlers is not exported'
+	);
+	return mod.createSponsorAdWebhookHandlers!(service);
+};
+
+/**
+ * The sponsor-ad service methods the handlers call, on one in-memory ad. Like the real service,
+ * a renewal that names a subscription stores it (and its customer) on the ad.
+ */
+function memoryService(initial: Ad) {
+	const ad: Ad = { ...initial };
+	const calls: unknown[][] = [];
+	const service = {
+		async getSponsorAdById(id: string) {
+			return id === ad.id ? { ...ad } : null;
+		},
+		async confirmPayment(id: string, subscriptionId?: string, customerId?: string) {
+			calls.push(['confirmPayment', id, subscriptionId, customerId]);
+			ad.status = 'pending';
+			return { ...ad };
+		},
+		async cancelSponsorAd(id: string, cancelReason?: string) {
+			calls.push(['cancelSponsorAd', id, cancelReason]);
+			ad.status = 'cancelled';
+			return { ...ad };
+		},
+		async renewSponsorAd(id: string, billing?: Billing) {
+			calls.push(['renewSponsorAd', id, billing]);
+			ad.status = 'active';
+			if (billing?.subscriptionId) {
+				ad.subscriptionId = billing.subscriptionId;
+				ad.customerId = billing.customerId ?? ad.customerId;
+			}
+			return { ...ad };
+		}
+	};
+	return { ad, calls, service };
+}
+
+/** Every console line a test writes, so the acknowledgement can be checked for both ids. */
+function captureConsole(t: TestContext): string[] {
+	const lines: string[] = [];
+	for (const level of ['log', 'warn', 'error'] as const) {
+		t.mock.method(console, level, (...args: unknown[]) => {
+			lines.push(args.map(String).join(' '));
+		});
+	}
+	return lines;
+}
+
+/** `customer.subscription.deleted`: the subscription object, carrying the checkout's metadata. */
+const subscriptionDeleted = (subscriptionId: string, type = 'sponsor_ad'): Data => ({
+	id: subscriptionId,
+	object: 'subscription',
+	status: 'canceled',
+	customer: 'cus_first',
+	metadata: { type, sponsorAdId: 'ad_1', itemSlug: 'featured-tool' }
+});
+
+/** `invoice.payment_succeeded` on API 2025-03-31 and later. */
+const invoice = (subscriptionId: string, customerId: string, type: string, billingReason: string): Data => ({
+	id: 'in_1',
+	object: 'invoice',
+	billing_reason: billingReason,
+	customer: customerId,
+	parent: {
+		type: 'subscription_details',
+		subscription_details: { subscription: subscriptionId, metadata: { type, sponsorAdId: 'ad_1' } }
+	}
+});
+
+/** The same invoice on earlier API versions. */
+const legacyInvoice = (subscriptionId: string, customerId: string, type: string, billingReason: string): Data => ({
+	id: 'in_2',
+	object: 'invoice',
+	billing_reason: billingReason,
+	customer: customerId,
+	subscription: subscriptionId,
+	subscription_details: { metadata: { type, sponsorAdId: 'ad_1' } }
+});
+
+const renewedAd = (): Ad => ({
+	id: 'ad_1',
+	status: 'active',
+	subscriptionId: 'sub_renewal',
+	customerId: 'cus_renewal'
+});
+
+test('deleting the subscription a renewal replaced does not cancel the renewed ad', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(renewedAd());
+	const handlers = await loadHandlers(service);
+
+	// Acknowledged (resolves), not retried: a retry carries the same subscription.
+	await handlers.handleSponsorAdCancellation(subscriptionDeleted('sub_first'));
+
+	assert.deepEqual(calls, [], 'the ad was cancelled for a subscription it no longer uses');
+	assert.equal(ad.status, 'active');
+	assert.ok(
+		lines.some((line) => line.includes('sub_first') && line.includes('sub_renewal')),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
+test("deleting the ad's current subscription still cancels it", async () => {
+	const { ad, calls, service } = memoryService(renewedAd());
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdCancellation(subscriptionDeleted('sub_renewal', 'sponsor_ad_renewal'));
+
+	assert.deepEqual(calls, [['cancelSponsorAd', 'ad_1', 'Subscription cancelled']]);
+	assert.equal(ad.status, 'cancelled');
+});
+
+test('an ad that stores no subscription is cancelled by the deletion, as before', async () => {
+	const { calls, service } = memoryService({ ...renewedAd(), subscriptionId: null, customerId: null });
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdCancellation(subscriptionDeleted('sub_first'));
+
+	assert.deepEqual(calls, [['cancelSponsorAd', 'ad_1', 'Subscription cancelled']]);
+});
+
+test("a renewal subscription's paid invoice stores that subscription and its customer on the ad", async () => {
+	for (const build of [invoice, legacyInvoice]) {
+		const { ad, calls, service } = memoryService({
+			id: 'ad_1',
+			status: 'expired',
+			subscriptionId: 'sub_first',
+			customerId: 'cus_first'
+		});
+		const handlers = await loadHandlers(service);
+
+		await handlers.handleSponsorAdRenewal(
+			build('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create')
+		);
+
+		assert.deepEqual(
+			calls,
+			[['renewSponsorAd', 'ad_1', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }]],
+			build.name
+		);
+		assert.equal(ad.subscriptionId, 'sub_renewal', build.name);
+		assert.equal(ad.customerId, 'cus_renewal', build.name);
+	}
+});
+
+test("a first purchase's cycle invoice renews the ad without moving it to another subscription", async () => {
+	const { ad, calls, service } = memoryService({
+		id: 'ad_1',
+		status: 'active',
+		subscriptionId: 'sub_first',
+		customerId: 'cus_first'
+	});
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdRenewal(invoice('sub_first', 'cus_first', 'sponsor_ad', 'subscription_cycle'));
+
+	assert.deepEqual(calls, [['renewSponsorAd', 'ad_1', undefined]]);
+	assert.equal(ad.subscriptionId, 'sub_first');
+});
+
+test('expired, renewed with another card, then the first subscription is deleted: the ad stays active', async () => {
+	const { ad, calls, service } = memoryService({
+		id: 'ad_1',
+		status: 'expired',
+		subscriptionId: 'sub_first',
+		customerId: 'cus_first'
+	});
+	const handlers = await loadHandlers(service);
+
+	// The owner clicks Renew; the renewal subscription's first invoice is paid.
+	await handlers.handleSponsorAdRenewal(
+		invoice('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create')
+	);
+	assert.equal(ad.status, 'active');
+
+	// The provider gives up on the first subscription.
+	await handlers.handleSponsorAdCancellation(subscriptionDeleted('sub_first'));
+	assert.equal(ad.status, 'active', 'the old subscription cancelled the renewed ad');
+
+	// The subscription that bills now still ends the ad when it is deleted.
+	await handlers.handleSponsorAdCancellation(subscriptionDeleted('sub_renewal', 'sponsor_ad_renewal'));
+	assert.equal(ad.status, 'cancelled');
+	assert.deepEqual(
+		calls.map(([name]) => name),
+		['renewSponsorAd', 'cancelSponsorAd']
+	);
+});
+
+test('webhook-dispatch runs these handlers with the sponsor-ad service', () => {
+	const dispatch = readFileSync(join(__dirname, '../webhook-dispatch.ts'), 'utf8');
+	assert.ok(dispatch.includes('createSponsorAdWebhookHandlers(sponsorAdService)'));
+	for (const name of ['handleSponsorAdActivation', 'handleSponsorAdCancellation', 'handleSponsorAdRenewal']) {
+		assert.ok(!dispatch.includes(`async function ${name}(`), `webhook-dispatch still defines its own ${name}`);
+	}
+});

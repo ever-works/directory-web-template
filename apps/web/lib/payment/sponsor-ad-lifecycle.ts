@@ -84,6 +84,66 @@ export function sponsorAdActivationDecision(status: string | null | undefined): 
 	return decide(ACTIVATION_BY_STATUS, status);
 }
 
+/** A provider id (subscription or customer) without surrounding blanks, or null when there is none. */
+function providerRef(value: string | null | undefined): string | null {
+	return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/**
+ * May the deletion of `deletedSubscriptionId` cancel the ad that stores `currentSubscriptionId`
+ * (T-2924)?
+ *
+ * A renewal is bought as a NEW subscription (`app/api/sponsor-ads/user/[id]/renew/route.ts`), and
+ * its paid invoice stores that subscription on the ad (`renewalBillingUpdate`). The subscription
+ * it replaced can still be deleted later, for example when the provider gives up on the card
+ * that let the ad expire. That deletion must not cancel the ad the renewal pays for, so only the
+ * ad's current subscription, or any subscription when the ad stores none, may cancel it.
+ *
+ * `act` = cancel the ad; `acknowledge` = the deleted subscription is not the ad's (log and answer 200).
+ */
+export function sponsorAdSubscriptionDeletionDecision(
+	currentSubscriptionId: string | null | undefined,
+	deletedSubscriptionId: string | null | undefined
+): SponsorAdEventDecision {
+	const current = providerRef(currentSubscriptionId);
+	if (!current) return 'act';
+	return providerRef(deletedSubscriptionId) === current ? 'act' : 'acknowledge';
+}
+
+/** The subscription whose paid invoice renews an ad: set only for a renewal subscription. */
+export interface SponsorAdRenewalBilling {
+	subscriptionId?: string | null;
+	customerId?: string | null;
+}
+
+export interface SponsorAdRenewalBillingUpdate {
+	/** Written with the renewed period: the renewal subscription and its customer, or nothing. */
+	fields: { subscriptionId?: string; customerId?: string };
+	/** The different subscription the ad stored before, which the renewal replaces; null if none. */
+	replacedSubscriptionId: string | null;
+}
+
+/**
+ * What a renewal writes about billing (T-2924): a renewal subscription's paid invoice makes that
+ * subscription (and its customer) the ad's, so the in-app cancel stops the subscription that bills
+ * now and the deletion of the one it replaced is acknowledged (`sponsorAdSubscriptionDeletionDecision`).
+ * A renewal that names no subscription (a first purchase's cycle invoice) leaves billing alone.
+ */
+export function renewalBillingUpdate(
+	currentSubscriptionId: string | null | undefined,
+	renewal: SponsorAdRenewalBilling | null | undefined
+): SponsorAdRenewalBillingUpdate {
+	const subscriptionId = providerRef(renewal?.subscriptionId);
+	if (!subscriptionId) return { fields: {}, replacedSubscriptionId: null };
+
+	const customerId = providerRef(renewal?.customerId);
+	const current = providerRef(currentSubscriptionId);
+	return {
+		fields: customerId ? { subscriptionId, customerId } : { subscriptionId },
+		replacedSubscriptionId: current && current !== subscriptionId ? current : null
+	};
+}
+
 /**
  * Where a renewed period starts: at the current end date while it is still ahead, or now.
  *

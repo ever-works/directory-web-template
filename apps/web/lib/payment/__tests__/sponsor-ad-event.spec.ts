@@ -171,8 +171,10 @@ test('a notification failure is logged and does not throw', () => {
 
 test('no email step in the webhook dispatch is a retry signal any more', () => {
 	const source = readFileSync(join(__dirname, '..', 'webhook-dispatch.ts'), 'utf8');
+	// The sponsor-ad handlers the dispatch runs live in sponsor-ad-webhook.ts (T-2924).
+	const fulfilment = source + readFileSync(join(__dirname, '..', 'sponsor-ad-webhook.ts'), 'utf8');
 	// Every assertRelayFulfilment call, whatever its label: none may be about an email.
-	const asserted = [...source.matchAll(/assertRelayFulfilment\(\s*[^,]+,\s*(['"`])([^'"`]*)\1/g)].map(
+	const asserted = [...fulfilment.matchAll(/assertRelayFulfilment\(\s*[^,]+,\s*(['"`])([^'"`]*)\1/g)].map(
 		(match) => match[2]
 	);
 	assert.ok(asserted.length >= 3, 'control: the sponsor-ad fulfilment asserts are still found');
