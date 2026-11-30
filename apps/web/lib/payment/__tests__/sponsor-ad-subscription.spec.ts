@@ -178,7 +178,8 @@ test('the in-app cancel routes opt in; the webhook-driven cancels do not', () =>
 	for (const [webhook, cancelCall] of [
 		// webhook-dispatch.ts hands sponsorAdService to these handlers (T-2924).
 		['../sponsor-ad-webhook.ts', 'sponsorAds.cancelSponsorAd('],
-		['../../../app/api/polar/webhook/handlers.ts', 'sponsorAdService.cancelSponsorAd('],
+		// The Polar webhook hands sponsorAdService to these handlers (T-2961).
+		['../polar-sponsor-ad-webhook.ts', 'sponsorAds.cancelSponsorAd('],
 		// The LemonSqueezy route hands sponsorAdService to these handlers (spec 060 R11).
 		['../lemonsqueezy-subscription-events.ts', 'sponsorAds.cancelSponsorAd(']
 	]) {
@@ -195,6 +196,12 @@ test('the in-app cancel routes opt in; the webhook-driven cancels do not', () =>
 		'Stripe no longer cancels ads'
 	);
 	assert.ok(!stripeDispatch.includes('stopProviderSubscription'));
+	const polarHandlers = source('../../../app/api/polar/webhook/handlers.ts');
+	assert.ok(
+		polarHandlers.includes('createPolarSponsorAdWebhookHandlers(sponsorAdService'),
+		'Polar no longer cancels ads'
+	);
+	assert.ok(!polarHandlers.includes('stopProviderSubscription'));
 	const lemonSqueezyRoute = source('../../../app/api/lemonsqueezy/webhook/route.ts');
 	assert.ok(lemonSqueezyRoute.includes('sponsorAds: sponsorAdService'), 'LemonSqueezy no longer cancels ads');
 	assert.ok(!lemonSqueezyRoute.includes('stopProviderSubscription'));

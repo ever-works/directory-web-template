@@ -15,7 +15,8 @@ import { sponsorAdService } from '@/lib/services/sponsor-ad.service';
 import { PaymentProvider } from '@/lib/constants';
 import { Logger } from '@/lib/logger';
 import type { PolarWebhookData } from './types';
-import { isPolarSponsorAdSubscription, withPlanOfPaidPolarProduct } from '@/lib/payment/polar-paid-product';
+import { withPlanOfPaidPolarProduct } from '@/lib/payment/polar-paid-product';
+import { createPolarSponsorAdWebhookHandlers } from '@/lib/payment/polar-sponsor-ad-webhook';
 import { loadPolarPlanProductCatalog, polarSponsorAdProductIds } from '@/lib/payment/plan-checkout-config';
 import {
 	normalizeEmailConfig,
@@ -29,6 +30,11 @@ import {
 
 const logger = Logger.create('PolarWebhook');
 const webhookSubscriptionService = new WebhookSubscriptionService(PaymentProvider.POLAR);
+/**
+ * Sponsor-ad subscriptions (first purchase or renewal, on a sponsor-ad product) are handled by
+ * `lib/payment/polar-sponsor-ad-webhook.ts` and never reach the plan path below (T-2961).
+ */
+const polarSponsorAds = createPolarSponsorAdWebhookHandlers(sponsorAdService, polarSponsorAdProductIds);
 
 /**
  * Handles successful payment events
@@ -134,10 +140,8 @@ export async function handlePaymentFailed(data: PolarWebhookData): Promise<void>
 export async function handleSubscriptionCreated(data: PolarWebhookData): Promise<void> {
 	logger.info('Processing subscription created', { subscriptionId: data.id });
 
-	// Check if this is a sponsor ad subscription
-	if (isSponsorAdSubscription(data)) {
-		logger.info('📢 Polar sponsor ad subscription detected', { subscriptionId: data.id });
-		await handleSponsorAdActivation(data);
+	// A sponsor-ad subscription: the first purchase confirms the payment, a renewal confirms nothing.
+	if (await polarSponsorAds.subscriptionCreated(data)) {
 		return;
 	}
 
@@ -201,6 +205,11 @@ export async function handleSubscriptionCreated(data: PolarWebhookData): Promise
 export async function handleSubscriptionUpdated(data: PolarWebhookData): Promise<void> {
 	logger.info('Processing subscription updated', { subscriptionId: data.id });
 
+	// A sponsor-ad subscription is not a plan subscription: the plan service would create one for it.
+	if (await polarSponsorAds.subscriptionUpdated(data)) {
+		return;
+	}
+
 	try {
 		await webhookSubscriptionService.handleSubscriptionUpdated(
 			await withPlanOfPaidPolarProduct(data, loadPolarPlanProductCatalog)
@@ -261,10 +270,8 @@ export async function handleSubscriptionUpdated(data: PolarWebhookData): Promise
 export async function handleSubscriptionCancelled(data: PolarWebhookData): Promise<void> {
 	logger.info('Processing subscription cancelled', { subscriptionId: data.id });
 
-	// Check if this is a sponsor ad subscription
-	if (isSponsorAdSubscription(data)) {
-		logger.info('📢 Polar sponsor ad subscription cancellation detected', { subscriptionId: data.id });
-		await handleSponsorAdCancellation(data);
+	// A sponsor-ad subscription cancels its ad only when it is the ad's current subscription.
+	if (await polarSponsorAds.subscriptionCancelled(data)) {
 		return;
 	}
 
@@ -330,10 +337,8 @@ export async function handleSubscriptionCancelled(data: PolarWebhookData): Promi
 export async function handleSubscriptionPaymentSucceeded(data: PolarWebhookData): Promise<void> {
 	logger.info('Processing subscription payment succeeded', { invoiceId: data.id });
 
-	// Check if this is a sponsor ad subscription (for renewals)
-	if (isSponsorAdSubscription(data)) {
-		logger.info('📢 Polar sponsor ad payment succeeded (renewal)', { invoiceId: data.id });
-		await handleSponsorAdRenewal(data);
+	// A sponsor-ad subscription's payment renews the ad (and a renewal's stores its subscription).
+	if (await polarSponsorAds.subscriptionPaymentSucceeded(data)) {
 		return;
 	}
 
@@ -399,6 +404,11 @@ export async function handleSubscriptionPaymentSucceeded(data: PolarWebhookData)
 export async function handleSubscriptionPaymentFailed(data: PolarWebhookData): Promise<void> {
 	logger.info('Processing subscription payment failed', { invoiceId: data.id });
 
+	// A sponsor ad has no plan subscription to mark as failed.
+	if (await polarSponsorAds.subscriptionPaymentFailed(data)) {
+		return;
+	}
+
 	try {
 		await webhookSubscriptionService.handleSubscriptionPaymentFailed(data);
 
@@ -451,122 +461,6 @@ export async function handleSubscriptionPaymentFailed(data: PolarWebhookData): P
 		logger.error('Error handling subscription payment failed', {
 			error: error instanceof Error ? error.message : 'Unknown error',
 			invoiceId: data.id
-		});
-		throw error;
-	}
-}
-
-// ######################### Sponsor Ad Webhook Handlers #########################
-
-/**
- * Check if subscription metadata indicates a sponsor ad. Spec 065: only on a sponsor-ad product;
- * the same metadata on a plan product is the plan subscription it pays for.
- */
-function isSponsorAdSubscription(data: PolarWebhookData): boolean {
-	return isPolarSponsorAdSubscription(data, polarSponsorAdProductIds());
-}
-
-/**
- * Get sponsor ad ID from subscription metadata
- */
-function getSponsorAdId(data: PolarWebhookData): string | null {
-	const metadata = data.metadata;
-	const subscriptionMetadata = data.subscription?.metadata;
-
-	return metadata?.sponsorAdId || subscriptionMetadata?.sponsorAdId || null;
-}
-
-/**
- * Handle sponsor ad subscription created/payment succeeded
- */
-async function handleSponsorAdActivation(data: PolarWebhookData): Promise<void> {
-	const sponsorAdId = getSponsorAdId(data);
-
-	if (!sponsorAdId) {
-		logger.error('Sponsor ad ID not found in Polar metadata', { dataId: data.id });
-		return;
-	}
-
-	const subscriptionId = data.id || '';
-	const customerId = data.customer_id || data.customer?.id || '';
-
-	logger.info('Confirming payment for sponsor ad via Polar', { sponsorAdId });
-
-	try {
-		const confirmedAd = await sponsorAdService.confirmPayment(sponsorAdId, subscriptionId, customerId);
-
-		if (confirmedAd) {
-			logger.info('Sponsor ad payment confirmed, now pending admin review', { sponsorAdId });
-		} else {
-			logger.error('Failed to confirm sponsor ad payment', { sponsorAdId });
-			throw new Error(`Failed to confirm sponsor ad payment for ${sponsorAdId}`);
-		}
-	} catch (error) {
-		logger.error('Error confirming sponsor ad payment', {
-			sponsorAdId,
-			error: error instanceof Error ? error.message : 'Unknown error'
-		});
-		throw error;
-	}
-}
-
-/**
- * Handle sponsor ad subscription cancelled
- */
-async function handleSponsorAdCancellation(data: PolarWebhookData): Promise<void> {
-	const sponsorAdId = getSponsorAdId(data);
-
-	if (!sponsorAdId) {
-		logger.error('Sponsor ad ID not found in Polar metadata', { dataId: data.id });
-		return;
-	}
-
-	logger.info('Cancelling sponsor ad via Polar', { sponsorAdId });
-
-	try {
-		const cancelledAd = await sponsorAdService.cancelSponsorAd(sponsorAdId, 'Polar subscription cancelled');
-
-		if (cancelledAd) {
-			logger.info('Sponsor ad cancelled successfully', { sponsorAdId });
-		} else {
-			logger.error('Failed to cancel sponsor ad', { sponsorAdId });
-			throw new Error(`Failed to cancel sponsor ad ${sponsorAdId}`);
-		}
-	} catch (error) {
-		logger.error('Error cancelling sponsor ad', {
-			sponsorAdId,
-			error: error instanceof Error ? error.message : 'Unknown error'
-		});
-		throw error;
-	}
-}
-
-/**
- * Handle sponsor ad subscription renewal
- */
-async function handleSponsorAdRenewal(data: PolarWebhookData): Promise<void> {
-	const sponsorAdId = getSponsorAdId(data);
-
-	if (!sponsorAdId) {
-		logger.error('Sponsor ad ID not found in Polar metadata', { dataId: data.id });
-		return;
-	}
-
-	logger.info('Renewing sponsor ad via Polar', { sponsorAdId });
-
-	try {
-		const renewedAd = await sponsorAdService.renewSponsorAd(sponsorAdId);
-
-		if (renewedAd) {
-			logger.info('Sponsor ad renewed successfully', { sponsorAdId });
-		} else {
-			logger.error('Failed to renew sponsor ad', { sponsorAdId });
-			throw new Error(`Failed to renew sponsor ad ${sponsorAdId}`);
-		}
-	} catch (error) {
-		logger.error('Error renewing sponsor ad', {
-			sponsorAdId,
-			error: error instanceof Error ? error.message : 'Unknown error'
 		});
 		throw error;
 	}

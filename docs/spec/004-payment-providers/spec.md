@@ -90,6 +90,16 @@ processed my payment.
       route allows it. A cycle invoice still renews an active ad (`sponsorAdRenewalDecision`
       is unchanged). Rules: `sponsorAdRenewalCheckoutDecision` and `canStartSponsorAdRenewal`
       in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
+- [x] AC-13: On Polar, a renewal subscription (`type: 'sponsor_ad_renewal'` on a sponsor-ad
+      product) is a sponsor-ad subscription, never a plan subscription: no plan row and no
+      plan email for any of its events. Its creation confirms nothing (the ad is active or
+      expired), its paid payment renews the ad and stores that subscription and its customer
+      on the ad (as AC-11), and a Polar cancellation cancels the ad only when the cancelled
+      subscription is the ad's current one, or the ad stores none. An update or a failed
+      payment of any sponsor-ad subscription is acknowledged without changes. A renewal
+      marker on a plan product stays the plan subscription it pays for (spec 065). Rules:
+      `polarSponsorAdKind` in `apps/web/lib/payment/polar-paid-product.ts` and the handlers
+      in `apps/web/lib/payment/polar-sponsor-ad-webhook.ts`.
 
 ## 7. Out-of-Scope Considerations
 

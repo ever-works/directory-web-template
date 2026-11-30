@@ -1,4 +1,5 @@
 import { planOfCatalogId, type PlanPriceCatalog } from './plan-price-catalog';
+import { SPONSOR_AD_RENEWAL_TYPE, SPONSOR_AD_TYPE, type SponsorAdKind } from './sponsor-ad-event';
 
 /**
  * What a Polar subscription event is for, from the product that is paid (spec 065). The Polar plan
@@ -6,6 +7,12 @@ import { planOfCatalogId, type PlanPriceCatalog } from './plan-price-catalog';
  * `type: 'sponsor_ad'` and a `sponsorAdId`, and the webhook then confirmed, renewed or cancelled
  * that sponsor ad. Metadata now says "sponsor ad" only on a sponsor-ad product; on any other product
  * the event is the plan subscription it pays for.
+ *
+ * Two markers say "sponsor ad" (T-2961): `sponsor_ad` from the first purchase
+ * (`app/api/sponsor-ads/checkout/route.ts`) and `sponsor_ad_renewal` from the renewal checkout
+ * (`app/api/sponsor-ads/user/[id]/renew/route.ts`), which buys a NEW subscription. Only the first was
+ * known here, so every event of a renewal subscription ran the plan path: a Standard plan
+ * subscription was stored for the owner and the ad was never extended.
  */
 
 interface PolarProductRef {
@@ -28,26 +35,44 @@ export function polarProductIdOf(data: PolarSubscriptionEventLike): string | und
 	return candidates.find((id): id is string => typeof id === 'string' && id.trim() !== '')?.trim();
 }
 
-function hasSponsorAdMarker(data: PolarSubscriptionEventLike): boolean {
-	return data.metadata?.type === 'sponsor_ad' || data.subscription?.metadata?.type === 'sponsor_ad';
+function sponsorAdKindOf(metadata: Record<string, string> | null | undefined): SponsorAdKind | null {
+	if (metadata?.type === SPONSOR_AD_TYPE) return 'new';
+	if (metadata?.type === SPONSOR_AD_RENEWAL_TYPE) return 'renewal';
+	return null;
+}
+
+/** The marker on the event's own metadata, else on its subscription's (a payment event). */
+function sponsorAdMarkerKind(data: PolarSubscriptionEventLike): SponsorAdKind | null {
+	return sponsorAdKindOf(data.metadata) ?? sponsorAdKindOf(data.subscription?.metadata);
 }
 
 /**
- * A sponsor-ad subscription: its metadata says so, and the paid product is a sponsor-ad product.
- * An event that names no product is taken at its metadata, as before.
+ * The kind of sponsor-ad subscription the event belongs to: `new` (the first purchase) or `renewal`
+ * (a renewal subscription), or null when it is not a sponsor-ad subscription. Its metadata must say
+ * so, and the paid product must be a sponsor-ad product; an event that names no product is taken at
+ * its metadata, as before.
  */
+export function polarSponsorAdKind(
+	data: PolarSubscriptionEventLike,
+	sponsorAdProductIds: ReadonlyArray<string>
+): SponsorAdKind | null {
+	const kind = sponsorAdMarkerKind(data);
+	if (!kind) {
+		return null;
+	}
+	const productId = polarProductIdOf(data);
+	if (!productId) {
+		return kind;
+	}
+	return sponsorAdProductIds.includes(productId) ? kind : null;
+}
+
+/** A sponsor-ad subscription, first purchase or renewal (`polarSponsorAdKind`). */
 export function isPolarSponsorAdSubscription(
 	data: PolarSubscriptionEventLike,
 	sponsorAdProductIds: ReadonlyArray<string>
 ): boolean {
-	if (!hasSponsorAdMarker(data)) {
-		return false;
-	}
-	const productId = polarProductIdOf(data);
-	if (!productId) {
-		return true;
-	}
-	return sponsorAdProductIds.includes(productId);
+	return polarSponsorAdKind(data, sponsorAdProductIds) !== null;
 }
 
 /**

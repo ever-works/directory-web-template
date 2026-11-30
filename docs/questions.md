@@ -319,6 +319,27 @@ confirm, override, or refine.
 
 ---
 
+### Q-004b Which Polar event renews a sponsor ad?
+
+- **Context.** T-2961 renews a sponsor ad on the Polar subscription-payment handler
+  (`subscription_payment_succeeded`, `app/api/polar/webhook/handlers.ts`). The Polar provider
+  (`mapWebhookEventType` in `apps/web/lib/payment/lib/providers/polar-provider.ts`) maps only
+  `invoice.paid` and `subscription.payment_succeeded` to it, but Polar's documented webhook events
+  name a paid payment `order.paid` (also `order.created`). An `order.*` event is dropped by the
+  router as unknown, so on a live Polar account the payment handler may never run, for sponsor ads
+  and plans alike.
+- **Options.**
+    - Keep the mapping; renewals depend on an event Polar may not send.
+    - Map `order.paid` to `subscription_payment_succeeded`. The plan path then also receives orders:
+      it looks the subscription up by the invoice-style field it reads and creates a plan row when it
+      finds none, so it must read `subscription_id` first, and one-time orders must be kept out.
+- **Default.** **Keep the mapping in T-2961** (the fix stays on the sponsor-ad handlers); mapping
+  `order.paid`, with the plan-path change it needs, is a follow-up to verify against a Polar sandbox.
+- **Owner.** Template maintainers.
+- **Status.** `open`.
+
+---
+
 ## Spec 005 — Internationalisation
 
 ### Q-005a Automated translation pipeline (DeepL / OpenAI)

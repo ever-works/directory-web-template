@@ -1,0 +1,330 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+/**
+ * Run with: `pnpm --filter @ever-works/web test:unit`
+ *
+ * T-2961. On a site that uses Polar, the renewal checkout (`app/api/sponsor-ads/user/[id]/renew/route.ts`)
+ * stamps `type: 'sponsor_ad_renewal'` on a NEW subscription, but the Polar webhook knew only the first
+ * purchase's `sponsor_ad` marker. Every event of the renewal subscription ran the plan path: the
+ * plan service stored a Standard plan subscription for the owner and sent a plan email, and the ad
+ * itself was never extended. A Polar cancellation also cancelled the ad named in the metadata
+ * without comparing subscriptions, so cancelling the subscription a renewal replaced ended the
+ * renewed ad (the Stripe side was fixed in T-2924).
+ *
+ * These tests run the Polar sponsor-ad handlers (`lib/payment/polar-sponsor-ad-webhook.ts`, the
+ * ones `app/api/polar/webhook/handlers.ts` calls before its plan path) against an in-memory
+ * sponsor-ad service. `handlers.ts` itself loads the database and cannot be loaded under `tsx --test`.
+ */
+
+type Billing = { subscriptionId?: string | null; customerId?: string | null };
+type Ad = { id: string; status: string; subscriptionId: string | null; customerId: string | null };
+type Data = Record<string, unknown>;
+
+/** Each handler answers true when it took the event (a sponsor-ad subscription): the plan path must not run. */
+interface Handlers {
+	subscriptionCreated(data: Data): Promise<boolean>;
+	subscriptionUpdated(data: Data): Promise<boolean>;
+	subscriptionCancelled(data: Data): Promise<boolean>;
+	subscriptionPaymentSucceeded(data: Data): Promise<boolean>;
+	subscriptionPaymentFailed(data: Data): Promise<boolean>;
+}
+type Service = ReturnType<typeof memoryService>['service'];
+type CreateHandlers = (service: Service, sponsorAdProductIds: () => ReadonlyArray<string>) => Handlers;
+
+const SPONSOR_PRODUCT = 'polar_sponsor_weekly';
+const PLAN_PRODUCT = 'polar_standard';
+
+/** Loaded per test, so a missing module fails each test on its own. */
+const loadHandlers = async (service: Service): Promise<Handlers> => {
+	const mod = (await import('../polar-sponsor-ad-webhook')) as unknown as {
+		createPolarSponsorAdWebhookHandlers?: CreateHandlers;
+	};
+	assert.equal(
+		typeof mod.createPolarSponsorAdWebhookHandlers,
+		'function',
+		'createPolarSponsorAdWebhookHandlers is not exported'
+	);
+	return mod.createPolarSponsorAdWebhookHandlers!(service, () => [SPONSOR_PRODUCT]);
+};
+
+/**
+ * The sponsor-ad service methods the handlers call, on one in-memory ad. Like the real service,
+ * a renewal that names a subscription stores it (and its customer) on the ad.
+ */
+function memoryService(initial: Ad) {
+	const ad: Ad = { ...initial };
+	const calls: unknown[][] = [];
+	const service = {
+		async getSponsorAdById(id: string) {
+			return id === ad.id ? { ...ad } : null;
+		},
+		async confirmPayment(id: string, subscriptionId?: string, customerId?: string) {
+			calls.push(['confirmPayment', id, subscriptionId, customerId]);
+			if (ad.status !== 'pending_payment')
+				throw new Error(`Cannot confirm payment for sponsor ad with status: ${ad.status}`);
+			ad.status = 'pending';
+			ad.subscriptionId = subscriptionId ?? null;
+			ad.customerId = customerId ?? null;
+			return { ...ad };
+		},
+		async cancelSponsorAd(id: string, cancelReason?: string) {
+			calls.push(['cancelSponsorAd', id, cancelReason]);
+			ad.status = 'cancelled';
+			return { ...ad };
+		},
+		async renewSponsorAd(id: string, billing?: Billing) {
+			calls.push(['renewSponsorAd', id, billing]);
+			ad.status = 'active';
+			if (billing?.subscriptionId) {
+				ad.subscriptionId = billing.subscriptionId;
+				ad.customerId = billing.customerId ?? ad.customerId;
+			}
+			return { ...ad };
+		}
+	};
+	return { ad, calls, service };
+}
+
+/** Every console line a test writes, so an acknowledgement can be checked for both ids. */
+function captureConsole(t: TestContext): string[] {
+	const lines: string[] = [];
+	for (const level of ['log', 'warn', 'error'] as const) {
+		t.mock.method(console, level, (...args: unknown[]) => {
+			lines.push(args.map(String).join(' '));
+		});
+	}
+	return lines;
+}
+
+/** The checkout's metadata, which Polar copies onto the subscription and its orders. */
+const metadata = (type: string) => ({
+	userId: 'user_1',
+	sponsorAdId: 'ad_1',
+	itemSlug: 'featured-tool',
+	type,
+	...(type === 'sponsor_ad_renewal' ? { isRenewal: 'true' } : {})
+});
+
+/** `subscription.created` / `subscription.updated` / `subscription.canceled`: the subscription object. */
+const subscriptionEvent = (
+	subscriptionId: string,
+	customerId: string,
+	type: string,
+	product = SPONSOR_PRODUCT
+): Data => ({
+	id: subscriptionId,
+	status: 'active',
+	customer_id: customerId,
+	customer: { id: customerId, email: 'owner@example.com' },
+	product_id: product,
+	product: { id: product },
+	metadata: metadata(type)
+});
+
+/** A paid (or failed) payment of a subscription: the subscription travels nested, with its metadata. */
+const paymentEvent = (subscriptionId: string, customerId: string, type: string): Data => ({
+	id: 'pay_1',
+	subscription_id: subscriptionId,
+	customer_id: customerId,
+	product_id: SPONSOR_PRODUCT,
+	metadata: metadata(type),
+	subscription: {
+		id: subscriptionId,
+		customer_id: customerId,
+		product_id: SPONSOR_PRODUCT,
+		metadata: metadata(type)
+	}
+});
+
+/** The same payment when only the nested subscription names the subscription and the customer. */
+const nestedPaymentEvent = (subscriptionId: string, customerId: string, type: string): Data => ({
+	id: 'pay_2',
+	subscription: {
+		id: subscriptionId,
+		customer: { id: customerId },
+		product: { id: SPONSOR_PRODUCT },
+		metadata: metadata(type)
+	}
+});
+
+const expiredAd = (): Ad => ({ id: 'ad_1', status: 'expired', subscriptionId: 'sub_first', customerId: 'cus_first' });
+const renewedAd = (): Ad => ({
+	id: 'ad_1',
+	status: 'active',
+	subscriptionId: 'sub_renewal',
+	customerId: 'cus_renewal'
+});
+
+test('a renewal subscription never reaches the plan path, and its creation confirms nothing', async () => {
+	const { ad, calls, service } = memoryService(expiredAd());
+	const handlers = await loadHandlers(service);
+	const created = subscriptionEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal');
+
+	assert.equal(await handlers.subscriptionCreated(created), true, 'subscription.created ran the plan path');
+	assert.equal(await handlers.subscriptionUpdated(created), true, 'subscription.updated ran the plan path');
+	assert.equal(
+		await handlers.subscriptionPaymentFailed(paymentEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal')),
+		true,
+		'a failed renewal payment ran the plan path'
+	);
+
+	// confirmPayment would throw on an expired ad, and the provider would retry the event.
+	assert.deepEqual(calls, []);
+	assert.equal(ad.status, 'expired');
+	assert.equal(ad.subscriptionId, 'sub_first');
+});
+
+test("a renewal's paid payment extends the ad and stores the renewal subscription and its customer", async () => {
+	for (const build of [paymentEvent, nestedPaymentEvent]) {
+		const { ad, calls, service } = memoryService(expiredAd());
+		const handlers = await loadHandlers(service);
+
+		const handled = await handlers.subscriptionPaymentSucceeded(
+			build('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal')
+		);
+
+		assert.equal(handled, true, `${build.name}: the payment ran the plan path`);
+		assert.deepEqual(
+			calls,
+			[['renewSponsorAd', 'ad_1', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }]],
+			build.name
+		);
+		assert.equal(ad.status, 'active', build.name);
+		assert.equal(ad.subscriptionId, 'sub_renewal', build.name);
+		assert.equal(ad.customerId, 'cus_renewal', build.name);
+	}
+});
+
+test("a first purchase's paid payment renews the ad without moving it to another subscription, as before", async () => {
+	const { ad, calls, service } = memoryService({
+		...renewedAd(),
+		subscriptionId: 'sub_first',
+		customerId: 'cus_first'
+	});
+	const handlers = await loadHandlers(service);
+
+	assert.equal(
+		await handlers.subscriptionPaymentSucceeded(paymentEvent('sub_first', 'cus_first', 'sponsor_ad')),
+		true
+	);
+
+	assert.deepEqual(calls, [['renewSponsorAd', 'ad_1', undefined]]);
+	assert.equal(ad.subscriptionId, 'sub_first');
+});
+
+test("a first purchase's created subscription still confirms the payment", async () => {
+	const { ad, calls, service } = memoryService({
+		id: 'ad_1',
+		status: 'pending_payment',
+		subscriptionId: null,
+		customerId: null
+	});
+	const handlers = await loadHandlers(service);
+
+	assert.equal(await handlers.subscriptionCreated(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad')), true);
+
+	assert.deepEqual(calls, [['confirmPayment', 'ad_1', 'sub_first', 'cus_first']]);
+	assert.equal(ad.status, 'pending');
+});
+
+test('cancelling the subscription a renewal replaced leaves the renewed ad active', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(renewedAd());
+	const handlers = await loadHandlers(service);
+
+	// Acknowledged (resolves), not retried: a retry carries the same subscription.
+	assert.equal(await handlers.subscriptionCancelled(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad')), true);
+
+	assert.deepEqual(calls, [], 'the ad was cancelled for a subscription it no longer uses');
+	assert.equal(ad.status, 'active');
+	assert.ok(
+		lines.some((line) => line.includes('sub_first') && line.includes('sub_renewal')),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
+test("cancelling the ad's current subscription still cancels it", async () => {
+	const { ad, calls, service } = memoryService(renewedAd());
+	const handlers = await loadHandlers(service);
+
+	assert.equal(
+		await handlers.subscriptionCancelled(subscriptionEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal')),
+		true,
+		"the renewal subscription's cancellation ran the plan path"
+	);
+
+	assert.deepEqual(calls, [['cancelSponsorAd', 'ad_1', 'Polar subscription cancelled']]);
+	assert.equal(ad.status, 'cancelled');
+});
+
+test('an ad that stores no subscription is cancelled by the cancellation, as before', async () => {
+	const { calls, service } = memoryService({ ...renewedAd(), subscriptionId: null, customerId: null });
+	const handlers = await loadHandlers(service);
+
+	await handlers.subscriptionCancelled(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad'));
+
+	assert.deepEqual(calls, [['cancelSponsorAd', 'ad_1', 'Polar subscription cancelled']]);
+});
+
+test('a renewal marker on a plan product is the plan subscription it pays for (spec 065)', async () => {
+	const { calls, service } = memoryService(expiredAd());
+	const handlers = await loadHandlers(service);
+	const forged = subscriptionEvent('sub_plan', 'cus_plan', 'sponsor_ad_renewal', PLAN_PRODUCT);
+
+	assert.equal(await handlers.subscriptionCreated(forged), false);
+	assert.equal(await handlers.subscriptionCancelled(forged), false);
+	assert.deepEqual(calls, []);
+});
+
+test('expired, renewed, then the first subscription is cancelled: the ad stays active on the renewal', async () => {
+	const { ad, calls, service } = memoryService(expiredAd());
+	const handlers = await loadHandlers(service);
+
+	// The owner clicks Renew; Polar creates the renewal subscription and takes its first payment.
+	await handlers.subscriptionCreated(subscriptionEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal'));
+	await handlers.subscriptionPaymentSucceeded(paymentEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal'));
+	assert.equal(ad.status, 'active');
+
+	// The first subscription is cancelled later.
+	await handlers.subscriptionCancelled(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad'));
+	assert.equal(ad.status, 'active', 'the old subscription cancelled the renewed ad');
+
+	// The subscription that bills now still ends the ad when it is cancelled.
+	await handlers.subscriptionCancelled(subscriptionEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal'));
+	assert.equal(ad.status, 'cancelled');
+	assert.deepEqual(
+		calls.map(([name]) => name),
+		['renewSponsorAd', 'cancelSponsorAd']
+	);
+});
+
+/** `handlers.ts` loads the database and the Polar SDK, so its wiring is checked on its source. */
+const HANDLERS = readFileSync(join(__dirname, '../../../app/api/polar/webhook/handlers.ts'), 'utf8')
+	.split('\r\n')
+	.join('\n');
+
+test('the Polar webhook runs these handlers with the sponsor-ad service before every plan path', () => {
+	assert.ok(
+		HANDLERS.includes('createPolarSponsorAdWebhookHandlers(sponsorAdService, polarSponsorAdProductIds)'),
+		'handlers.ts does not build the Polar sponsor-ad handlers'
+	);
+	const gates: Array<[string, string]> = [
+		['subscriptionCreated', 'webhookSubscriptionService.handleSubscriptionCreated('],
+		['subscriptionUpdated', 'webhookSubscriptionService.handleSubscriptionUpdated('],
+		['subscriptionCancelled', 'webhookSubscriptionService.handleSubscriptionCancelled('],
+		['subscriptionPaymentSucceeded', 'webhookSubscriptionService.handleSubscriptionPaymentSucceeded('],
+		['subscriptionPaymentFailed', 'webhookSubscriptionService.handleSubscriptionPaymentFailed(']
+	];
+	for (const [gate, planPath] of gates) {
+		const gateAt = HANDLERS.indexOf(`if (await polarSponsorAds.${gate}(data)) {`);
+		const planAt = HANDLERS.indexOf(planPath);
+		assert.ok(gateAt >= 0, `handlers.ts does not ask ${gate} first`);
+		assert.ok(planAt > gateAt, `the plan path ${planPath} runs before ${gate}`);
+	}
+	for (const name of ['handleSponsorAdActivation', 'handleSponsorAdCancellation', 'handleSponsorAdRenewal']) {
+		assert.ok(!HANDLERS.includes(`async function ${name}(`), `handlers.ts still defines its own ${name}`);
+	}
+});
