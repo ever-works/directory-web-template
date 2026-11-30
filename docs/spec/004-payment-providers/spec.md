@@ -74,6 +74,13 @@ processed my payment.
       tenant it was created on, so checkout, the owner's list, the admin review queue
       and the expiry sweep find it at once. A `tenantId` passed by a caller is ignored.
       Rule: `newSponsorAdRow` in `apps/web/lib/sponsor-ads/new-sponsor-ad-row.ts`.
+- [x] AC-11: A Stripe renewal (a new subscription, `type: 'sponsor_ad_renewal'`) that
+      renews a sponsor ad becomes the ad's subscription (and customer), so the in-app
+      cancel stops the subscription that bills now. A deleted subscription cancels the ad
+      only when it is the ad's current one, or when the ad stores none; the deletion of a
+      subscription a renewal replaced is acknowledged and logged with both ids. Rules:
+      `renewalBillingUpdate` and `sponsorAdSubscriptionDeletionDecision` in
+      `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
 
 ## 7. Out-of-Scope Considerations
 

@@ -254,6 +254,8 @@ Cancels a sponsor ad. Only ads with status `pending_payment`, `pending`, or `act
 
 Creates a checkout session to renew an active or expired sponsor ad. Only ads with status `active` or `expired` can be renewed.
 
+The renewal is a new subscription (metadata `type: 'sponsor_ad_renewal'`). With Stripe, its paid invoice renews the ad and makes that subscription the ad's `subscriptionId` (and its customer the ad's `customerId`), so `POST /api/sponsor-ads/user/{id}/cancel` stops the subscription that bills now. When the subscription it replaced is deleted later, the ad is not cancelled.
+
 ### Request Body
 
 | Field | Type | Required | Description |

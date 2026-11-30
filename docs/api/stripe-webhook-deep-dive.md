@@ -175,10 +175,10 @@ function isSponsorAdSubscription(data: Record<string, unknown>): boolean {
 }
 ```
 
-Sponsor ad events trigger:
+Sponsor ad events trigger (handlers in `lib/payment/sponsor-ad-webhook.ts`, called by `lib/payment/webhook-dispatch.ts`):
 - **Activation**: Confirms payment and sets the ad to pending admin review
-- **Cancellation**: Deactivates the sponsor ad
-- **Renewal**: Extends the sponsor ad end date
+- **Cancellation**: Deactivates the sponsor ad, but only when the deleted subscription is the ad's current one (or the ad stores none). A deleted subscription that a renewal replaced is logged with both ids and acknowledged.
+- **Renewal**: Extends the sponsor ad end date. A renewal subscription's paid invoice (`type: 'sponsor_ad_renewal'`) also stores that subscription and its customer on the ad, so the in-app cancel stops the subscription that bills now. The replaced subscription is logged and left as it is: if it still bills, cancel it in Stripe.
 
 ## Plan Features
 

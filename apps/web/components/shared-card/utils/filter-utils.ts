@@ -1,5 +1,6 @@
 import type { ItemData, Tag } from "@/lib/content";
 import type { TagId } from "@/components/filters/types";
+import { itemMatchesSearch, parseSearchTerms } from "@/lib/utils/item-search";
 
 /**
  * Get tag ID from tag object or string
@@ -14,18 +15,15 @@ export const getTagName = (tagId: string, tags: Tag[]): string | null =>
   tags.find((tag) => tag.id === tagId)?.name || null;
 
 /**
- * Filter items by search term
- * Searches in item name and description
+ * Filter items by search term, with the same matcher as `filterItems` (spec 067): every word in the
+ * name, description, category or tags, ignoring case and accents. The card grid runs this again on
+ * items the page already filtered, so a different rule here would hide items the page found.
  */
 export function filterBySearch(items: ItemData[], searchTerm: string): ItemData[] {
-  if (!searchTerm.trim()) return items;
+  const terms = parseSearchTerms(searchTerm);
+  if (terms.length === 0) return items;
 
-  const searchLower = searchTerm.toLowerCase().trim();
-  return items.filter(
-    (item) =>
-      item.name.toLowerCase().includes(searchLower) ||
-      item.description?.toLowerCase().includes(searchLower)
-  );
+  return items.filter((item) => itemMatchesSearch(item, terms));
 }
 
 /**
