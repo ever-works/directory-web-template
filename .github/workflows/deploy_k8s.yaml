@@ -420,7 +420,8 @@ jobs:
                   #    the run. Secret names may not start with `GITHUB_`, hence
                   #    the `REGISTRY_` prefix (which also keeps it out of the
                   #    runtime-env secret below).
-                  # 3. GITHUB_TOKEN — fallback that works for same-repo GHCR.
+                  # 3. GITHUB_TOKEN — fallback for same-repo GHCR, valid for this
+                  #    rollout only.
                   # On a site Ever Works deploys, it writes or deletes REGISTRY_SERVER,
                   # REGISTRY_USERNAME, REGISTRY_PASSWORD and REGISTRY_GHCR_READ_TOKEN
                   # by the registry kind, so a value set by hand does not last.

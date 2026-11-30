@@ -9,7 +9,7 @@ sidebar_position: 99
 
 ## 2026-11-30
 
-- `.github/workflows/deploy_k8s.yaml`: the image-pull secret reads `REGISTRY_GHCR_READ_TOKEN`, the name Ever Works pushes the member's read-packages token under, in place of `GITHUB_READ_PACKAGES_TOKEN` (GitHub stores no secret whose name starts with `GITHUB_`, so it was never set and private GHCR images were pulled with the run's own short-lived token). Order kept: `REGISTRY_PASSWORD`, then the read token, then `GITHUB_TOKEN`; a fine-grained read token (`github_pat_`, refused by GHCR) is skipped with a warning that names no value (#1242). Trivial fix, no spec.
+- `.github/workflows/deploy_k8s.yaml`: the image-pull secret reads `REGISTRY_GHCR_READ_TOKEN`, the name Ever Works pushes the member's read-packages token under, in place of `GITHUB_READ_PACKAGES_TOKEN` (GitHub stores no secret whose name starts with `GITHUB_`, so it was never set: without a classic PAT in `REGISTRY_PASSWORD`, the pull secret got the run's own token, which expires after the run and reads only this repository's packages). Order kept: `REGISTRY_PASSWORD`, then the read token, then `GITHUB_TOKEN`; a fine-grained read token (`github_pat_`, refused by GHCR) is skipped with a warning that names no value (#1242). Trivial fix, no spec.
 
 ## 2026-11-29
 
