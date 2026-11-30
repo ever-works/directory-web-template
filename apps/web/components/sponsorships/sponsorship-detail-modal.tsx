@@ -7,7 +7,9 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { useSponsorAdDetail } from '@/hooks/use-sponsor-ad-detail';
 import { serverClient, apiUtils } from '@/lib/api/server-api-client';
+import type { SponsorAd } from '@/lib/db/schema';
 import type { SponsorAdStatus } from '@/lib/types/sponsor-ad';
+import { canStartSponsorAdRenewal } from '@/lib/payment/sponsor-ad-lifecycle';
 import { formatDateShort } from '@/utils/date';
 import { formatCurrencyAmount } from '@/lib/utils/currency-format';
 import { SPONSOR_STATUS_CONFIG, formatSlugToTitle } from './constants';
@@ -19,6 +21,11 @@ export interface SponsorshipDetailModalProps {
 	sponsorshipId: string | null;
 	onClose: () => void;
 	onActionComplete?: () => void;
+	/**
+	 * Starts the renewal of the ad shown (the page opens its RenewDialog, which calls the renew route).
+	 * Renew is shown only when this is given.
+	 */
+	onRenew?: (sponsorAd: SponsorAd) => void;
 }
 
 interface CheckoutResponse {
@@ -52,6 +59,7 @@ export function SponsorshipDetailModal({
 	sponsorshipId,
 	onClose,
 	onActionComplete,
+	onRenew,
 }: SponsorshipDetailModalProps) {
 	const t = useTranslations('client.sponsorships');
 	const [isActionLoading, setIsActionLoading] = useState(false);
@@ -134,12 +142,10 @@ export function SponsorshipDetailModal({
 		}
 	}, [sponsorAd, t, onClose, onActionComplete]);
 
-	// Handle Renew action (same as Pay for expired sponsorships)
-	const handleRenew = useCallback(async () => {
-		// For now, renew redirects to create new sponsorship
-		// The checkout API only works for pending_payment status
-		window.location.href = '/sponsor';
-	}, []);
+	// Handle Renew action: hand the ad to the page, which renews it through the RenewDialog (T-2971)
+	const handleRenew = useCallback(() => {
+		if (sponsorAd) onRenew?.(sponsorAd);
+	}, [sponsorAd, onRenew]);
 
 	const handleCloseModal = useCallback(() => {
 		if (!isActionLoading) {
@@ -153,7 +159,9 @@ export function SponsorshipDetailModal({
 	const statusConfig = sponsorAd ? SPONSOR_STATUS_CONFIG[sponsorAd.status as SponsorAdStatus] || SPONSOR_STATUS_CONFIG.pending : null;
 	const canPay = sponsorAd?.status === 'pending_payment';
 	const canCancel = sponsorAd?.status === 'pending_payment' || sponsorAd?.status === 'pending' || sponsorAd?.status === 'active';
-	const canRenew = sponsorAd?.status === 'expired';
+	// Renew only when the renew route allows it, as in the list (an expired ad, or an active ad with no
+	// stored subscription: T-2960), and only when the page can renew it.
+	const canRenew = Boolean(onRenew) && canStartSponsorAdRenewal(sponsorAd);
 	const showReasonSection = sponsorAd?.status === 'rejected' || sponsorAd?.status === 'cancelled';
 
 	return (
@@ -162,6 +170,7 @@ export function SponsorshipDetailModal({
 				className={MODAL_CONTAINER}
 				role="dialog"
 				aria-modal="true"
+				data-testid="sponsorship-detail-modal"
 				onClick={(e) => e.stopPropagation()}
 			>
 				{/* Header */}
@@ -375,6 +384,7 @@ export function SponsorshipDetailModal({
 							<Button
 								color="primary"
 								onPress={handleRenew}
+								data-testid="sponsorship-detail-renew"
 								isDisabled={isActionLoading}
 							>
 								{t('RENEW_SPONSORSHIP')}
