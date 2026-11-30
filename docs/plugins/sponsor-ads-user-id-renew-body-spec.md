@@ -50,8 +50,10 @@ It is also the **first per-source-file POST smoke**
 that pins a **state-machine 400 branch with status
 interpolation**: `Cannot renew sponsor ad with status:
 ${sponsorAd.status}. Only active or expired ads can be
-renewed.` Whitelist gate (`renewableStatuses.
-includes(...)`) on `[ACTIVE, EXPIRED]`.
+renewed.` Gate: `sponsorAdRenewalCheckoutDecision(
+sponsorAd)` answers `not-renewable` (T-2960; it
+answers `renewed-by-subscription`, a 409, for an
+active ad that stores a subscription).
 
 This spec **completes the user-owned sponsor-ad
 action POST pair** — its sibling is the cancel route
@@ -83,9 +85,9 @@ covered by
 - **State-machine 400 branch with status
   interpolation:** `Cannot renew sponsor ad with
   status: ${sponsorAd.status}. Only active or expired
-  ads can be renewed.` Whitelist gate
-  (`renewableStatuses.includes(...)`) on
-  `[ACTIVE, EXPIRED]`.
+  ads can be renewed.` Gate:
+  `sponsorAdRenewalCheckoutDecision(sponsorAd)` is
+  `not-renewable`.
 - **Price configuration check with 400:** `'Payment
   configuration is incomplete. Please contact
   support.'` (the SAME message as the default-case
@@ -118,11 +120,15 @@ exports only `POST`. The handler combines:
 5. **Ownership verification** — `sponsorAd.userId
    !== session.user.id` → 403 `'You do not have
    permission to renew this sponsor ad'`.
-6. **State-machine renewable-status check** —
-   `renewableStatuses = [ACTIVE, EXPIRED]`; if not
-   in whitelist → 400 `Cannot renew sponsor ad with
-   status: ${status}. Only active or expired ads can
-   be renewed.`.
+6. **Renewal checkout check** —
+   `sponsorAdRenewalCheckoutDecision(sponsorAd)`
+   (`apps/web/lib/payment/sponsor-ad-lifecycle.ts`,
+   T-2960): `renewed-by-subscription` (an active ad
+   that stores a subscription, which already renews
+   it) → 409 with no checkout; `not-renewable` (not
+   expired and not active) → 400 `Cannot renew
+   sponsor ad with status: ${status}. Only active or
+   expired ads can be renewed.`.
 7. **`getPriceId(interval, ACTIVE_PAYMENT_PROVIDER)`**
    → 400 `'Payment configuration is incomplete.
    Please contact support.'` if `priceId` is null.

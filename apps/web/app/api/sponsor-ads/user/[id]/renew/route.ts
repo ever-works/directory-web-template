@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { stampWorkId } from '@/lib/payment/work-metadata';
 import { auth } from '@/lib/auth';
 import { sponsorAdService } from '@/lib/services/sponsor-ad.service';
-import { SponsorAdStatus, SponsorAdInterval } from '@/lib/db/schema';
+import { SponsorAdInterval } from '@/lib/db/schema';
 import { PaymentProvider } from '@/lib/constants';
 import {
 	getOrCreateStripeProvider,
@@ -10,6 +10,7 @@ import {
 	getOrCreatePolarProvider
 } from '@/lib/payment/config/payment-provider-manager';
 import type { CheckoutSessionParams } from '@/lib/payment/types/payment-types';
+import { sponsorAdRenewalCheckoutDecision } from '@/lib/payment/sponsor-ad-lifecycle';
 
 // Environment variables for sponsor ad price IDs
 const STRIPE_SPONSOR_WEEKLY_PRICE_ID = process.env.STRIPE_SPONSOR_WEEKLY_PRICE_ID;
@@ -58,7 +59,7 @@ function validateRedirectUrl(url: string | undefined, allowedOrigin: string = ap
  *   post:
  *     tags: ["Sponsor Ads - User"]
  *     summary: "Renew a sponsor ad"
- *     description: "Creates a checkout session to renew an active or expired sponsor ad. The sponsor ad must be owned by the authenticated user."
+ *     description: "Creates a checkout session (a new subscription) to renew an expired sponsor ad, or an active one that stores no subscription (approved without payment). An active ad that stores a subscription already renews through it every cycle, so it is refused with 409: a renewal would start a second subscription while the first keeps billing. The sponsor ad must be owned by the authenticated user."
  *     security:
  *       - sessionAuth: []
  *     parameters:
@@ -91,6 +92,8 @@ function validateRedirectUrl(url: string | undefined, allowedOrigin: string = ap
  *         description: "Forbidden - User does not own this sponsor ad"
  *       404:
  *         description: "Sponsor ad not found"
+ *       409:
+ *         description: "Conflict - The sponsor ad is active and already renews through its stored subscription"
  *       500:
  *         description: "Internal server error"
  */
@@ -131,9 +134,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 			);
 		}
 
-		// Check if sponsor ad can be renewed (active or expired)
-		const renewableStatuses = [SponsorAdStatus.ACTIVE, SponsorAdStatus.EXPIRED];
-		if (!renewableStatuses.includes(sponsorAd.status as typeof SponsorAdStatus.ACTIVE | typeof SponsorAdStatus.EXPIRED)) {
+		// An expired ad, or an active ad with no stored subscription, may buy a renewal. An active ad
+		// that stores a subscription already renews through it: a renewal would start a second
+		// subscription while the first keeps billing (T-2960, lib/payment/sponsor-ad-lifecycle.ts).
+		const renewal = sponsorAdRenewalCheckoutDecision(sponsorAd);
+		if (renewal === 'renewed-by-subscription') {
+			return NextResponse.json(
+				{
+					success: false,
+					error: 'This sponsor ad is active and already renews through its subscription every cycle. It can be renewed here once it has expired.'
+				},
+				{ status: 409 }
+			);
+		}
+		if (renewal !== 'allow') {
 			return NextResponse.json(
 				{
 					success: false,

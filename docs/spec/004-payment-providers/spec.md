@@ -81,6 +81,15 @@ processed my payment.
       subscription a renewal replaced is acknowledged and logged with both ids. Rules:
       `renewalBillingUpdate` and `sponsorAdSubscriptionDeletionDecision` in
       `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
+- [x] AC-12: An owner can buy a sponsor-ad renewal (`POST /api/sponsor-ads/user/{id}/renew`)
+      only when no subscription renews the ad: once it has expired, or while it is active
+      with no stored subscription (approved by an admin without payment). An active ad that
+      stores a subscription already renews through it every cycle, so the route refuses it
+      with 409 before any provider call (a renewal would start a second subscription while
+      the first keeps billing), and the client sponsorships list shows Renew only when the
+      route allows it. A cycle invoice still renews an active ad (`sponsorAdRenewalDecision`
+      is unchanged). Rules: `sponsorAdRenewalCheckoutDecision` and `canStartSponsorAdRenewal`
+      in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
 
 ## 7. Out-of-Scope Considerations
 

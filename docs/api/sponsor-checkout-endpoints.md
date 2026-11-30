@@ -276,7 +276,7 @@ const response = await fetch("/api/sponsor-ads/user/ad-123/cancel", {
 
 ### POST `/api/sponsor-ads/user/{id}/renew`
 
-Creates a checkout session to renew an active or expired sponsor ad. Only ads with `active` or `expired` status can be renewed.
+Creates a checkout session (a new subscription) to renew an expired sponsor ad, or an active one that stores no `subscriptionId` (approved by an admin without payment). An active ad that stores a subscription already renews through it every cycle, so the request is refused with `409` and no checkout is created: a renewal would start a second subscription while the first keeps billing (T-2960). Any other status gets `400`. Rule: `sponsorAdRenewalCheckoutDecision` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
 
 **Request**
 
@@ -339,6 +339,7 @@ All user-specific endpoints verify ownership -- attempting to access another use
 | 401    | Unauthorized -- no authenticated session                                                                                  |
 | 403    | Forbidden -- user does not own the sponsor ad                                                                             |
 | 404    | Sponsor ad not found                                                                                                      |
+| 409    | Renew refused: the ad is active and already renews through its stored subscription                                        |
 | 500    | Internal server error -- payment provider failure or database error                                                       |
 
 ## Rate Limiting
