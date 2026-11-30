@@ -530,6 +530,7 @@ jobs:
                   if [[ -n "${INGRESS_HOST:-}" ]]; then
                       ARGS+=(--from-literal=NEXT_PUBLIC_APP_URL="https://${INGRESS_HOST}")
                       ARGS+=(--from-literal=COOKIE_DOMAIN="${INGRESS_HOST}")
+                      KEYS_FWD+=(NEXT_PUBLIC_APP_URL COOKIE_DOMAIN)
                   fi
                   if [[ ${#ARGS[@]} -gt 0 ]]; then
                       # 🛑 --server-side is REQUIRED here — see the note on the image-pull secret
