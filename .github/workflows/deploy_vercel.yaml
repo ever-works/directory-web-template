@@ -218,15 +218,25 @@ jobs:
           echo "Tracked npm configuration restored to its committed state."
 
       - name: Install Vercel CLI
-        run: pnpm add --global vercel@latest
+        # No step passes the token on a command line (`--token`, a curl `-H`): an argument is
+        # readable by every process on a shared runner (/proc/<pid>/cmdline). The CLI reads
+        # VERCEL_TOKEN from the job environment (vercel >= 50.12.1); curl reads its
+        # Authorization header from stdin (`-H @-`). Without the variable the CLI would fall
+        # back to a login stored on the runner, so an empty one stops the deploy here.
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::VERCEL_TOKEN is empty: set the VERCEL_TOKEN repository secret"
+            exit 1
+          fi
+          pnpm add --global vercel@latest
 
       - name: Sync Vercel project settings for remote build
         run: |
           API_URL="https://api.vercel.com/v9/projects/${{ github.event.repository.name }}"
           [ -n "$VERCEL_TEAM_SCOPE" ] && API_URL="${API_URL}?slug=${VERCEL_TEAM_SCOPE}"
 
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X PATCH "$API_URL" \
-            -H "Authorization: Bearer $VERCEL_TOKEN" \
+          RESPONSE=$(printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" | curl -s -w "\n%{http_code}" -X PATCH "$API_URL" \
+            -H @- \
             -H "Content-Type: application/json" \
             -d '{
               "framework": "nextjs",
@@ -246,8 +256,8 @@ jobs:
             CREATE_API_URL="https://api.vercel.com/v9/projects"
             [ -n "$VERCEL_TEAM_SCOPE" ] && CREATE_API_URL="${CREATE_API_URL}?slug=${VERCEL_TEAM_SCOPE}"
 
-            CREATE_RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$CREATE_API_URL" \
-              -H "Authorization: Bearer $VERCEL_TOKEN" \
+            CREATE_RESPONSE=$(printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" | curl -s -w "\n%{http_code}" -X POST "$CREATE_API_URL" \
+              -H @- \
               -H "Content-Type: application/json" \
               -d '{
                 "name": "${{ github.event.repository.name }}",
@@ -268,8 +278,8 @@ jobs:
               exit 1
             fi
 
-            RESPONSE=$(curl -s -w "\n%{http_code}" -X PATCH "$API_URL" \
-              -H "Authorization: Bearer $VERCEL_TOKEN" \
+            RESPONSE=$(printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" | curl -s -w "\n%{http_code}" -X PATCH "$API_URL" \
+              -H @- \
               -H "Content-Type: application/json" \
               -d '{
                 "framework": "nextjs",
@@ -303,14 +313,14 @@ jobs:
         run: |
           SCOPE_FLAG=""
           [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
-          vercel link --yes $SCOPE_FLAG --project ${{ github.event.repository.name }} --token="$VERCEL_TOKEN"
+          vercel link --yes $SCOPE_FLAG --project ${{ github.event.repository.name }}
 
       - name: Set DATA_REPOSITORY env variable
         continue-on-error: true
         run: |
           SCOPE_FLAG=""
           [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
-          echo -n "$DATA_REPOSITORY" | vercel env add DATA_REPOSITORY ${{ inputs.environment }} $SCOPE_FLAG --token "$VERCEL_TOKEN"
+          echo -n "$DATA_REPOSITORY" | vercel env add DATA_REPOSITORY ${{ inputs.environment }} $SCOPE_FLAG
 
       # No continue-on-error: once the old GH_TOKEN is removed, a failed write
       # must stop the deploy rather than ship a site without its git credential.
@@ -330,8 +340,8 @@ jobs:
           # is really gone afterwards (nothing to remove on a first deploy), never when
           # it is still there: a stale value would stay live.
           remove_env() {
-            vercel env rm "$1" "$VERCEL_ENVIRONMENT" --yes $SCOPE_FLAG --token "$VERCEL_TOKEN" && return 0
-            if ! LISTED=$(vercel env ls "$VERCEL_ENVIRONMENT" $SCOPE_FLAG --token "$VERCEL_TOKEN"); then
+            vercel env rm "$1" "$VERCEL_ENVIRONMENT" --yes $SCOPE_FLAG && return 0
+            if ! LISTED=$(vercel env ls "$VERCEL_ENVIRONMENT" $SCOPE_FLAG); then
               echo "::error::could not check whether $1 is still set (vercel env ls failed)"
               return 1
             fi
@@ -344,7 +354,7 @@ jobs:
           # would leave the project without the variable.
           add_env() {
             for ATTEMPT in 1 2 3; do
-              printf '%s' "$2" | vercel env add "$1" "$VERCEL_ENVIRONMENT" $SCOPE_FLAG --token "$VERCEL_TOKEN" && return 0
+              printf '%s' "$2" | vercel env add "$1" "$VERCEL_ENVIRONMENT" $SCOPE_FLAG && return 0
               sleep $((ATTEMPT * 5))
             done
             echo "::error::$1 could not be written to the $VERCEL_ENVIRONMENT environment"
@@ -364,7 +374,7 @@ jobs:
           if [ -n "$CRON_SECRET" ]; then
             SCOPE_FLAG=""
             [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
-            echo -n "$CRON_SECRET" | vercel env add CRON_SECRET ${{ inputs.environment }} $SCOPE_FLAG --token "$VERCEL_TOKEN"
+            echo -n "$CRON_SECRET" | vercel env add CRON_SECRET ${{ inputs.environment }} $SCOPE_FLAG
           fi
 
       # Ever Works site git-token broker: the site trades its per-site secret for
@@ -386,8 +396,8 @@ jobs:
           # is really gone afterwards (nothing to remove on a first deploy), never when
           # it is still there: a stale value would stay live.
           remove_env() {
-            vercel env rm "$1" "$VERCEL_ENVIRONMENT" --yes $SCOPE_FLAG --token "$VERCEL_TOKEN" && return 0
-            if ! LISTED=$(vercel env ls "$VERCEL_ENVIRONMENT" $SCOPE_FLAG --token "$VERCEL_TOKEN"); then
+            vercel env rm "$1" "$VERCEL_ENVIRONMENT" --yes $SCOPE_FLAG && return 0
+            if ! LISTED=$(vercel env ls "$VERCEL_ENVIRONMENT" $SCOPE_FLAG); then
               echo "::error::could not check whether $1 is still set (vercel env ls failed)"
               return 1
             fi
@@ -400,7 +410,7 @@ jobs:
           # would leave the project without the variable.
           add_env() {
             for ATTEMPT in 1 2 3; do
-              printf '%s' "$2" | vercel env add "$1" "$VERCEL_ENVIRONMENT" $SCOPE_FLAG --token "$VERCEL_TOKEN" && return 0
+              printf '%s' "$2" | vercel env add "$1" "$VERCEL_ENVIRONMENT" $SCOPE_FLAG && return 0
               sleep $((ATTEMPT * 5))
             done
             echo "::error::$1 could not be written to the $VERCEL_ENVIRONMENT environment"
@@ -421,7 +431,7 @@ jobs:
         run: |
           SCOPE_FLAG=""
           [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
-          vercel pull --yes $SCOPE_FLAG --environment=${{ inputs.environment }} --token="$VERCEL_TOKEN"
+          vercel pull --yes $SCOPE_FLAG --environment=${{ inputs.environment }}
 
       - name: Deploy with remote Vercel build
         id: deploy_remote
@@ -431,14 +441,14 @@ jobs:
           [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
           PROD_FLAG=""
           [ "${{ inputs.environment }}" = "production" ] && PROD_FLAG="--prod"
-          vercel deploy --archive=tgz $SCOPE_FLAG $PROD_FLAG --token="$VERCEL_TOKEN"
+          vercel deploy --archive=tgz $SCOPE_FLAG $PROD_FLAG
 
       - name: Pull Vercel settings for prebuilt fallback
         if: steps.deploy_remote.outcome == 'failure'
         run: |
           SCOPE_FLAG=""
           [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
-          vercel pull --yes $SCOPE_FLAG --environment=${{ inputs.environment }} --token="$VERCEL_TOKEN"
+          vercel pull --yes $SCOPE_FLAG --environment=${{ inputs.environment }}
           cat .vercel/project.json
 
       - name: Build project artifacts
@@ -448,7 +458,7 @@ jobs:
           [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
           PROD_FLAG=""
           [ "${{ inputs.environment }}" = "production" ] && PROD_FLAG="--prod"
-          vercel build $SCOPE_FLAG $PROD_FLAG --token="$VERCEL_TOKEN"
+          vercel build $SCOPE_FLAG $PROD_FLAG
 
       - name: Verify prebuilt output
         if: steps.deploy_remote.outcome == 'failure'
@@ -475,7 +485,7 @@ jobs:
           [ -n "$VERCEL_TEAM_SCOPE" ] && SCOPE_FLAG="--scope $VERCEL_TEAM_SCOPE"
           PROD_FLAG=""
           [ "${{ inputs.environment }}" = "production" ] && PROD_FLAG="--prod"
-          vercel deploy --prebuilt --archive=tgz $SCOPE_FLAG $PROD_FLAG --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --archive=tgz $SCOPE_FLAG $PROD_FLAG
 
       - name: Deployment summary
         if: success()

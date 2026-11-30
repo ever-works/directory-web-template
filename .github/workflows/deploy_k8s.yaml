@@ -503,6 +503,12 @@ jobs:
                   while IFS= read -r key; do
                       [[ -z "$key" ]] && continue
                       if [[ "$key" =~ $SKIP_RE ]]; then continue; fi
+                      # With an ingress host these two come from it (below). A repo
+                      # secret of the same name is left out, or kubectl refuses the
+                      # Secret for a duplicate key instead of the host value winning.
+                      if [[ -n "${INGRESS_HOST:-}" && ( "$key" == "NEXT_PUBLIC_APP_URL" || "$key" == "COOKIE_DOMAIN" ) ]]; then
+                          continue
+                      fi
                       val="$(printf '%s' "$ALL_SECRETS_JSON" | jq -r --arg k "$key" '.[$k] // empty')"
                       [[ -z "$val" ]] && continue
                       # DATA_REPOSITORY: the build-arg step composes a full URL
