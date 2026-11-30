@@ -274,7 +274,7 @@ All three providers detect sponsor ad subscriptions via metadata and route them 
 
 | Action | Function | Description |
 |--------|----------|-------------|
-| Payment confirmed | `handleSponsorAdActivation()` | Sets ad status to pending review |
+| Payment confirmed | `handleSponsorAdActivation()` | Sets ad status to pending review; for an ad an admin already approved without payment, stores the subscription on the active ad instead (T-2970) |
 | Subscription cancelled | `handleSponsorAdCancellation()` | Cancels the sponsor ad (Stripe and Polar: only when the cancelled subscription is the ad's current one) |
 | Payment renewed | `handleSponsorAdRenewal()` | Extends the ad end date (Stripe and Polar: a renewal subscription's payment also becomes the ad's subscription) |
 

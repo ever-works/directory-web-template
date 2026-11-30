@@ -139,6 +139,8 @@ POST /api/admin/sponsor-ads/{id}/approve
 
 Approves and activates a sponsor ad. Ads in `pending` status can be approved directly. For ads in `pending_payment` status, set `forceApprove` to `true` to approve without payment confirmation.
 
+If the owner then pays a checkout opened before the approval, the payment webhook stores that subscription and its customer on the active ad, without changing its status or dates (T-2970). The ad then renews through it, the owner's cancel stops it, and the owner cannot buy a second subscription with Renew.
+
 **Request Body (optional):**
 
 | Field          | Type    | Required | Description                                         |

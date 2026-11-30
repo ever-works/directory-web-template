@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createLemonSqueezySubscriptionEvents, type SponsorAdRecord } from '../lemonsqueezy-subscription-events';
+import { sponsorAdRenewalCheckoutDecision } from '../sponsor-ad-lifecycle';
 import {
 	buildLemonSqueezyVariantCatalog,
 	collectLemonSqueezyVariantSources,
@@ -46,7 +47,10 @@ function harness(ads: Record<string, SponsorAdRecord> = {}) {
 			planCalls.push({ method, data, options });
 			return { success: true };
 		};
-	const quiet = { log() {}, warn() {}, error() {} };
+	const logLines: string[] = [];
+	const keep = (...args: unknown[]) => {
+		logLines.push(args.map(String).join(' '));
+	};
 	const events = createLemonSqueezySubscriptionEvents({
 		plans: {
 			handleSubscriptionCreated: record('created'),
@@ -62,6 +66,16 @@ function harness(ads: Record<string, SponsorAdRecord> = {}) {
 				sponsorCalls.push(['confirmPayment', id, subscriptionId, customerId]);
 				return ads[id];
 			},
+			// Like the real service: only an active ad that stores no subscription, status unchanged.
+			attachFirstPurchaseSubscription: async (id: string, subscriptionId: string, customerId?: string) => {
+				sponsorCalls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId]);
+				const ad = ads[id];
+				if (!ad || ad.status !== 'active' || ad.subscriptionId?.trim()) {
+					throw new Error(`Cannot attach subscription ${subscriptionId} to sponsor ad ${id}`);
+				}
+				ad.subscriptionId = subscriptionId;
+				return ad;
+			},
 			cancelSponsorAd: async (id: string, reason?: string) => {
 				sponsorCalls.push(['cancelSponsorAd', id, reason]);
 				return ads[id];
@@ -72,10 +86,10 @@ function harness(ads: Record<string, SponsorAdRecord> = {}) {
 			}
 		},
 		loadVariantCatalog: async () => catalog,
-		logger: quiet,
+		logger: { log: keep, warn: keep, error: keep },
 		now: () => Date.parse('2026-01-15T00:00:00Z')
 	});
-	return { events, planCalls, sponsorCalls };
+	return { events, planCalls, sponsorCalls, logLines };
 }
 
 const subscription = (variantId: unknown, customData: Record<string, unknown> = {}, id = '42') => ({
@@ -382,6 +396,7 @@ test('a sponsor-ad confirmation that writes nothing is retried, as on the Stripe
 				subscriptionId: null
 			}),
 			confirmPayment: async () => null,
+			attachFirstPurchaseSubscription: async () => null,
 			cancelSponsorAd: async () => null,
 			renewSponsorAd: async () => null
 		},
@@ -412,4 +427,101 @@ test('a sponsor-ad renewal or cancellation that writes nothing is retried', asyn
 		await failing.cancelled(subscription(SPONSOR_WEEKLY_VARIANT, { type: 'sponsor_ad', sponsorAdId: 'ad_1' })),
 		false
 	);
+});
+
+// T-2970: an admin force-approves an ad that still awaits payment, and the owner then pays a checkout
+// opened before that. The activation acknowledged the subscription and bound nothing, so its cycle
+// invoices never reached the ad, LemonSqueezy's cancellation could not end it, Renew stayed on offer
+// (a second subscription), and the in-app cancel stopped nothing.
+
+const firstPurchase = (id = '42') =>
+	subscription(SPONSOR_WEEKLY_VARIANT, { type: 'sponsor_ad', sponsorAdId: 'ad_1' }, id);
+
+test('a first purchase paid after the admin approved the ad without payment is bound to the ad', async () => {
+	for (const blank of [null, '', '   ']) {
+		const ads: Record<string, SponsorAdRecord> = {
+			ad_1: { id: 'ad_1', status: 'active', interval: 'weekly', subscriptionId: blank }
+		};
+		const { events, sponsorCalls, planCalls } = harness(ads);
+		assert.equal(sponsorAdRenewalCheckoutDecision(ads.ad_1), 'allow', 'precondition: Renew is offered');
+
+		assert.equal(await events.created(firstPurchase()), true);
+
+		assert.deepEqual(
+			sponsorCalls,
+			[['attachFirstPurchaseSubscription', 'ad_1', '42', '7']],
+			`stored subscription ${JSON.stringify(blank)}`
+		);
+		assert.equal(ads.ad_1.status, 'active');
+		assert.equal(ads.ad_1.subscriptionId, '42');
+		assert.equal(sponsorAdRenewalCheckoutDecision(ads.ad_1), 'renewed-by-subscription');
+
+		// Bound, its cycle invoice renews the ad instead of reaching the plan path.
+		await events.paymentSucceeded(invoice('42', 'renewal', { type: 'sponsor_ad', sponsorAdId: 'ad_1' }));
+		assert.deepEqual(sponsorCalls[sponsorCalls.length - 1], ['renewSponsorAd', 'ad_1']);
+		assert.deepEqual(planCalls, []);
+	}
+});
+
+test('a duplicate delivery of that subscription changes nothing', async () => {
+	const ads: Record<string, SponsorAdRecord> = {
+		ad_1: { id: 'ad_1', status: 'active', interval: 'weekly', subscriptionId: null }
+	};
+	const { events, sponsorCalls } = harness(ads);
+
+	assert.equal(await events.created(firstPurchase()), true);
+	assert.equal(await events.created(firstPurchase()), true, 'the duplicate delivery is retried');
+
+	assert.deepEqual(sponsorCalls, [['attachFirstPurchaseSubscription', 'ad_1', '42', '7']]);
+	assert.equal(ads.ad_1.status, 'active');
+	assert.equal(ads.ad_1.subscriptionId, '42');
+});
+
+test('an active ad bound to another subscription keeps it, and both ids are logged', async () => {
+	const ads: Record<string, SponsorAdRecord> = {
+		ad_1: { id: 'ad_1', status: 'active', interval: 'weekly', subscriptionId: '4100' }
+	};
+	const { events, sponsorCalls, logLines } = harness(ads);
+
+	assert.equal(await events.created(firstPurchase('4200')), true);
+
+	assert.deepEqual(sponsorCalls, [], 'the bound subscription was overwritten');
+	assert.equal(ads.ad_1.subscriptionId, '4100');
+	assert.ok(
+		logLines.some((line) => line.includes('4100') && line.includes('4200')),
+		`the acknowledgement does not name both subscriptions:\n${logLines.join('\n')}`
+	);
+});
+
+test('a cheaper sponsor-ad interval is not bound to an active ad booked for a longer one', async () => {
+	const ads: Record<string, SponsorAdRecord> = {
+		ad_1: { id: 'ad_1', status: 'active', interval: 'monthly', subscriptionId: null }
+	};
+	const { events, sponsorCalls } = harness(ads);
+
+	assert.equal(await events.created(firstPurchase()), true);
+
+	assert.deepEqual(sponsorCalls, []);
+	assert.equal(ads.ad_1.subscriptionId, null);
+});
+
+test('binding a subscription that writes nothing is retried, as a confirmation is', async () => {
+	const failing = createLemonSqueezySubscriptionEvents({
+		plans: {} as never,
+		sponsorAds: {
+			getSponsorAdById: async (id: string) => ({
+				id,
+				status: 'active',
+				interval: 'weekly',
+				subscriptionId: null
+			}),
+			confirmPayment: async () => null,
+			attachFirstPurchaseSubscription: async () => null,
+			cancelSponsorAd: async () => null,
+			renewSponsorAd: async () => null
+		},
+		loadVariantCatalog: async () => catalog,
+		logger: { log() {}, warn() {}, error() {} }
+	});
+	assert.equal(await failing.created(firstPurchase()), false);
 });

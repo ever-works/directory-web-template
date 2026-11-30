@@ -1,7 +1,8 @@
 import { SPONSOR_AD_TYPE } from './sponsor-ad-event';
 import {
-	sponsorAdActivationDecision,
 	sponsorAdCancellationDecision,
+	sponsorAdConflictingSubscription,
+	sponsorAdFirstPurchaseDecision,
 	sponsorAdRenewalDecision
 } from './sponsor-ad-lifecycle';
 import {
@@ -32,9 +33,11 @@ import { mergeLemonSqueezyBillingDetails, type LemonSqueezyBillingDetails } from
  *   (`first_subscription_item.price_id`, LemonSqueezy Prices API), or, when that cannot be read, the
  *   period the variant catalog names for the variant. Subscription payloads carry neither.
  * - **Sponsor ads** are activated only by a sponsor-ad variant whose interval matches the ad named in
- *   the custom data, and `confirmPayment` binds the ad to that subscription. Every later event acts
- *   on the ad only when the custom data names an ad already bound to the same subscription, so a
- *   plan subscription carrying someone's `sponsorAdId` cannot renew or cancel that ad.
+ *   the custom data, and `confirmPayment` binds the ad to that subscription. An ad an admin approved
+ *   without payment is already active when it is paid, and `attachFirstPurchaseSubscription` binds
+ *   it instead (T-2970). Every later event acts on the ad only when the custom data names an ad
+ *   already bound to the same subscription, so a plan subscription carrying someone's `sponsorAdId`
+ *   cannot renew or cancel that ad.
  *
  * The dependencies are injected so the decisions can be unit-tested without a database.
  */
@@ -70,6 +73,7 @@ export interface SponsorAdRecord {
 export interface SponsorAdWriter {
 	getSponsorAdById(id: string): Promise<SponsorAdRecord | null>;
 	confirmPayment(id: string, subscriptionId?: string, customerId?: string): Promise<unknown>;
+	attachFirstPurchaseSubscription(id: string, subscriptionId: string, customerId?: string): Promise<unknown>;
 	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
 	renewSponsorAd(id: string): Promise<unknown>;
 }
@@ -247,7 +251,34 @@ export function createLemonSqueezySubscriptionEvents(
 			);
 			return true;
 		}
-		if (sponsorAdActivationDecision(ad.status) !== 'act') {
+		const decision = sponsorAdFirstPurchaseDecision(ad);
+		if (decision === 'attach') {
+			// T-2970: an admin approved the ad without payment, then the owner paid a checkout opened
+			// before that. Bound, its invoices renew the ad and its cancellation ends it, as for any ad.
+			log.log(
+				`🔄 Binding LemonSqueezy subscription ${resource.id} to sponsor ad ${ad.id}, approved without payment`
+			);
+			const attached = await sponsorAds.attachFirstPurchaseSubscription(
+				ad.id,
+				resource.id,
+				toId(resource.attributes?.customer_id)
+			);
+			if (!attached) {
+				log.error(`❌ Failed to bind LemonSqueezy subscription ${resource.id} to sponsor ad ${ad.id}`);
+				return false;
+			}
+			log.log(`✅ LemonSqueezy subscription ${resource.id} bound to active sponsor ad ${ad.id}`);
+			return true;
+		}
+		if (decision !== 'act') {
+			const kept = sponsorAdConflictingSubscription(ad, resource.id);
+			if (kept) {
+				log.error(
+					`❌ Sponsor ad ${ad.id} is active and keeps its LemonSqueezy subscription ${kept}; subscription ` +
+						`${resource.id} was not bound to it. Acknowledged; if LemonSqueezy bills ${resource.id} as well, cancel it there.`
+				);
+				return true;
+			}
 			// Already confirmed (a redelivery) or moved on: confirmPayment would throw, and no retry
 			// can change that, so acknowledge it (lib/payment/sponsor-ad-lifecycle.ts).
 			log.warn(`⚠️ Sponsor ad ${ad.id} is ${ad.status}; LemonSqueezy subscription ${resource.id} acknowledged`);

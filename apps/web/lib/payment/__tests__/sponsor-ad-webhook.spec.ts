@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
+import { sponsorAdRenewalCheckoutDecision } from '../sponsor-ad-lifecycle';
+import { stopSponsorAdSubscription } from '../sponsor-ad-subscription';
+
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
@@ -46,7 +49,8 @@ const loadHandlers = async (service: ReturnType<typeof memoryService>['service']
 
 /**
  * The sponsor-ad service methods the handlers call, on one in-memory ad. Like the real service,
- * a renewal that names a subscription stores it (and its customer) on the ad.
+ * a renewal that names a subscription stores it (and its customer) on the ad, and a first-purchase
+ * subscription is attached only to an active ad that stores none, without touching its status.
  */
 function memoryService(initial: Ad) {
 	const ad: Ad = { ...initial };
@@ -58,6 +62,15 @@ function memoryService(initial: Ad) {
 		async confirmPayment(id: string, subscriptionId?: string, customerId?: string) {
 			calls.push(['confirmPayment', id, subscriptionId, customerId]);
 			ad.status = 'pending';
+			return { ...ad };
+		},
+		async attachFirstPurchaseSubscription(id: string, subscriptionId: string, customerId?: string) {
+			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId]);
+			if (ad.status !== 'active' || ad.subscriptionId?.trim()) {
+				throw new Error(`Cannot attach subscription ${subscriptionId} to sponsor ad ${id}`);
+			}
+			ad.subscriptionId = subscriptionId;
+			ad.customerId = customerId ?? ad.customerId;
 			return { ...ad };
 		},
 		async cancelSponsorAd(id: string, cancelReason?: string) {
@@ -227,6 +240,109 @@ test('expired, renewed with another card, then the first subscription is deleted
 		calls.map(([name]) => name),
 		['renewSponsorAd', 'cancelSponsorAd']
 	);
+});
+
+// T-2970: an admin force-approves an ad that still awaits payment, and the owner then pays a checkout
+// opened before that. The subscription bills every cycle and its invoices renew the ad, but the
+// activation acknowledged it and stored nothing: Renew stayed on offer (a second subscription, so
+// the owner paid twice per cycle), and the in-app cancel stopped nothing.
+
+/** `customer.subscription.created` of a first purchase: the subscription object, with the checkout's metadata. */
+const subscriptionCreated = (subscriptionId: string, customerId: string): Data => ({
+	id: subscriptionId,
+	object: 'subscription',
+	status: 'active',
+	customer: customerId,
+	metadata: { type: 'sponsor_ad', sponsorAdId: 'ad_1', itemSlug: 'featured-tool' }
+});
+
+/** An ad an admin approved without payment (`approveSponsorAd(id, admin, true)`): active, no subscription. */
+const forceApprovedAd = (subscriptionId: string | null = null, customerId: string | null = null): Ad => ({
+	id: 'ad_1',
+	status: 'active',
+	subscriptionId,
+	customerId
+});
+
+test('a first purchase paid after the admin approved the ad without payment stores its subscription on the ad', async () => {
+	for (const blank of [null, '', '   ']) {
+		const { ad, calls, service } = memoryService(forceApprovedAd(blank));
+		const handlers = await loadHandlers(service);
+		assert.equal(sponsorAdRenewalCheckoutDecision(ad), 'allow', 'precondition: Renew is offered');
+
+		await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+		assert.deepEqual(
+			calls,
+			[['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']],
+			`stored subscription ${JSON.stringify(blank)}`
+		);
+		assert.equal(ad.status, 'active');
+		assert.equal(ad.subscriptionId, 'sub_late');
+		assert.equal(ad.customerId, 'cus_late');
+		// The subscription renews the ad, so a second one can no longer be bought.
+		assert.equal(sponsorAdRenewalCheckoutDecision(ad), 'renewed-by-subscription');
+	}
+});
+
+test('once stored, the in-app cancel stops that subscription', async () => {
+	const { ad, service } = memoryService(forceApprovedAd());
+	const handlers = await loadHandlers(service);
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+	const cancelled: string[] = [];
+	const provider = {
+		async cancelSubscription(subscriptionId: string) {
+			cancelled.push(subscriptionId);
+		}
+	};
+	assert.equal(await stopSponsorAdSubscription({ ...ad, paymentProvider: 'stripe' }, () => provider), 'cancelled');
+	assert.deepEqual(cancelled, ['sub_late']);
+});
+
+test('a duplicate delivery of that subscription changes nothing and is not retried', async () => {
+	const { ad, calls, service } = memoryService(forceApprovedAd());
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+	// Resolves (acknowledged): the ad already stores this subscription.
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+	assert.deepEqual(calls, [['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']]);
+	assert.equal(ad.status, 'active');
+	assert.equal(ad.subscriptionId, 'sub_late');
+	assert.equal(ad.customerId, 'cus_late');
+});
+
+test('an active ad that stores another subscription keeps it, and both ids are logged', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(forceApprovedAd('sub_first', 'cus_first'));
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_second', 'cus_second'));
+
+	assert.deepEqual(calls, [], 'the stored subscription was overwritten');
+	assert.equal(ad.subscriptionId, 'sub_first');
+	assert.equal(ad.customerId, 'cus_first');
+	assert.ok(
+		lines.some((line) => line.includes('sub_first') && line.includes('sub_second')),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
+test('a first purchase of an ad awaiting payment still confirms the payment', async () => {
+	const { ad, calls, service } = memoryService({
+		id: 'ad_1',
+		status: 'pending_payment',
+		subscriptionId: null,
+		customerId: null
+	});
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_first', 'cus_first'));
+
+	assert.deepEqual(calls, [['confirmPayment', 'ad_1', 'sub_first', 'cus_first']]);
+	assert.equal(ad.status, 'pending');
 });
 
 test('webhook-dispatch runs these handlers with the sponsor-ad service', () => {

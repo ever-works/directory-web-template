@@ -39,6 +39,8 @@ import { polarSponsorAdKind, type PolarSubscriptionEventLike } from '@/lib/payme
 import { sponsorAdInvoiceAction, type SponsorAdKind } from '@/lib/payment/sponsor-ad-event';
 import {
 	sponsorAdCancellationDecision,
+	sponsorAdConflictingSubscription,
+	sponsorAdFirstPurchaseDecision,
 	sponsorAdRenewalDecision,
 	sponsorAdSubscriptionDeletionDecision,
 	type SponsorAdRenewalBilling
@@ -110,6 +112,12 @@ export function createPolarSponsorAdWebhookHandlers(
 
 	/**
 	 * Handle sponsor ad subscription created (first purchase)
+	 *
+	 * An ad an admin approved without payment is already active when a checkout opened before that
+	 * is paid (T-2970): the subscription is stored on the ad, so the in-app cancel stops it and no
+	 * second subscription can be bought. As on Stripe, an ad that cannot be confirmed any more (a
+	 * duplicate delivery, an ad that moved on or is gone, an active ad that keeps its subscription)
+	 * is acknowledged: confirmPayment would throw on every retry.
 	 */
 	async function handleSponsorAdActivation(data: PolarSponsorAdEvent): Promise<void> {
 		const sponsorAdId = sponsorAdIdOf(data);
@@ -122,9 +130,47 @@ export function createPolarSponsorAdWebhookHandlers(
 		const subscriptionId = data.id || '';
 		const customerId = data.customer_id || data.customer?.id || '';
 
-		logger.info('Confirming payment for sponsor ad via Polar', { sponsorAdId });
-
 		try {
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			const decision = sponsorAdFirstPurchaseDecision(existing);
+			if (decision === 'attach') {
+				logger.info('Storing the Polar subscription on a sponsor ad approved without payment', {
+					sponsorAdId,
+					subscriptionId
+				});
+				const attachedAd = await sponsorAds.attachFirstPurchaseSubscription(
+					sponsorAdId,
+					subscriptionId,
+					customerId
+				);
+				if (!attachedAd) {
+					logger.error('Failed to store the Polar subscription on the sponsor ad', {
+						sponsorAdId,
+						subscriptionId
+					});
+					throw new Error(
+						`Failed to store Polar subscription ${subscriptionId} on sponsor ad ${sponsorAdId}`
+					);
+				}
+				logger.info('Polar subscription stored on the active sponsor ad', { sponsorAdId, subscriptionId });
+				return;
+			}
+			if (decision !== 'act') {
+				const kept = sponsorAdConflictingSubscription(existing, subscriptionId);
+				if (kept) {
+					logger.error(
+						`Sponsor ad ${sponsorAdId} is active and keeps its subscription ${kept}; Polar subscription ${subscriptionId} was not stored. Acknowledged without changes; if Polar bills ${subscriptionId} as well, cancel it in Polar.`
+					);
+				} else {
+					logger.warn(
+						`Sponsor ad ${sponsorAdId} is ${existing?.status ?? 'not found'}; Polar subscription ${subscriptionId} acknowledged without changes`
+					);
+				}
+				return;
+			}
+
+			logger.info('Confirming payment for sponsor ad via Polar', { sponsorAdId });
+
 			const confirmedAd = await sponsorAds.confirmPayment(sponsorAdId, subscriptionId, customerId);
 
 			if (confirmedAd) {

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
+import { sponsorAdRenewalCheckoutDecision } from '../sponsor-ad-lifecycle';
+
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
@@ -69,6 +71,15 @@ function memoryService(initial: Ad) {
 			ad.status = 'pending';
 			ad.subscriptionId = subscriptionId ?? null;
 			ad.customerId = customerId ?? null;
+			return { ...ad };
+		},
+		async attachFirstPurchaseSubscription(id: string, subscriptionId: string, customerId?: string) {
+			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId]);
+			if (ad.status !== 'active' || ad.subscriptionId?.trim()) {
+				throw new Error(`Cannot attach subscription ${subscriptionId} to sponsor ad ${id}`);
+			}
+			ad.subscriptionId = subscriptionId;
+			ad.customerId = customerId ?? ad.customerId;
 			return { ...ad };
 		},
 		async cancelSponsorAd(id: string, cancelReason?: string) {
@@ -437,6 +448,67 @@ test('the cancellation of an ad that is already over is acknowledged, not applie
 });
 
 /** `router.ts` and `handlers.ts` load the database and the Polar SDK, so their wiring is checked on their source. */
+// T-2970: an admin force-approves an ad that still awaits payment, and the owner then pays a checkout
+// opened before that. confirmPayment refused the active ad, so Polar retried subscription.created
+// until it gave up, and the subscription that bills and renews the ad was never stored on it.
+
+const forceApprovedAd = (subscriptionId: string | null = null, customerId: string | null = null): Ad => ({
+	id: 'ad_1',
+	status: 'active',
+	subscriptionId,
+	customerId
+});
+
+test('a first purchase paid after the admin approved the ad without payment stores its subscription on the ad', async () => {
+	for (const blank of [null, '', '   ']) {
+		const { ad, calls, service } = memoryService(forceApprovedAd(blank));
+		const handlers = await loadHandlers(service);
+		assert.equal(sponsorAdRenewalCheckoutDecision(ad), 'allow', 'precondition: Renew is offered');
+
+		assert.equal(await handlers.subscriptionCreated(subscriptionEvent('sub_late', 'cus_late', 'sponsor_ad')), true);
+
+		assert.deepEqual(
+			calls,
+			[['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']],
+			`stored subscription ${JSON.stringify(blank)}`
+		);
+		assert.equal(ad.status, 'active');
+		assert.equal(ad.subscriptionId, 'sub_late');
+		assert.equal(ad.customerId, 'cus_late');
+		assert.equal(sponsorAdRenewalCheckoutDecision(ad), 'renewed-by-subscription');
+	}
+});
+
+test('a duplicate delivery of that subscription changes nothing and is not retried', async () => {
+	const { ad, calls, service } = memoryService(forceApprovedAd());
+	const handlers = await loadHandlers(service);
+	const created = subscriptionEvent('sub_late', 'cus_late', 'sponsor_ad');
+
+	assert.equal(await handlers.subscriptionCreated(created), true);
+	// Resolves: a rejection is a retry, and every retry meets the same ad.
+	assert.equal(await handlers.subscriptionCreated(created), true);
+
+	assert.deepEqual(calls, [['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']]);
+	assert.equal(ad.subscriptionId, 'sub_late');
+	assert.equal(ad.customerId, 'cus_late');
+});
+
+test('an active ad that stores another subscription keeps it, and both ids are logged', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(forceApprovedAd('sub_first', 'cus_first'));
+	const handlers = await loadHandlers(service);
+
+	assert.equal(await handlers.subscriptionCreated(subscriptionEvent('sub_second', 'cus_second', 'sponsor_ad')), true);
+
+	assert.deepEqual(calls, [], 'the stored subscription was overwritten');
+	assert.equal(ad.subscriptionId, 'sub_first');
+	assert.equal(ad.customerId, 'cus_first');
+	assert.ok(
+		lines.some((line) => line.includes('sub_first') && line.includes('sub_second')),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
 const ROUTER = readFileSync(join(__dirname, '../../../app/api/polar/webhook/router.ts'), 'utf8')
 	.split('\r\n')
 	.join('\n');

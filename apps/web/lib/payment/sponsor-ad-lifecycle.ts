@@ -52,7 +52,8 @@ const CANCELLATION_BY_STATUS: Record<SponsorAdStatusValues, SponsorAdEventDecisi
 
 const ACTIVATION_BY_STATUS: Record<SponsorAdStatusValues, SponsorAdEventDecision> = {
 	pending_payment: 'act',
-	// Payment already confirmed (a duplicate delivery), or the ad moved on since.
+	// Payment already confirmed (a duplicate delivery), or the ad moved on since. An active ad that
+	// stores no subscription gets the first-purchase subscription instead (sponsorAdFirstPurchaseDecision).
 	pending: 'acknowledge',
 	active: 'acknowledge',
 	expired: 'acknowledge',
@@ -177,6 +178,51 @@ export function sponsorAdRenewalCheckoutDecision(
 /** True when the owner may buy a renewal now: the client list shows Renew only then. */
 export function canStartSponsorAdRenewal(ad: SponsorAdRenewalCheckoutRef | null | undefined): boolean {
 	return sponsorAdRenewalCheckoutDecision(ad) === 'allow';
+}
+
+/**
+ * What the creation of a FIRST-PURCHASE subscription (`type: 'sponsor_ad'`) does to the ad it
+ * names (T-2970). The checkout is opened while the ad awaits payment, but an admin can approve the
+ * ad without payment (`approveSponsorAd(id, admin, true)`) before the owner pays, so the
+ * subscription can be created for an ad that is already ACTIVE.
+ *
+ * - `act`: confirm the payment (`confirmPayment`), as before: only an ad awaiting payment.
+ * - `attach`: the ad is active and stores no subscription (a blank id counts as none). That
+ *   subscription bills every cycle and its invoices renew the ad, so it is stored on the ad
+ *   (`attachFirstPurchaseSubscription`) without changing the status or the dates. Acknowledged
+ *   without storing it, the renewal checkout still allowed a second subscription
+ *   (`sponsorAdRenewalCheckoutDecision`), so the owner paid twice every cycle, and the in-app
+ *   cancel stopped nothing.
+ * - `acknowledge`: every other case, as `sponsorAdActivationDecision` answers it. An active ad
+ *   that stores a subscription keeps it (`sponsorAdConflictingSubscription` names it for the log).
+ */
+export type SponsorAdFirstPurchaseDecision = 'act' | 'attach' | 'acknowledge';
+
+/** The fields of a sponsor ad the first-purchase rule reads. */
+export interface SponsorAdFirstPurchaseRef {
+	status?: string | null;
+	subscriptionId?: string | null;
+}
+
+export function sponsorAdFirstPurchaseDecision(
+	ad: SponsorAdFirstPurchaseRef | null | undefined
+): SponsorAdFirstPurchaseDecision {
+	if (ad?.status === 'active' && !providerRef(ad.subscriptionId)) return 'attach';
+	return sponsorAdActivationDecision(ad?.status) === 'act' ? 'act' : 'acknowledge';
+}
+
+/**
+ * The subscription an ACTIVE ad already stores when a different first-purchase subscription
+ * (`createdSubscriptionId`) is created for it, or null (T-2970). The stored one is kept and the
+ * created one is not stored; the caller logs both ids, since the created one may bill as well.
+ */
+export function sponsorAdConflictingSubscription(
+	ad: SponsorAdFirstPurchaseRef | null | undefined,
+	createdSubscriptionId: string | null | undefined
+): string | null {
+	if (ad?.status !== 'active') return null;
+	const stored = providerRef(ad.subscriptionId);
+	return stored && stored !== providerRef(createdSubscriptionId) ? stored : null;
 }
 
 /**
