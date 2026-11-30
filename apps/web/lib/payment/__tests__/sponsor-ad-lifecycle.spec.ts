@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
+	renewalBillingUpdate,
 	renewalStartDate,
 	sponsorAdActivationDecision,
 	sponsorAdCancellationDecision,
-	sponsorAdRenewalDecision
+	sponsorAdRenewalDecision,
+	sponsorAdSubscriptionDeletionDecision
 } from '../sponsor-ad-lifecycle';
 
 // CC05-04 review (2026-10-03): once sponsor invoices were classified correctly, every
@@ -92,16 +94,84 @@ test('renewalStartDate returns a copy, not the stored date', () => {
 	assert.equal(end.toISOString(), '2026-10-05T12:00:00.000Z');
 });
 
+// T-2924: a renewal is a NEW subscription. Its paid invoice must make it the ad's subscription,
+// and the deletion of the subscription it replaced must not cancel the renewed ad.
+
+test('deleting a subscription a renewal replaced is acknowledged; deleting the current one acts', () => {
+	assert.equal(sponsorAdSubscriptionDeletionDecision('sub_renewal', 'sub_first'), 'acknowledge');
+	assert.equal(sponsorAdSubscriptionDeletionDecision('sub_renewal', 'sub_renewal'), 'act');
+});
+
+test('an ad that stores no subscription may be cancelled by any deletion', () => {
+	for (const stored of [null, undefined, '', '   ']) {
+		assert.equal(sponsorAdSubscriptionDeletionDecision(stored, 'sub_any'), 'act', String(stored));
+	}
+});
+
+test('a deletion that names no subscription cannot cancel an ad that stores one', () => {
+	for (const deleted of [null, undefined, '', '   ']) {
+		assert.equal(sponsorAdSubscriptionDeletionDecision('sub_renewal', deleted), 'acknowledge', String(deleted));
+	}
+	// Ids are compared without surrounding blanks.
+	assert.equal(sponsorAdSubscriptionDeletionDecision(' sub_renewal ', 'sub_renewal'), 'act');
+});
+
+test('a renewal stores the renewal subscription and its customer, and names the id it replaces', () => {
+	assert.deepEqual(renewalBillingUpdate('sub_first', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }), {
+		fields: { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' },
+		replacedSubscriptionId: 'sub_first'
+	});
+});
+
+test('a renewal of an ad without a stored subscription, or by the same one, replaces nothing', () => {
+	for (const stored of [null, undefined, '', 'sub_renewal']) {
+		assert.deepEqual(
+			renewalBillingUpdate(stored, { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }),
+			{ fields: { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }, replacedSubscriptionId: null },
+			String(stored)
+		);
+	}
+	// No customer on the invoice: only the subscription is written.
+	assert.deepEqual(renewalBillingUpdate('sub_first', { subscriptionId: 'sub_renewal', customerId: null }), {
+		fields: { subscriptionId: 'sub_renewal' },
+		replacedSubscriptionId: 'sub_first'
+	});
+});
+
+test('a renewal that names no subscription leaves the stored billing alone', () => {
+	for (const renewal of [undefined, null, {}, { subscriptionId: '  ', customerId: 'cus_renewal' }]) {
+		assert.deepEqual(
+			renewalBillingUpdate('sub_first', renewal),
+			{ fields: {}, replacedSubscriptionId: null },
+			JSON.stringify(renewal)
+		);
+	}
+});
+
 // Source guards: the webhook handlers and the service must use these tables, and no
 // sponsor-ad handler may throw for metadata a retry cannot change.
 const source = (relative: string) => readFileSync(join(__dirname, relative), 'utf8');
 
 test('the webhook sponsor handlers consult the lifecycle tables before acting', () => {
-	const dispatch = source('../webhook-dispatch.ts');
+	// The handlers live in sponsor-ad-webhook.ts (so they can be tested); webhook-dispatch.ts calls them.
+	const handlers = source('../sponsor-ad-webhook.ts');
 	for (const name of ['sponsorAdRenewalDecision', 'sponsorAdCancellationDecision', 'sponsorAdActivationDecision']) {
-		assert.ok(dispatch.includes(`${name}(existing?.status)`), `${name} is not consulted`);
+		assert.ok(handlers.includes(`${name}(existing?.status)`), `${name} is not consulted`);
 	}
-	assert.ok(!/metadata missing/.test(dispatch), 'a sponsor handler still throws for missing metadata');
+	assert.ok(
+		handlers.includes('sponsorAdSubscriptionDeletionDecision(existing?.subscriptionId'),
+		'a deleted subscription is not compared with the ad'
+	);
+	for (const text of [handlers, source('../webhook-dispatch.ts')]) {
+		assert.ok(!/metadata missing/.test(text), 'a sponsor handler still throws for missing metadata');
+	}
+});
+
+test('the service stores the renewal subscription with the renewed period and logs the one it replaces', () => {
+	const service = source('../../services/sponsor-ad.service.ts').replace(/\s+/g, ' ');
+	assert.ok(service.includes('renewalBillingUpdate(sponsorAd.subscriptionId, renewal)'));
+	assert.ok(service.includes('...billing.fields'), 'the renewal subscription is not written');
+	assert.ok(service.includes('if (billing.replacedSubscriptionId)'), 'a replaced subscription is not logged');
 });
 
 test('the service renews and cancels by the same tables and never renews into the past', () => {
