@@ -145,6 +145,41 @@ export function renewalBillingUpdate(
 }
 
 /**
+ * May the owner buy a renewal for this ad now (`POST /api/sponsor-ads/user/{id}/renew`, T-2960)?
+ *
+ * - `allow`: the ad has expired, or it is active with no stored subscription (an admin approved it
+ *   without payment), so nothing renews it and a renewal subscription is the only one.
+ * - `renewed-by-subscription`: the ad is active and stores a subscription, which already renews it
+ *   every cycle. A renewal would start a second subscription that becomes the ad's while the first
+ *   keeps billing (`renewalBillingUpdate` only names the one it replaces), so the owner would pay
+ *   twice every cycle and the in-app cancel would stop only the second one. The route answers 409.
+ * - `not-renewable`: any other status, or no ad. The route answers 400.
+ *
+ * This decides a NEW checkout only. A cycle invoice of the ad's own subscription still renews an
+ * active ad (`sponsorAdRenewalDecision`).
+ */
+export type SponsorAdRenewalCheckoutDecision = 'allow' | 'renewed-by-subscription' | 'not-renewable';
+
+/** The fields of a sponsor ad the renewal checkout rule reads. */
+export interface SponsorAdRenewalCheckoutRef {
+	status?: string | null;
+	subscriptionId?: string | null;
+}
+
+export function sponsorAdRenewalCheckoutDecision(
+	ad: SponsorAdRenewalCheckoutRef | null | undefined
+): SponsorAdRenewalCheckoutDecision {
+	if (ad?.status === 'expired') return 'allow';
+	if (ad?.status === 'active') return providerRef(ad.subscriptionId) ? 'renewed-by-subscription' : 'allow';
+	return 'not-renewable';
+}
+
+/** True when the owner may buy a renewal now: the client list shows Renew only then. */
+export function canStartSponsorAdRenewal(ad: SponsorAdRenewalCheckoutRef | null | undefined): boolean {
+	return sponsorAdRenewalCheckoutDecision(ad) === 'allow';
+}
+
+/**
  * Where a renewed period starts: at the current end date while it is still ahead, or now.
  *
  * Starting from a past end date would "renew" an ad that expired more than one interval
