@@ -275,10 +275,10 @@ All three providers detect sponsor ad subscriptions via metadata and route them 
 | Action | Function | Description |
 |--------|----------|-------------|
 | Payment confirmed | `handleSponsorAdActivation()` | Sets ad status to pending review |
-| Subscription cancelled | `handleSponsorAdCancellation()` | Cancels the sponsor ad (Stripe: only when the deleted subscription is the ad's current one) |
-| Payment renewed | `handleSponsorAdRenewal()` | Extends the ad end date (Stripe: a renewal subscription's invoice also becomes the ad's subscription) |
+| Subscription cancelled | `handleSponsorAdCancellation()` | Cancels the sponsor ad (Stripe and Polar: only when the cancelled subscription is the ad's current one) |
+| Payment renewed | `handleSponsorAdRenewal()` | Extends the ad end date (Stripe and Polar: a renewal subscription's payment also becomes the ad's subscription) |
 
-The Stripe handlers live in `lib/payment/sponsor-ad-webhook.ts` and take the sponsor-ad service, so they are unit-tested without the database.
+The Stripe handlers live in `lib/payment/sponsor-ad-webhook.ts` and take the sponsor-ad service, so they are unit-tested without the database. The Polar ones live in `lib/payment/polar-sponsor-ad-webhook.ts` (T-2961): `app/api/polar/webhook/handlers.ts` asks them first for every subscription event, and a sponsor-ad subscription, first purchase (`type: 'sponsor_ad'`) or renewal (`type: 'sponsor_ad_renewal'`) on a sponsor-ad product, never reaches the plan path. A renewal subscription's creation, any sponsor-ad subscription update and a failed sponsor-ad payment are acknowledged without changes. Polar sends a paid payment as `order.paid` (it has no `invoice.paid`), which the provider does not map: `app/api/polar/webhook/router.ts` routes it to `handleOrderPaid`, which renews the ad for a sponsor-ad order by its `billing_reason` and acknowledges every other order (Q-004b).
 
 ## Best Practices
 

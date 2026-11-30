@@ -254,7 +254,7 @@ Cancels a sponsor ad. Only ads with status `pending_payment`, `pending`, or `act
 
 Creates a checkout session to renew an expired sponsor ad, or an active one that stores no `subscriptionId` (an ad an admin approved without payment). An active ad that stores a subscription already renews through it every cycle, so it is refused with `409`: a renewal would start a second subscription while the first keeps billing (T-2960). Ads in any other status get `400`. Rule: `sponsorAdRenewalCheckoutDecision` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`; the client sponsorships list shows Renew only when it answers `allow` (`canStartSponsorAdRenewal`).
 
-The renewal is a new subscription (metadata `type: 'sponsor_ad_renewal'`). With Stripe, its paid invoice renews the ad and makes that subscription the ad's `subscriptionId` (and its customer the ad's `customerId`), so `POST /api/sponsor-ads/user/{id}/cancel` stops the subscription that bills now. When the subscription it replaced is deleted later, the ad is not cancelled.
+The renewal is a new subscription (metadata `type: 'sponsor_ad_renewal'`). With Stripe or Polar, its paid payment renews the ad and makes that subscription the ad's `subscriptionId` (and its customer the ad's `customerId`), so `POST /api/sponsor-ads/user/{id}/cancel` stops the subscription that bills now. When the subscription it replaced is deleted or cancelled later, the ad is not cancelled. On Polar, the renewal subscription is never booked as a plan subscription (T-2961).
 
 ### Request Body
 
