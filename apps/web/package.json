@@ -46,7 +46,7 @@
 		"@ai-sdk/react": "^3.0.156",
 		"@auth/drizzle-adapter": "^1.11.3",
 		"@auth/supabase-adapter": "^1.11.3",
-		"@babel/core": "^7.28.5",
+		"@babel/core": "^7.29.6",
 		"@ever-works/plugin-ai-chat": "workspace:*",
 		"@faker-js/faker": "^10.5.0",
 		"@floating-ui/react": "^0.27.16",
