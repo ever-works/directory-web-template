@@ -17,9 +17,11 @@ import {
 	getSponsorAdCurrency,
 } from "@/lib/utils/settings";
 import {
+	renewalBillingUpdate,
 	renewalStartDate,
 	sponsorAdCancellationDecision,
 	sponsorAdRenewalDecision,
+	type SponsorAdRenewalBilling,
 } from "@/lib/payment/sponsor-ad-lifecycle";
 import { stopSubscriptionThenWrite } from "@/lib/payment/sponsor-ad-subscription";
 import { getOrCreateProvider } from "@/lib/payment/config/payment-provider-manager";
@@ -389,8 +391,16 @@ export class SponsorAdService {
 
 	/**
 	 * Renew sponsor ad subscription
+	 *
+	 * `renewal`: the subscription whose paid invoice renews the ad, set by the Stripe webhook for a
+	 * renewal subscription (a renewal is bought as a NEW subscription). It becomes the ad's
+	 * subscription, so the in-app cancel stops the one that bills now. The subscription it
+	 * replaces is logged and left as it is: if it still bills, it must be cancelled by hand.
 	 */
-	async renewSponsorAd(id: string): Promise<SponsorAd | null> {
+	async renewSponsorAd(
+		id: string,
+		renewal?: SponsorAdRenewalBilling
+	): Promise<SponsorAd | null> {
 		const sponsorAd = await sponsorAdRepo.getSponsorAdById(id);
 
 		if (!sponsorAd) {
@@ -410,10 +420,18 @@ export class SponsorAdService {
 		const startDate = renewalStartDate(sponsorAd.endDate);
 		const endDate = this.calculateEndDate(startDate, sponsorAd.interval);
 
+		const billing = renewalBillingUpdate(sponsorAd.subscriptionId, renewal);
+		if (billing.replacedSubscriptionId) {
+			console.error(
+				`❌ Sponsor ad ${id}: renewal subscription ${billing.fields.subscriptionId} replaces subscription ${billing.replacedSubscriptionId}, which is NOT cancelled. If ${billing.replacedSubscriptionId} still bills, cancel it in the payment provider.`
+			);
+		}
+
 		return await sponsorAdRepo.updateSponsorAd(id, {
 			status: SponsorAdStatus.ACTIVE,
 			startDate,
 			endDate,
+			...billing.fields,
 		});
 	}
 
