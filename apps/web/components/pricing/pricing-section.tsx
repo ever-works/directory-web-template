@@ -3,7 +3,7 @@
 import { PlanCard } from './plan-card';
 import { Check, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { PaymentInterval, PaymentPlan, SponsorAdPricing } from '@/lib/constants';
+import { PaymentFlow, PaymentInterval, PaymentPlan, SponsorAdPricing } from '@/lib/constants';
 import { PaymentFlowSelectorModal } from '../payment';
 import { PricingConfig } from '@/lib/content';
 import { usePricingSection } from '@/hooks/use-pricing-section';
@@ -14,7 +14,7 @@ import { useDisclosure } from '@heroui/react';
 import { Link } from '@/i18n/navigation';
 import { Button } from '@/components/ui/button';
 import { PaymentFormModal } from '@/components/payment/stripe-payment-modal';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { AnalyticsEvent } from '@/lib/analytics/types';
 
@@ -22,9 +22,41 @@ interface PricingSectionProps {
 	onSelectPlan?: (plan: PaymentPlan) => void;
 	isReview?: boolean;
 	initialSelectedPlan?: PaymentPlan | null;
+	/** Submit wizard only: told the payment flow the paid plan cards show. */
+	onSelectFlow?: (flow: PaymentFlow) => void;
+	/** Submit wizard only: the flow its form already holds, shown again when the step remounts. */
+	initialFlow?: PaymentFlow | null;
+	onBeforeSignIn?: (plan: PaymentPlan) => void;
+	signInCallbackUrl?: string;
 }
 
-export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: PricingSectionProps) {
+function getFlowChangeHandler(
+	offersFlowChoice: boolean,
+	handleFlowSelect: (flow: PaymentFlow) => Promise<void>
+): ((flow: PaymentFlow) => Promise<void>) | undefined {
+	if (!offersFlowChoice) {
+		return undefined;
+	}
+	return handleFlowSelect;
+}
+
+/** Without an in-site checkout, a paid plan picked on the wizard is always paid after approval. */
+function getWizardFlow(offersFlowChoice: boolean, selectedFlow: PaymentFlow): PaymentFlow {
+	if (!offersFlowChoice) {
+		return PaymentFlow.PAY_AT_END;
+	}
+	return selectedFlow;
+}
+
+export function PricingSection({
+	onSelectPlan,
+	isReview,
+	initialSelectedPlan,
+	onSelectFlow,
+	initialFlow,
+	onBeforeSignIn,
+	signInCallbackUrl
+}: PricingSectionProps) {
 	const { resolvedTheme } = useTheme();
 	const theme = resolvedTheme as 'light' | 'dark';
 	const { isOpen: isModalOpen, onOpen: onOpenSelectorModal, onClose: onCloseSelectorModal } = useDisclosure();
@@ -65,12 +97,40 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 		formatPrice,
 		currency,
 		paymentForm,
-		provider
+		provider,
+		isManualCheckout
 	} = usePricingSection({
 		onSelectPlan: onSelectPlan,
 		initialSelectedPlan: initialSelectedPlan,
-		isReview
+		isReview,
+		initialFlow
 	});
+
+	// Spec 066: the submit wizard offers "Pay now" and "Pay later" when this site runs its own checkout.
+	const offersFlowChoice = !isReview || !isManualCheckout;
+	// The wizard keeps the choice at once: Next can unmount this step before the selection delay ends.
+	const selectPaidPlanFlow = useCallback(
+		(flow: PaymentFlow) => {
+			if (isReview) {
+				onSelectFlow?.(flow);
+			}
+			return handleFlowSelect(flow);
+		},
+		[isReview, onSelectFlow, handleFlowSelect]
+	);
+	const onPaidPlanFlowChange = getFlowChangeHandler(offersFlowChoice, selectPaidPlanFlow);
+	const wizardFlow = getWizardFlow(offersFlowChoice, selectedFlow);
+
+	useEffect(() => {
+		if (isReview) {
+			onSelectFlow?.(wizardFlow);
+		}
+	}, [isReview, wizardFlow, onSelectFlow]);
+
+	const promptSignIn = (plan: PaymentPlan) => {
+		onBeforeSignIn?.(plan);
+		loginModal?.onOpen('Please sign in to continue with your purchase.', signInCallbackUrl);
+	};
 
 	useEffect(() => {
 		if (!isReview) {
@@ -159,7 +219,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 					isButton={isReview ? false : isButton}
 					onClick={() => {
 						if (!user?.id) {
-							loginModal?.onOpen('Please sign in to continue with your purchase.');
+							promptSignIn(PaymentPlan.FREE);
 							return;
 						}
 						if (isReview) {
@@ -207,7 +267,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 							isButton={isReview ? false : isButton}
 							onClick={() => {
 								if (!user?.id) {
-									loginModal?.onOpen('Please sign in to continue with your purchase.');
+									promptSignIn(PaymentPlan.STANDARD);
 									return;
 								}
 								if (isReview) {
@@ -217,7 +277,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 								handleCheckout(STANDARD as PricingConfig);
 							}}
 							selectedFlow={selectedFlow}
-							onFlowChange={isReview ? undefined : handleFlowSelect}
+							onFlowChange={onPaidPlanFlowChange}
 							onOpenModal={isReview ? undefined : onOpenSelectorModal}
 						>
 							{getSavingsText(STANDARD as PricingConfig) && (
@@ -253,7 +313,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 							isLoading={processingPlan === PREMIUM?.id && isLoading}
 							onClick={() => {
 								if (!user?.id) {
-									loginModal?.onOpen('Please sign in to continue with your purchase.');
+									promptSignIn(PaymentPlan.PREMIUM);
 									return;
 								}
 								if (isReview) {
@@ -263,7 +323,7 @@ export function PricingSection({ onSelectPlan, isReview, initialSelectedPlan }: 
 								handleCheckout(PREMIUM as PricingConfig);
 							}}
 							selectedFlow={selectedFlow}
-							onFlowChange={isReview ? undefined : handleFlowSelect}
+							onFlowChange={onPaidPlanFlowChange}
 							onOpenModal={isReview ? undefined : onOpenSelectorModal}
 						>
 							{getSavingsText(PREMIUM as PricingConfig) && (

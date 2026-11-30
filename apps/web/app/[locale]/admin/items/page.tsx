@@ -14,6 +14,7 @@ import { ItemData, CreateItemRequest, UpdateItemRequest, ITEM_STATUS_COLORS } fr
 import { UniversalPagination } from "@/components/universal-pagination";
 import { Plus, Package, Clock, CheckCircle, XCircle, Star, Loader2, Folder, Tag as TagIcon, Hash, Link2, Calendar, LayoutGrid, List, X, ExternalLink, Edit } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SubmissionPaymentLabel } from "@/components/submissions/submission-payment-status";
 import { slugify } from "@/lib/utils/slug";
 import { REJECTION_REASON_MIN_LENGTH, REVIEW_NOTES_MAX_LENGTH } from "@/lib/utils/review-notes";
 import { pendingSelectedIds } from "@/lib/utils/pending-selected-ids";
@@ -737,6 +738,7 @@ export default function AdminItemsPage() {
                       <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 leading-relaxed">
                         {item.description}
                       </p>
+                      <SubmissionPaymentLabel payment={item.payment} className="mt-1.5" />
                     </div>
 
                     {(categories.length > 0 || item.tags.length > 0) && (
@@ -883,6 +885,7 @@ export default function AdminItemsPage() {
                               <Calendar className="w-3 h-3" />
                               {formatDate(item.updated_at)}
                             </span>
+                            <SubmissionPaymentLabel payment={item.payment} />
                           </div>
                         </div>
                       </div>

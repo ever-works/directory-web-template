@@ -3,6 +3,10 @@ import { stampWorkId } from '@/lib/payment/work-metadata';
 import { auth, getOrCreateStripeProvider } from '@/lib/auth';
 import { buildCheckoutLineItems, createBaseCheckoutParams, applySubscriptionConfig } from './helpers';
 import { safeErrorMessage } from '@/lib/utils/api-error';
+import { checkoutRedirect } from '@/lib/payment/checkout-redirect';
+import { isOwnCheckout } from '@/lib/payment/checkout-ownership';
+import { findPlanCard, planCardName, resolveStripeTrial } from '@/lib/payment/plan-price-catalog';
+import { checkoutReturnOrigins, loadPlanCards, resolveStripePlanForPrice } from '@/lib/payment/plan-checkout-config';
 
 /**
  * @swagger
@@ -165,12 +169,29 @@ export async function POST(request: NextRequest) {
 			mode = 'one_time',
 			trialPeriodDays = 0,
 			billingInterval = 'month',
-			trialAmountId,
 			isAuthorizedTrialAmount = false,
 			successUrl,
-			cancelUrl,
-			metadata = {}
+			cancelUrl
 		} = await request.json();
+
+		// Spec 065: what is sold and the plan it grants come from the price, read from the site's
+		// configuration or the price's product tag. The plan, trial and metadata of the request are not read.
+		const planId = await resolveStripePlanForPrice(priceId, { requireActive: true });
+		if (!planId) {
+			return NextResponse.json(
+				{
+					error: 'Invalid price',
+					message: 'This price is not one of the plans of this site'
+				},
+				{ status: 400 }
+			);
+		}
+		const planCard = findPlanCard(await loadPlanCards(), planId);
+		const trial = resolveStripeTrial(planCard, {
+			requested: Number(trialPeriodDays) > 0 && isAuthorizedTrialAmount === true,
+			withAmount: true
+		});
+		const hasTrial = trial !== null;
 
 		// Map the incoming mode to Stripe's expected Mode type
 		const stripeMode: 'payment' | 'setup' | 'subscription' =
@@ -187,32 +208,27 @@ export async function POST(request: NextRequest) {
 			);
 		}
 
-		// Build line items with optional trial period
-		const hasTrial = trialPeriodDays > 0 && isAuthorizedTrialAmount;
-
-		// Validate trial configuration: if trial is enabled, trialAmountId must be provided
-		if (hasTrial && !trialAmountId) {
-			return NextResponse.json(
-				{
-					error: 'Invalid trial configuration',
-					message: 'trialAmountId is required when trial is enabled'
-				},
-				{ status: 400 }
-			);
-		}
-
-		const lineItems = buildCheckoutLineItems(priceId, trialAmountId, hasTrial);
+		const lineItems = buildCheckoutLineItems(priceId, trial?.amountPriceId, hasTrial);
+		const planName = planCardName(planCard, planId);
+		const returnOrigins = checkoutReturnOrigins(request);
+		const requestOrigin = request.nextUrl.origin;
 
 		// Create base checkout parameters
 		const checkoutParams = createBaseCheckoutParams({
 			customerId: stripeCustomerId,
 			mode: stripeMode,
 			lineItems,
-			successUrl,
-			cancelUrl,
+			successUrl: checkoutRedirect(
+				successUrl,
+				returnOrigins,
+				`${requestOrigin}/pricing/success?session_id={CHECKOUT_SESSION_ID}`
+			),
+			cancelUrl: checkoutRedirect(cancelUrl, returnOrigins, `${requestOrigin}/pricing?cancelled=true`),
 			metadata: {
-				...metadata,
-				...session.user
+				...session.user,
+				userId: session.user.id || '',
+				planId,
+				planName
 			},
 			billingInterval
 		});
@@ -221,10 +237,10 @@ export async function POST(request: NextRequest) {
 		if (stripeMode === 'subscription') {
 			applySubscriptionConfig(checkoutParams, {
 				userId: session.user.id || '',
-				planId: metadata.planId,
-				planName: metadata.planName,
+				planId,
+				planName,
 				billingInterval,
-				trialPeriodDays: hasTrial ? trialPeriodDays : 0
+				trialPeriodDays: trial?.days ?? 0
 			});
 		}
 
@@ -382,6 +398,11 @@ export async function GET(request: NextRequest) {
 		const checkoutSession = await stripe.checkout.sessions.retrieve(sessionId, {
 			expand: ['line_items', 'subscription']
 		});
+
+		// Spec 065: only the buyer reads a checkout session; another user's is reported as missing.
+		if (!isOwnCheckout(checkoutSession.metadata, session.user.id)) {
+			return NextResponse.json({ error: 'Checkout session not found' }, { status: 404 });
+		}
 
 		return NextResponse.json({
 			session: checkoutSession,

@@ -15,7 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { AdapterAccountType } from 'next-auth/adapters';
-import { PaymentPlan, PaymentProvider } from '../constants/payment';
+import { PaymentFlow, PaymentPlan, PaymentProvider } from '../constants/payment';
 
 export const tenant = pgTable(
 	'tenant',
@@ -1170,6 +1170,37 @@ export const itemsCompanies = pgTable(
 
 // ######################### Items Companies Types #########################
 export type ItemCompany = typeof itemsCompanies.$inferSelect;
+
+// ######################### Item Submission Plans Schema #########################
+/**
+ * The paid plan a submitter picked on the submit wizard, and when they chose to pay for it
+ * (spec 066). Items live in the content repository, whose YAML writer keeps a fixed list of
+ * fields and whose read path is public, so this side table holds it instead. Whether the
+ * submission is paid is never stored: it follows the submitter's subscription.
+ */
+export const itemSubmissionPlans = pgTable(
+	'item_submission_plans',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => crypto.randomUUID()),
+		itemSlug: text('item_slug').notNull(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		plan: text('plan', { enum: [PaymentPlan.STANDARD, PaymentPlan.PREMIUM] }).notNull(),
+		paymentFlow: text('payment_flow', { enum: [PaymentFlow.PAY_AT_START, PaymentFlow.PAY_AT_END] }).notNull(),
+		createdAt: timestamp('created_at').notNull().defaultNow(),
+		updatedAt: timestamp('updated_at').notNull().defaultNow(),
+		tenantId: text('tenant_id').references(() => tenant.id, { onDelete: 'cascade' })
+	},
+	(table) => ({
+		tenantSlugUnique: uniqueIndex('item_submission_plans_tenant_slug_idx').on(table.tenantId, table.itemSlug),
+		userIdIndex: index('item_submission_plans_user_id_idx').on(table.userId)
+	})
+);
+
+export type ItemSubmissionPlan = typeof itemSubmissionPlans.$inferSelect;
 export type NewItemCompany = typeof itemsCompanies.$inferInsert;
 
 // ######################### Report Schema #########################

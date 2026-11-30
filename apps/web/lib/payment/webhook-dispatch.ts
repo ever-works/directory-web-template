@@ -47,6 +47,8 @@ import { createSponsorAdWebhookHandlers } from '@/lib/payment/sponsor-ad-webhook
 import { extractProviderSubscriptionId, readField, readReferenceId } from '@/lib/payment/stripe-payload-refs';
 import { openBillingIssueFromFailedPaymentWebhook } from '@/lib/services/billing-issue.service';
 import { PaymentProvider } from '@/lib/constants/payment';
+import { resolveStripePlanForPrice } from '@/lib/payment/plan-checkout-config';
+import { withPlanOfPaidStripePrice } from '@/lib/payment/stripe-paid-plan';
 const webhookSubscriptionService = new WebhookSubscriptionService();
 const { handleSponsorAdActivation, handleSponsorAdCancellation, handleSponsorAdRenewal } =
 	createSponsorAdWebhookHandlers(sponsorAdService);
@@ -311,6 +313,11 @@ async function handlePaymentFailed(data: any) {
 	}
 }
 
+/** Spec 065: the plan a subscription is booked with comes from the price it pays. */
+function resolvePaidPlan(priceId: unknown): Promise<string | undefined> {
+	return resolveStripePlanForPrice(priceId, { requireActive: false });
+}
+
 async function handleSubscriptionCreated(data: any) {
 	console.log('Subscription created:', data.id);
 
@@ -329,7 +336,7 @@ async function handleSubscriptionCreated(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionCreated(data);
+		await webhookSubscriptionService.handleSubscriptionCreated(await withPlanOfPaidStripePrice(data, resolvePaidPlan));
 
 		const customerInfo = extractCustomerInfo(data);
 
@@ -384,7 +391,7 @@ async function handleSubscriptionUpdated(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionUpdated(data);
+		await webhookSubscriptionService.handleSubscriptionUpdated(await withPlanOfPaidStripePrice(data, resolvePaidPlan));
 
 		// Extract customer information
 		const customerInfo = extractCustomerInfo(data);

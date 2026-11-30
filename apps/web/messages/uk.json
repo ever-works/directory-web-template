@@ -835,6 +835,7 @@
 			"TOAST_SUBMIT_SUCCESS": "Елемент успішно надіслано!",
 			"TOAST_SUBMIT_FAILED": "Не вдалося надіслати елемент",
 			"TOAST_SUBMIT_ERROR": "Помилка під час надсилання форми. Спробуйте ще раз.",
+			"TOAST_PAYMENT_DUE": "Заявку збережено. Завершіть оплату для пріоритетної перевірки.",
 			"TITLE": "Tell Us About Your Product",
 			"DESCRIPTION": "Share the details that will help users discover and understand your amazing product",
 			"STEP_INDICATOR": "Step {step} of 3 · Product Details",
@@ -3778,6 +3779,9 @@
 			"STATUS_PENDING": "На розгляді",
 			"STATUS_REJECTED": "Відхилено",
 			"STATUS_DRAFT": "Чернетка",
+			"PAYMENT_DUE": "Очікує оплати",
+			"PAYMENT_AFTER_APPROVAL": "Оплата після схвалення",
+			"PAYMENT_PAID": "Оплачено",
 			"STATUS_OPTIONS": {
 				"approved": "Схвалено",
 				"pending": "На розгляді",

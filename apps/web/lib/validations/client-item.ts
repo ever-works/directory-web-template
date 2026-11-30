@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PaymentFlow, PaymentPlan } from '@/lib/constants/payment';
 import { ITEM_VALIDATION } from '@/lib/types/item';
 import { locationSchema } from './item';
 import { httpUrlSchema } from './http-url';
@@ -116,6 +117,10 @@ export const clientCreateItemSchema = z.object({
     .optional()
     .or(z.literal('')),
   location: locationSchema,
+  // Spec 066: the plan picked on the submit wizard and when the submitter pays for it.
+  // A request without them is a free submission, as before.
+  plan: z.enum(PaymentPlan).optional(),
+  payment_flow: z.enum(PaymentFlow).optional(),
 });
 
 // Inferred types
