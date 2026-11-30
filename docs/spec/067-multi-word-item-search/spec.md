@@ -13,7 +13,9 @@ sidebar_label: 067 Multi-word search
 `filterItems()` in `apps/web/lib/utils.ts` is the one search the public site uses (listing, discover,
 category and tag pages, collections, `GET /api/items/listing`). Its search-text step now lives in
 `apps/web/lib/utils/item-search.ts`: every word of the text must be found, in any order, in the item's
-name, description, category names or tag names, ignoring case and accents.
+name, description, category names or tag names, ignoring case and accents. The card grid's client filter
+(`filterBySearch` in `apps/web/components/shared-card/utils/filter-utils.ts`), which runs again on items a
+page already filtered (the collection page), uses the same matcher.
 
 ## 2. Motivation
 
@@ -35,8 +37,16 @@ The old check was `name.includes(text) || description.includes(text)`. So:
 - **R6.** Any text that matched before still matches: a run found in the name or description has all of
   its words in that field.
 - **R7.** Missing or malformed `description`, `category` and `tags` never throw.
+- **R8.** Every public item search uses this matcher: `filterItems` and the card grid's `filterBySearch`.
+  A second filter with another rule would hide items the first one found.
 
-## 4. Out of scope
+## 4. Tests
+
+- Unit: `apps/web/lib/utils/__tests__/item-search.spec.ts`.
+- Playwright: `apps/web-e2e/tests/public/multi-word-item-search.spec.ts` (listing API and discover page,
+  on the CI content fixture).
+
+## 5. Out of scope
 
 - Ranking by relevance: results keep the order the page already gave them.
 - Fuzzy or typo-tolerant matching, and matching inside the item's markdown.

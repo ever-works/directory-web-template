@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { filterBySearch } from '../../../components/shared-card/utils/filter-utils';
+import type { ItemData } from '../../content';
+import { filterItems } from '../../utils';
 import { MAX_SEARCH_TERMS, itemMatchesSearch, parseSearchTerms, type SearchableItem } from '../item-search';
 
 /** Run with: `npx tsx --test apps/web/lib/utils/__tests__/item-search.spec.ts` */
@@ -95,5 +98,43 @@ describe('itemMatchesSearch: new matches', () => {
 		assert.equal(matches('timer', { name: 'Timer' }), true);
 		assert.equal(matches('timer', { name: undefined, description: undefined }), false);
 		assert.equal(matches('x', { name: 'x', tags: [{}] as SearchableItem['tags'] }), true);
+	});
+
+	it('folds ASCII and non-ASCII fields the same way', () => {
+		assert.equal(matches('kafe', { name: 'KAFE' }), true);
+		assert.equal(matches('cafe', { name: 'CAFÉ' }), true);
+		assert.equal(matches('file', { name: 'ﬁle manager' }), true);
+		assert.equal(matches('abc', { name: 'ＡＢＣ' }), true);
+		assert.equal(matches('istanbul', { name: 'İstanbul guide' }), true);
+	});
+});
+
+describe('the card grid client filter uses the same matcher', () => {
+	// SharedCard runs `filterBySearch` again on the items a page already passed through
+	// `filterItems`; with the old phrase-only rule it hid every item found by a tag, a category
+	// or words in another order.
+	const items = [
+		{ ...item, id: '1', slug: 'cafe-timer' },
+		{ ...item, id: '2', slug: 'other', name: 'Other', description: 'Nothing here', tags: [], category: [] }
+	] as unknown as ItemData[];
+
+	it('keeps what filterItems found', () => {
+		for (const q of ['open source', 'projects timer', 'cafe', 'productivity cli']) {
+			assert.deepEqual(
+				filterBySearch(items, q).map((it) => it.slug),
+				filterItems(items, { searchTerm: q }).map((it) => it.slug),
+				q
+			);
+			assert.deepEqual(
+				filterBySearch(items, q).map((it) => it.slug),
+				['cafe-timer'],
+				q
+			);
+		}
+	});
+
+	it('leaves the list alone for an empty search', () => {
+		assert.equal(filterBySearch(items, '').length, 2);
+		assert.equal(filterBySearch(items, '   ').length, 2);
 	});
 });

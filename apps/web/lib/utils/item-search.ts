@@ -24,6 +24,17 @@ export function parseSearchTerms(searchTerm: string | null | undefined): string[
 	return [...new Set(text.split(/\s+/))].slice(0, MAX_SEARCH_TERMS);
 }
 
+/** Any character outside 7-bit ASCII (an astral character is a surrogate pair, also in this range). */
+const NON_ASCII = /[\u0080-￿]/;
+
+/**
+ * `normalizeText` for item fields. Plain ASCII text has no accents to strip and NFKD leaves it as is,
+ * so it is only lowercased: NFKD on every name and description made a search about 15 times slower.
+ */
+function foldField(value: string): string {
+	return NON_ASCII.test(value) ? normalizeText(value) : value.toLowerCase();
+}
+
 function labels(value: unknown): string[] {
 	if (value === undefined || value === null) return [];
 	if (Array.isArray(value)) return value.flatMap(labels);
@@ -47,6 +58,6 @@ export function itemMatchesSearch(item: SearchableItem, terms: readonly string[]
 	if (terms.length === 0) return true;
 	const fields = [item.name, item.description, ...labels(item.category), ...labels(item.tags)]
 		.filter((field): field is string => typeof field === 'string' && field !== '')
-		.map(normalizeText);
+		.map(foldField);
 	return terms.every((term) => fields.some((field) => field.includes(term)));
 }
