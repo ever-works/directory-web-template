@@ -30179,7 +30179,7 @@
 			"post": {
 				"tags": ["Sponsor Ads - User"],
 				"summary": "Renew a sponsor ad",
-				"description": "Creates a checkout session to renew an active or expired sponsor ad. The sponsor ad must be owned by the authenticated user.",
+				"description": "Creates a checkout session (a new subscription) to renew an expired sponsor ad, or an active one that stores no subscription (approved without payment). An active ad that stores a subscription already renews through it every cycle, so it is refused with 409: a renewal would start a second subscription while the first keeps billing. The sponsor ad must be owned by the authenticated user.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -30230,6 +30230,9 @@
 					},
 					"404": {
 						"description": "Sponsor ad not found"
+					},
+					"409": {
+						"description": "Conflict - The sponsor ad is active and already renews through its stored subscription"
 					},
 					"500": {
 						"description": "Internal server error"
