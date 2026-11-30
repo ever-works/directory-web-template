@@ -409,18 +409,33 @@ jobs:
                   REGISTRY_HOST: ${{ steps.image.outputs.registry_host }}
                   REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME || github.actor }}
                   # Password priority:
-                  # 1. REGISTRY_PASSWORD — explicit, used for docker hub / generic registries.
-                  # 2. GITHUB_READ_PACKAGES_TOKEN — fine-grained PAT with
-                  #    `read:packages` that the platform pushes from the user's
-                  #    GitHub plugin settings. Required for private GHCR images
-                  #    because the workflow's built-in GITHUB_TOKEN only has
-                  #    `packages:read` for the workflow's own repo, not for
-                  #    images owned by a different account.
+                  # 1. REGISTRY_PASSWORD — explicit, used for docker hub / generic
+                  #    registries (or a classic `read:packages` PAT for GHCR).
+                  # 2. REGISTRY_GHCR_READ_TOKEN — a `read:packages` token the
+                  #    platform pushes from the user's GitHub plugin settings when
+                  #    no classic PAT is in REGISTRY_PASSWORD. Required for private
+                  #    GHCR images because the workflow's built-in GITHUB_TOKEN
+                  #    only has `packages:read` for the workflow's own repo, not
+                  #    for images owned by a different account, and expires after
+                  #    the run. Secret names may not start with `GITHUB_`, hence
+                  #    the `REGISTRY_` prefix (which also keeps it out of the
+                  #    runtime-env secret below).
                   # 3. GITHUB_TOKEN — fallback that works for same-repo GHCR.
-                  # The legacy GITHUB_READ_PACKAGES_TOKEN name is kept in
-                  # the chain for back-compat with older platform pushes.
-                  REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_READ_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+                  # On a site Ever Works deploys, it writes or deletes REGISTRY_SERVER,
+                  # REGISTRY_USERNAME, REGISTRY_PASSWORD and REGISTRY_GHCR_READ_TOKEN
+                  # by the registry kind, so a value set by hand does not last.
+                  REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD || secrets.REGISTRY_GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+                  # For the fine-grained check below: whether 2. was picked, and 3.
+                  READ_TOKEN_PICKED: ${{ !secrets.REGISTRY_PASSWORD && secrets.REGISTRY_GHCR_READ_TOKEN != '' }}
+                  JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
+                  # GHCR refuses fine-grained PATs (`github_pat_...`): a pull secret
+                  # holding one fails every pull, while the job token at least
+                  # serves this rollout. Skip it (the message names no value).
+                  if [[ "$READ_TOKEN_PICKED" == "true" && "$REGISTRY_PASSWORD" == github_pat_* ]]; then
+                      echo "::warning::REGISTRY_GHCR_READ_TOKEN is a fine-grained token, which GHCR does not accept: the image-pull secret gets the workflow's own token, which expires after this run. Use a classic token with read:packages."
+                      REGISTRY_PASSWORD="$JOB_TOKEN"
+                  fi
                   # 🛑 --server-side is REQUIRED here, do not "simplify" it back to a plain
                   # `kubectl apply -f -`. Client-side apply stamps the ENTIRE object into a
                   # `kubectl.kubernetes.io/last-applied-configuration` annotation — for a Secret
