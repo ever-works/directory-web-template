@@ -220,12 +220,12 @@ jobs:
       - name: Install Vercel CLI
         # No step passes the token on a command line (`--token`, a curl `-H`): an argument is
         # readable by every process on a shared runner (/proc/<pid>/cmdline). The CLI reads
-        # VERCEL_TOKEN from the job environment (vercel >= 50.12.1); curl reads its
+        # VERCEL_TOKEN from the job environment (vercel >= 50.42.0); curl reads its
         # Authorization header from stdin (`-H @-`). Without the variable the CLI would fall
         # back to a login stored on the runner, so an empty one stops the deploy here.
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then
-            echo "::error::VERCEL_TOKEN is empty: set the VERCEL_TOKEN repository secret"
+            echo "::error::VERCEL_TOKEN is empty: set the VERCEL_TOKEN repository or organization secret"
             exit 1
           fi
           pnpm add --global vercel@latest
