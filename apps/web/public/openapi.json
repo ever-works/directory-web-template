@@ -2382,9 +2382,10 @@
 						"required": false,
 						"schema": {
 							"type": "integer",
-							"minimum": 0
+							"minimum": 0,
+							"maximum": 2147483647
 						},
-						"description": "Minimum number of submissions",
+						"description": "Minimum number of submissions. An empty value is no filter; any other value that is not a whole number from 0 to 2147483647 answers 400.",
 						"example": 5
 					},
 					{
@@ -2393,9 +2394,10 @@
 						"required": false,
 						"schema": {
 							"type": "integer",
-							"minimum": 0
+							"minimum": 0,
+							"maximum": 2147483647
 						},
-						"description": "Maximum number of submissions",
+						"description": "Maximum number of submissions. An empty value is no filter; any other value that is not a whole number from 0 to 2147483647 answers 400.",
 						"example": 100
 					},
 					{
@@ -2515,6 +2517,26 @@
 												"emailVerified": true
 											},
 											"searchTime": 45.2
+										}
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request - invalid minSubmissions or maxSubmissions",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Invalid minSubmissions parameter. Must be a whole number between 0 and 2147483647."
 										}
 									}
 								}
@@ -6100,7 +6122,7 @@
 									},
 									"review_notes": {
 										"type": "string",
-										"description": "Optional review notes explaining the decision",
+										"description": "Review notes explaining the decision. Required when status is 'rejected' (minimum 10 characters after trimming); optional for 'approved'. Maximum 2000 characters after trimming.",
 										"example": "Great tool, meets all quality standards. Approved for listing."
 									}
 								},
@@ -6156,7 +6178,7 @@
 						}
 					},
 					"400": {
-						"description": "Bad request - Invalid review status",
+						"description": "Bad request - Invalid review status, or review_notes missing for a rejection, not a string, or too long",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -6367,7 +6389,7 @@
 			"put": {
 				"tags": ["Admin - Items"],
 				"summary": "Update item",
-				"description": "Updates a specific item's properties including name, description, categories, tags, status, and other metadata. All fields are optional and only provided fields will be updated. Requires admin privileges.",
+				"description": "Updates a specific item's properties including name, description, categories, tags, status, and other metadata. All fields are optional and only provided fields will be updated. status must be one of draft, pending, approved or rejected, matched exactly. Setting status to 'rejected' on an item that is not already rejected needs a review_notes reason (minimum 10 characters after trimming), like POST /api/admin/items/{id}/review, and so does sending review_notes for an item that stays rejected, so its reason cannot be blanked or shortened. Other edits of an item that is already rejected need no reason. Requires admin privileges.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -6448,8 +6470,13 @@
 									"status": {
 										"type": "string",
 										"enum": ["draft", "pending", "approved", "rejected"],
-										"description": "Item status",
+										"description": "Item status, matched exactly. Any other value answers 400.",
 										"example": "approved"
+									},
+									"review_notes": {
+										"type": "string",
+										"description": "Review notes the submitter reads, trimmed. Required (minimum 10 characters after trimming) when status changes the item to 'rejected', and whenever it is sent for an item that stays rejected (no status, or status 'rejected'), as it replaces the reason; optional otherwise. Maximum 2000 characters after trimming. A blank note on an item that does not end up rejected is stored as no note.",
+										"example": "The source URL does not lead to the product described."
 									}
 								}
 							}
@@ -6496,6 +6523,26 @@
 										"updated_at": "2024-01-20T16:45:00.000Z"
 									},
 									"message": "Item updated successfully"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Bad request - status not one of draft, pending, approved or rejected; review_notes missing or short for an item that ends up rejected, not a string, or too long",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Rejection reason is required (minimum 10 characters)"
+										}
+									}
 								}
 							}
 						}
@@ -11378,7 +11425,7 @@
 				}
 			}
 		},
-		"/api/auth/{...nextauth}": {
+		"/api/auth/{nextauth}": {
 			"get": {
 				"tags": ["Authentication"],
 				"summary": "NextAuth.js GET handler",
@@ -12573,7 +12620,7 @@
 			"post": {
 				"tags": ["Favorites"],
 				"summary": "Add item to favorites",
-				"description": "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Requires user authentication.",
+				"description": "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Strings are trimmed and bounded (itemSlug 200, itemName 300, itemIconUrl 2048, itemCategory 200 characters); a malformed JSON body or an invalid field is a 400, and losing a race with a concurrent add of the same item is a 409. Requires user authentication.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -12986,170 +13033,11 @@
 				}
 			}
 		},
-		"/api/items/{itemId}/comments/{commentId}": {
-			"delete": {
-				"tags": ["Item Comments"],
-				"summary": "Delete comment",
-				"description": "Deletes a specific comment. Only the comment author can delete their own comment. The comment is soft-deleted (marked as deleted) rather than permanently removed from the database. Requires user authentication and ownership verification.",
-				"security": [
-					{
-						"sessionAuth": []
-					}
-				],
-				"parameters": [
-					{
-						"name": "itemId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Item ID that the comment belongs to",
-						"example": "item_123abc"
-					},
-					{
-						"name": "commentId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Comment ID to delete",
-						"example": "comment_456def"
-					}
-				],
-				"responses": {
-					"204": {
-						"description": "Comment deleted successfully (no content returned)"
-					},
-					"401": {
-						"description": "Unauthorized - Authentication required",
-						"content": {
-							"text/plain": {
-								"schema": {
-									"type": "string",
-									"example": "Unauthorized"
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Comment not found, client profile not found, or not authorized to delete",
-						"content": {
-							"text/plain": {
-								"schema": {
-									"type": "string",
-									"example": "Comment not found or not authorized"
-								},
-								"examples": {
-									"client_not_found": {
-										"value": "Client profile not found"
-									},
-									"comment_not_found": {
-										"value": "Comment not found or not authorized"
-									}
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Internal server error",
-						"content": {
-							"text/plain": {
-								"schema": {
-									"type": "string",
-									"example": "Internal Server Error"
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/items/{itemId}/comments/rating": {
-			"get": {
-				"tags": ["Item Comments"],
-				"summary": "Get item rating statistics",
-				"description": "Returns aggregated rating statistics for a specific item including average rating and total number of ratings. Only counts non-deleted comments. This is a public endpoint that doesn't require authentication and includes database availability checking.",
-				"parameters": [
-					{
-						"name": "itemId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Item ID to get rating statistics for",
-						"example": "item_123abc"
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Rating statistics retrieved successfully",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"averageRating": {
-											"type": "number",
-											"minimum": 0,
-											"maximum": 5,
-											"description": "Average rating (0 if no ratings)",
-											"example": 4.2
-										},
-										"totalRatings": {
-											"type": "integer",
-											"minimum": 0,
-											"description": "Total number of ratings",
-											"example": 15
-										}
-									},
-									"required": ["averageRating", "totalRatings"]
-								},
-								"examples": {
-									"with_ratings": {
-										"summary": "Item with ratings",
-										"value": {
-											"averageRating": 4.2,
-											"totalRatings": 15
-										}
-									},
-									"no_ratings": {
-										"summary": "Item with no ratings",
-										"value": {
-											"averageRating": 0,
-											"totalRatings": 0
-										}
-									}
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Internal server error or database unavailable",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"error": {
-											"type": "string",
-											"example": "Failed to fetch ratings"
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/items/{itemId}/comments": {
+		"/api/items/{slug}/comments": {
 			"get": {
 				"tags": ["Item Comments"],
 				"summary": "Get item comments",
-				"description": "Returns all comments for a specific item including user information, ratings, and timestamps. Comments are returned with associated user profiles for display purposes. This is a public endpoint that doesn't require authentication.",
+				"description": "Returns all comments for a specific item including user information, ratings, and timestamps. Comments are returned with associated user profiles for display purposes. This is a public endpoint that doesn't require authentication. A slug with no public item (unknown, draft, pending, rejected or soft-deleted) returns an empty list.",
 				"parameters": [
 					{
 						"name": "slug",
@@ -13314,7 +13202,7 @@
 			"post": {
 				"tags": ["Item Comments"],
 				"summary": "Create item comment",
-				"description": "Creates a new comment for a specific item with a rating. Requires user authentication and a valid client profile. The content must be a string of 1 to 1000 characters after trimming and the rating an integer from 1 to 5 (the same rules as editing a comment); a malformed JSON body is a 400. Returns the created comment with user information.",
+				"description": "Creates a new comment for a specific item with a rating. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile. The content must be a string of 1 to 1000 characters after trimming and the rating an integer from 1 to 5 (the same rules as editing a comment); a malformed JSON body is a 400. Returns the created comment with user information.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -13562,7 +13450,7 @@
 						}
 					},
 					"404": {
-						"description": "Client profile not found",
+						"description": "No public item has this slug (an unknown, draft, pending, rejected or soft-deleted item), or the client profile was not found",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -13574,7 +13462,21 @@
 										},
 										"error": {
 											"type": "string",
-											"example": "Client profile not found"
+											"example": "Item not found"
+										}
+									}
+								},
+								"examples": {
+									"item_not_found": {
+										"value": {
+											"success": false,
+											"error": "Item not found"
+										}
+									},
+									"client_profile_not_found": {
+										"value": {
+											"success": false,
+											"error": "Client profile not found"
 										}
 									}
 								}
@@ -13595,646 +13497,6 @@
 										"error": {
 											"type": "string",
 											"example": "Failed to create comment"
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/items/{itemId}/votes/count": {
-			"get": {
-				"tags": ["Item Votes"],
-				"summary": "Get item vote count",
-				"description": "Returns the total vote count for a specific item. The count represents the net score (upvotes - downvotes). This is a public endpoint that doesn't require authentication and is optimized for quick vote count retrieval.",
-				"parameters": [
-					{
-						"name": "itemId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Item ID to get vote count for",
-						"example": "item_123abc"
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Vote count retrieved successfully",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": true
-										},
-										"count": {
-											"type": "integer",
-											"description": "Net vote count (upvotes - downvotes)",
-											"example": 15
-										}
-									},
-									"required": ["success", "count"]
-								},
-								"examples": {
-									"positive_score": {
-										"summary": "Item with positive score",
-										"value": {
-											"success": true,
-											"count": 15
-										}
-									},
-									"negative_score": {
-										"summary": "Item with negative score",
-										"value": {
-											"success": true,
-											"count": -3
-										}
-									},
-									"zero_score": {
-										"summary": "Item with no votes or equal votes",
-										"value": {
-											"success": true,
-											"count": 0
-										}
-									}
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Internal server error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Failed to fetch vote count"
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/items/{itemId}/votes": {
-			"get": {
-				"tags": ["Item Votes"],
-				"summary": "Get item vote information",
-				"description": "Returns the total vote count for an item and the current user's vote status if authenticated. The vote count represents the net score (upvotes - downvotes). User vote status shows whether the user has upvoted, downvoted, or not voted on the item.",
-				"parameters": [
-					{
-						"name": "itemId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Item ID to get vote information for",
-						"example": "item_123abc"
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Vote information retrieved successfully",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": true
-										},
-										"count": {
-											"type": "integer",
-											"description": "Net vote count (upvotes - downvotes)",
-											"example": 15
-										},
-										"userVote": {
-											"type": "string",
-											"nullable": true,
-											"enum": ["up", "down", null],
-											"description": "Current user's vote status (null if not authenticated or no vote)",
-											"example": "up"
-										}
-									},
-									"required": ["success", "count", "userVote"]
-								},
-								"examples": {
-									"authenticated_upvoted": {
-										"summary": "Authenticated user who upvoted",
-										"value": {
-											"success": true,
-											"count": 15,
-											"userVote": "up"
-										}
-									},
-									"authenticated_downvoted": {
-										"summary": "Authenticated user who downvoted",
-										"value": {
-											"success": true,
-											"count": -3,
-											"userVote": "down"
-										}
-									},
-									"authenticated_no_vote": {
-										"summary": "Authenticated user with no vote",
-										"value": {
-											"success": true,
-											"count": 0,
-											"userVote": null
-										}
-									},
-									"unauthenticated": {
-										"summary": "Unauthenticated user",
-										"value": {
-											"success": true,
-											"count": 20,
-											"userVote": null
-										}
-									}
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Internal server error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Internal server error"
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			},
-			"post": {
-				"tags": ["Item Votes"],
-				"summary": "Cast or update vote",
-				"description": "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one. Supports upvote ('up') and downvote ('down') types. Requires user authentication and a valid client profile.",
-				"security": [
-					{
-						"sessionAuth": []
-					}
-				],
-				"parameters": [
-					{
-						"name": "itemId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Item ID to vote on",
-						"example": "item_123abc"
-					}
-				],
-				"requestBody": {
-					"required": true,
-					"content": {
-						"application/json": {
-							"schema": {
-								"type": "object",
-								"properties": {
-									"type": {
-										"type": "string",
-										"enum": ["up", "down"],
-										"description": "Vote type - 'up' for upvote, 'down' for downvote",
-										"example": "up"
-									}
-								},
-								"required": ["type"]
-							}
-						}
-					}
-				},
-				"responses": {
-					"200": {
-						"description": "Vote cast successfully",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": true
-										},
-										"count": {
-											"type": "integer",
-											"description": "Updated net vote count (upvotes - downvotes)",
-											"example": 16
-										},
-										"userVote": {
-											"type": "string",
-											"enum": ["up", "down"],
-											"description": "User's current vote status",
-											"example": "up"
-										}
-									},
-									"required": ["success", "count", "userVote"]
-								},
-								"examples": {
-									"upvote_cast": {
-										"summary": "Upvote cast successfully",
-										"value": {
-											"success": true,
-											"count": 16,
-											"userVote": "up"
-										}
-									},
-									"downvote_cast": {
-										"summary": "Downvote cast successfully",
-										"value": {
-											"success": true,
-											"count": 14,
-											"userVote": "down"
-										}
-									},
-									"vote_updated": {
-										"summary": "Previous vote updated",
-										"value": {
-											"success": true,
-											"count": 18,
-											"userVote": "up"
-										}
-									}
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Bad request - Invalid vote type",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Invalid vote type. Must be 'up' or 'down'"
-										}
-									}
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Unauthorized - Authentication required",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Unauthorized"
-										}
-									}
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Client profile not found",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Client profile not found"
-										}
-									}
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Internal server error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Internal server error"
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			},
-			"delete": {
-				"tags": ["Item Votes"],
-				"summary": "Remove user vote",
-				"description": "Removes the current user's vote from an item if one exists. This effectively 'unvotes' the item, returning the user to a neutral state. Requires user authentication and a valid client profile.",
-				"security": [
-					{
-						"sessionAuth": []
-					}
-				],
-				"parameters": [
-					{
-						"name": "itemId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Item ID to remove vote from",
-						"example": "item_123abc"
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Vote removed successfully",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": true
-										},
-										"count": {
-											"type": "integer",
-											"description": "Updated net vote count after removal",
-											"example": 14
-										},
-										"userVote": {
-											"type": null,
-											"description": "User vote status (always null after removal)",
-											"example": null
-										}
-									},
-									"required": ["success", "count", "userVote"]
-								},
-								"example": {
-									"success": true,
-									"count": 14,
-									"userVote": null
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Unauthorized - Authentication required",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Unauthorized"
-										}
-									}
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Client profile not found",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Client profile not found"
-										}
-									}
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Internal server error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"success": {
-											"type": "boolean",
-											"example": false
-										},
-										"error": {
-											"type": "string",
-											"example": "Internal server error"
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		"/api/items/{itemId}/votes/status": {
-			"get": {
-				"tags": ["Item Votes"],
-				"summary": "Get user vote status",
-				"description": "Returns the current authenticated user's vote status for a specific item. Returns the complete vote record if the user has voted, or null if no vote exists. Requires user authentication and a valid client profile.",
-				"security": [
-					{
-						"sessionAuth": []
-					}
-				],
-				"parameters": [
-					{
-						"name": "itemId",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string"
-						},
-						"description": "Item ID to get vote status for",
-						"example": "item_123abc"
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "Vote status retrieved successfully",
-						"content": {
-							"application/json": {
-								"schema": {
-									"oneOf": [
-										{
-											"type": "object",
-											"description": "User has voted",
-											"properties": {
-												"id": {
-													"type": "string",
-													"description": "Vote record ID",
-													"example": "vote_123abc"
-												},
-												"userId": {
-													"type": "string",
-													"description": "User ID who cast the vote",
-													"example": "client_456def"
-												},
-												"itemId": {
-													"type": "string",
-													"description": "Item ID that was voted on",
-													"example": "item_123abc"
-												},
-												"voteType": {
-													"type": "string",
-													"enum": ["UPVOTE", "DOWNVOTE"],
-													"description": "Type of vote cast",
-													"example": "UPVOTE"
-												},
-												"createdAt": {
-													"type": "string",
-													"format": "date-time",
-													"description": "When the vote was cast",
-													"example": "2024-01-20T10:30:00.000Z"
-												},
-												"updatedAt": {
-													"type": "string",
-													"format": "date-time",
-													"nullable": true,
-													"description": "When the vote was last updated",
-													"example": "2024-01-20T10:30:00.000Z"
-												}
-											}
-										},
-										{
-											"type": "null",
-											"description": "User has not voted"
-										}
-									]
-								},
-								"examples": {
-									"upvote_status": {
-										"summary": "User has upvoted",
-										"value": {
-											"id": "vote_123abc",
-											"userId": "client_456def",
-											"itemId": "item_123abc",
-											"voteType": "UPVOTE",
-											"createdAt": "2024-01-20T10:30:00.000Z",
-											"updatedAt": "2024-01-20T10:30:00.000Z"
-										}
-									},
-									"downvote_status": {
-										"summary": "User has downvoted",
-										"value": {
-											"id": "vote_789ghi",
-											"userId": "client_456def",
-											"itemId": "item_123abc",
-											"voteType": "DOWNVOTE",
-											"createdAt": "2024-01-19T15:20:00.000Z",
-											"updatedAt": "2024-01-19T15:20:00.000Z"
-										}
-									},
-									"no_vote": {
-										"summary": "User has not voted",
-										"value": null
-									}
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Unauthorized - Authentication required",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"error": {
-											"type": "string",
-											"example": "Authentication required"
-										}
-									}
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Client profile not found",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"error": {
-											"type": "string",
-											"example": "Client profile not found"
-										}
-									}
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Internal server error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"error": {
-											"type": "string",
-											"example": "Failed to fetch vote status"
 										}
 									}
 								}
@@ -23593,19 +22855,20 @@
 				],
 				"parameters": [
 					{
-						"name": "id",
-						"in": "path",
-						"required": true,
+						"name": "locale",
+						"in": "query",
+						"required": false,
 						"schema": {
-							"type": "string"
+							"type": "string",
+							"default": "en"
 						},
-						"description": "Category ID",
-						"example": "productivity"
+						"description": "Locale of the category names to return",
+						"example": "fr"
 					}
 				],
 				"responses": {
 					"200": {
-						"description": "Category retrieved successfully",
+						"description": "Categories retrieved successfully",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -23616,21 +22879,23 @@
 											"example": true
 										},
 										"data": {
-											"$ref": "#/components/schemas/Category"
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Category"
+											}
 										}
 									},
 									"required": ["success", "data"]
 								},
 								"example": {
 									"success": true,
-									"data": {
-										"id": "productivity",
-										"name": "Productivity",
-										"isActive": true,
-										"itemCount": 15,
-										"createdAt": "2024-01-15T10:30:00.000Z",
-										"updatedAt": "2024-01-15T10:30:00.000Z"
-									}
+									"data": [
+										{
+											"id": "productivity",
+											"name": "Productivity",
+											"count": 15
+										}
+									]
 								}
 							}
 						}
@@ -23688,7 +22953,7 @@
 										},
 										"error": {
 											"type": "string",
-											"example": "Failed to fetch category"
+											"example": "Failed to fetch categories"
 										}
 									}
 								}
@@ -24948,7 +24213,7 @@
 			"get": {
 				"tags": ["Item Comments"],
 				"summary": "Get item rating statistics",
-				"description": "Returns aggregated rating statistics for a specific item including average rating and total number of ratings. Only counts non-deleted comments from active accounts with a rating from 1 to 5. This is a public endpoint that doesn't require authentication and includes database availability checking.",
+				"description": "Returns aggregated rating statistics for a specific item including average rating and total number of ratings. Only counts non-deleted comments from active accounts with a rating from 1 to 5. This is a public endpoint that doesn't require authentication and includes database availability checking. A slug with no public item (unknown, draft, pending, rejected or soft-deleted) returns zero ratings.",
 				"parameters": [
 					{
 						"name": "slug",
@@ -25027,7 +24292,7 @@
 			"get": {
 				"tags": ["Item Votes"],
 				"summary": "Get item vote count",
-				"description": "Returns the total vote count for a specific item. The count represents the net score (upvotes - downvotes). This is a public endpoint that doesn't require authentication and is optimized for quick vote count retrieval.",
+				"description": "Returns the total vote count for a specific item. The count represents the net score (upvotes - downvotes). This is a public endpoint that doesn't require authentication and is optimized for quick vote count retrieval. A slug with no public item (unknown, draft, pending, rejected or soft-deleted) returns a count of 0.",
 				"parameters": [
 					{
 						"name": "slug",
@@ -25076,7 +24341,7 @@
 										}
 									},
 									"zero_score": {
-										"summary": "Item with no votes or equal votes",
+										"summary": "Item with no votes or equal votes, or no public item with this slug",
 										"value": {
 											"success": true,
 											"count": 0
@@ -25113,7 +24378,7 @@
 			"get": {
 				"tags": ["Item Votes"],
 				"summary": "Get item vote information",
-				"description": "Returns the total vote count for an item and the current user's vote status if authenticated. The vote count represents the net score (upvotes - downvotes). User vote status shows whether the user has upvoted, downvoted, or not voted on the item.",
+				"description": "Returns the total vote count for an item and the current user's vote status if authenticated. The vote count represents the net score (upvotes - downvotes). User vote status shows whether the user has upvoted, downvoted, or not voted on the item. A slug with no public item (unknown, draft, pending, rejected or soft-deleted) returns a count of 0 and no user vote.",
 				"parameters": [
 					{
 						"name": "slug",
@@ -25215,7 +24480,7 @@
 			"post": {
 				"tags": ["Item Votes"],
 				"summary": "Cast or update vote",
-				"description": "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one. Supports upvote ('up') and downvote ('down') types. Requires user authentication and a valid client profile.",
+				"description": "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one. Supports upvote ('up') and downvote ('down') types. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -25348,7 +24613,7 @@
 						}
 					},
 					"404": {
-						"description": "Client profile not found",
+						"description": "No public item has this slug (an unknown, draft, pending, rejected or soft-deleted item), or the client profile was not found",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -25360,7 +24625,21 @@
 										},
 										"error": {
 											"type": "string",
-											"example": "Client profile not found"
+											"example": "Item not found"
+										}
+									}
+								},
+								"examples": {
+									"item_not_found": {
+										"value": {
+											"success": false,
+											"error": "Item not found"
+										}
+									},
+									"client_profile_not_found": {
+										"value": {
+											"success": false,
+											"error": "Client profile not found"
 										}
 									}
 								}
@@ -25392,7 +24671,7 @@
 			"delete": {
 				"tags": ["Item Votes"],
 				"summary": "Remove user vote",
-				"description": "Removes the current user's vote from an item if one exists. This effectively 'unvotes' the item, returning the user to a neutral state. Requires user authentication and a valid client profile.",
+				"description": "Removes the current user's vote from an item if one exists. This effectively 'unvotes' the item, returning the user to a neutral state. Requires user authentication, a public item (any other slug, a draft, pending, rejected or soft-deleted item included, is a 404 `Item not found` and no vote is removed) and a valid client profile.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -25464,7 +24743,7 @@
 						}
 					},
 					"404": {
-						"description": "Client profile not found",
+						"description": "No public item has this slug (an unknown, draft, pending, rejected or soft-deleted item), or the client profile was not found",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -25476,7 +24755,21 @@
 										},
 										"error": {
 											"type": "string",
-											"example": "Client profile not found"
+											"example": "Item not found"
+										}
+									}
+								},
+								"examples": {
+									"item_not_found": {
+										"value": {
+											"success": false,
+											"error": "Item not found"
+										}
+									},
+									"client_profile_not_found": {
+										"value": {
+											"success": false,
+											"error": "Client profile not found"
 										}
 									}
 								}
@@ -28018,6 +27311,16 @@
 										"type": "string",
 										"format": "uri",
 										"description": "URL to item icon"
+									},
+									"plan": {
+										"type": "string",
+										"enum": ["free", "standard", "premium"],
+										"description": "Plan picked on the submit wizard (spec 066). Omitted for a free submission."
+									},
+									"payment_flow": {
+										"type": "string",
+										"enum": ["pay_at_start", "pay_at_end"],
+										"description": "When a paid plan is paid for: before the review, or once approved (default)."
 									}
 								},
 								"required": ["name", "description", "source_url"]
@@ -28027,7 +27330,7 @@
 				},
 				"responses": {
 					"201": {
-						"description": "Item created successfully"
+						"description": "Item created successfully. With a paid plan, `payment.status` is `due` (pay now), `after_approval` or `paid` (the submitter's plan already covers it)."
 					},
 					"400": {
 						"description": "Bad request - Invalid input"
@@ -29091,7 +28394,7 @@
 		"/api/cron/subscription-expiration": {
 			"get": {
 				"summary": "Process expired subscriptions",
-				"description": "Cron job endpoint that finds and processes expired subscriptions.\nUpdates status from 'active' to 'expired' for subscriptions past their end date.\nShould be called daily.\n",
+				"description": "Cron job endpoint that finds and processes expired subscriptions.\nUpdates status from 'active' to 'expired' for subscriptions past their end date,\nand for sponsor ads whose paid window has closed (end date at or before now).\nShould be called daily.\n",
 				"tags": ["Cron Jobs"],
 				"security": [
 					{
@@ -29118,6 +28421,10 @@
 												"processed": {
 													"type": "integer",
 													"description": "Number of subscriptions updated"
+												},
+												"sponsorAdsExpired": {
+													"type": "integer",
+													"description": "Number of active sponsor ads set to expired because their end date has passed"
 												},
 												"affectedUsers": {
 													"type": "array",
@@ -31267,7 +30574,7 @@
 			"post": {
 				"tags": ["Admin - Items"],
 				"summary": "Bulk action on items",
-				"description": "Performs bulk actions (approve, reject, delete) on multiple items. Processes each item individually and returns detailed results including successes and failures. Requires admin privileges.",
+				"description": "Performs bulk actions (approve, reject, delete) on multiple items. Processes each item individually and returns detailed results including successes and failures. Approve and reject act only on items whose status is 'pending': an id that is missing or not pending (a draft, or an item approved or rejected before) is left unchanged, no email is sent for it, and its result is { success: false, error: 'Item is not pending review' }. Delete acts on every id. Requires admin privileges.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -31298,7 +30605,7 @@
 									},
 									"reason": {
 										"type": "string",
-										"description": "Rejection reason (required when action is 'reject', minimum 10 characters)",
+										"description": "Rejection reason (required when action is 'reject'; minimum 10 characters and maximum 2000 characters after trimming). Ignored for 'approve' and 'delete'.",
 										"example": "Does not meet quality standards"
 									}
 								},
@@ -32114,7 +31421,7 @@
 			"post": {
 				"tags": ["Admin - Geographic"],
 				"summary": "Manage location index",
-				"description": "Rebuild or clear the location index. Action 'rebuild' re-indexes all items with location data. Action 'clear' removes all entries from the index. Requires admin privileges.",
+				"description": "Rebuild or clear the location index. Action 'rebuild' re-indexes every approved, non-deleted item with location data (the location routes are public, so draft, pending, rejected and deleted items are left out). Action 'clear' removes all entries from the index. Requires admin privileges.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -32372,7 +31679,7 @@
 		"/api/location/coordinates": {
 			"get": {
 				"tags": ["Location"],
-				"summary": "Get coordinates for all indexed items",
+				"summary": "Get coordinates for all indexed (approved) items",
 				"parameters": [
 					{
 						"name": "city",
@@ -32568,6 +31875,17 @@
 						"cookieAuth": []
 					}
 				],
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "ID of the portfolio project"
+					}
+				],
 				"responses": {
 					"200": {
 						"description": "Project updated"
@@ -32589,6 +31907,17 @@
 				"security": [
 					{
 						"cookieAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "ID of the portfolio project"
 					}
 				],
 				"responses": {
@@ -32693,16 +32022,328 @@
 			"get": {
 				"tags": ["User - Profile Follow"],
 				"summary": "Get follow state + counts for a profile",
-				"description": "Returns isFollowing (whether the authenticated user follows this profile) plus public follower/following counts. isFollowing is null for unauthenticated viewers."
+				"description": "Returns isFollowing (whether the authenticated user follows this profile) plus follower/following counts. isFollowing is null for unauthenticated viewers. followers and following are null when the profile is Private and the viewer is not its owner. A deactivated account answers 404 to everyone but its owner.",
+				"parameters": [
+					{
+						"name": "username",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Username of the profile"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Follow state and counts",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"isFollowing": {
+											"type": "boolean",
+											"nullable": true,
+											"description": "Whether the caller follows this profile; null when not signed in, false on the caller's own profile"
+										},
+										"isSelf": {
+											"type": "boolean",
+											"description": "Whether the profile is the caller's own"
+										},
+										"followers": {
+											"type": "integer",
+											"nullable": true,
+											"description": "null when the profile is Private and the caller is not its owner"
+										},
+										"following": {
+											"type": "integer",
+											"nullable": true,
+											"description": "null when the profile is Private and the caller is not its owner"
+										}
+									},
+									"required": ["isFollowing", "isSelf", "followers", "following"]
+								},
+								"example": {
+									"isFollowing": false,
+									"isSelf": false,
+									"followers": 12,
+									"following": 3
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No profile has this username, or its account is deactivated and the caller is not its owner",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Profile not found"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Internal server error"
+								}
+							}
+						}
+					}
+				}
 			},
 			"post": {
 				"tags": ["User - Profile Follow"],
 				"summary": "Follow a profile",
-				"description": "Idempotent — following an already-followed profile returns 200."
+				"description": "Idempotent — following an already-followed profile returns 200.",
+				"parameters": [
+					{
+						"name": "username",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Username of the profile"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Profile followed (also when it already was)",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"isFollowing": {
+											"type": "boolean",
+											"description": "Always true after this call"
+										},
+										"followers": {
+											"type": "integer",
+											"nullable": true,
+											"description": "null when the profile is Private or deactivated and the caller is not its owner"
+										},
+										"following": {
+											"type": "integer",
+											"nullable": true,
+											"description": "null when the profile is Private or deactivated and the caller is not its owner"
+										}
+									},
+									"required": ["isFollowing", "followers", "following"]
+								},
+								"example": {
+									"isFollowing": true,
+									"followers": 13,
+									"following": 3
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "The caller tried to follow their own profile",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Cannot follow yourself"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Not signed in",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No profile has this username",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Profile not found"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Internal server error"
+								}
+							}
+						}
+					}
+				}
 			},
 			"delete": {
 				"tags": ["User - Profile Follow"],
-				"summary": "Unfollow a profile"
+				"summary": "Unfollow a profile",
+				"parameters": [
+					{
+						"name": "username",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Username of the profile"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Profile unfollowed (also when it was not followed)",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"isFollowing": {
+											"type": "boolean",
+											"description": "Always false after this call"
+										},
+										"followers": {
+											"type": "integer",
+											"nullable": true,
+											"description": "null when the profile is Private or deactivated and the caller is not its owner"
+										},
+										"following": {
+											"type": "integer",
+											"nullable": true,
+											"description": "null when the profile is Private or deactivated and the caller is not its owner"
+										}
+									},
+									"required": ["isFollowing", "followers", "following"]
+								},
+								"example": {
+									"isFollowing": false,
+									"followers": 13,
+									"following": 3
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Not signed in",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No profile has this username",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Profile not found"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["error"]
+								},
+								"example": {
+									"error": "Internal server error"
+								}
+							}
+						}
+					}
+				}
 			}
 		},
 		"/api/auth/security/connected-accounts/{provider}": {
@@ -32808,7 +32449,118 @@
 					{
 						"sessionAuth": []
 					}
-				]
+				],
+				"responses": {
+					"200": {
+						"description": "Security notification preferences",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": true
+										},
+										"data": {
+											"type": "object",
+											"description": "Channel settings per security event; a setting never saved is true",
+											"properties": {
+												"security_alert": {
+													"type": "object",
+													"properties": {
+														"in_app": {
+															"type": "boolean"
+														},
+														"email": {
+															"type": "boolean"
+														}
+													},
+													"required": ["in_app", "email"]
+												},
+												"password_changed": {
+													"type": "object",
+													"properties": {
+														"in_app": {
+															"type": "boolean"
+														},
+														"email": {
+															"type": "boolean"
+														}
+													},
+													"required": ["in_app", "email"]
+												}
+											},
+											"required": ["security_alert", "password_changed"]
+										}
+									},
+									"required": ["success", "data"]
+								},
+								"example": {
+									"success": true,
+									"data": {
+										"security_alert": {
+											"in_app": true,
+											"email": true
+										},
+										"password_changed": {
+											"in_app": true,
+											"email": true
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Not signed in",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["success", "error"]
+								},
+								"example": {
+									"success": false,
+									"error": "Unauthorized. Please sign in."
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["success", "error"]
+								},
+								"example": {
+									"success": false,
+									"error": "Internal server error."
+								}
+							}
+						}
+					}
+				}
 			},
 			"patch": {
 				"tags": ["Authentication"],
@@ -32818,7 +32570,152 @@
 					{
 						"sessionAuth": []
 					}
-				]
+				],
+				"responses": {
+					"200": {
+						"description": "Preferences after the update",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": true
+										},
+										"data": {
+											"type": "object",
+											"description": "Channel settings per security event; a setting never saved is true",
+											"properties": {
+												"security_alert": {
+													"type": "object",
+													"properties": {
+														"in_app": {
+															"type": "boolean"
+														},
+														"email": {
+															"type": "boolean"
+														}
+													},
+													"required": ["in_app", "email"]
+												},
+												"password_changed": {
+													"type": "object",
+													"properties": {
+														"in_app": {
+															"type": "boolean"
+														},
+														"email": {
+															"type": "boolean"
+														}
+													},
+													"required": ["in_app", "email"]
+												}
+											},
+											"required": ["security_alert", "password_changed"]
+										}
+									},
+									"required": ["success", "data"]
+								},
+								"example": {
+									"success": true,
+									"data": {
+										"security_alert": {
+											"in_app": true,
+											"email": false
+										},
+										"password_changed": {
+											"in_app": true,
+											"email": true
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Not signed in",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["success", "error"]
+								},
+								"example": {
+									"success": false,
+									"error": "Unauthorized. Please sign in."
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "The body is not a map of security event to in_app / email booleans",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string"
+										},
+										"details": {
+											"type": "object",
+											"description": "Zod flatten() output: formErrors and fieldErrors"
+										}
+									},
+									"required": ["success", "error", "details"]
+								},
+								"example": {
+									"success": false,
+									"error": "Invalid request body.",
+									"details": {
+										"formErrors": [],
+										"fieldErrors": {
+											"security_alert": ["Invalid input: expected boolean, received string"]
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal server error, also when the body is not JSON",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string"
+										}
+									},
+									"required": ["success", "error"]
+								},
+								"example": {
+									"success": false,
+									"error": "Internal server error."
+								}
+							}
+						}
+					}
+				}
 			}
 		},
 		"/api/auth/security/sessions/{token}": {

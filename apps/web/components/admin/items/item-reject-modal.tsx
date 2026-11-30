@@ -3,6 +3,7 @@ import { XCircle, X, Loader2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import type { ItemData } from '@/lib/types/item';
+import { REJECTION_REASON_MIN_LENGTH, REVIEW_NOTES_MAX_LENGTH } from '@/lib/utils/review-notes';
 
 interface ItemRejectModalProps {
 	isOpen: boolean;
@@ -39,7 +40,12 @@ export function ItemRejectModal({
 
 	if (!isOpen) return null;
 
-	const isReasonValid = rejectionReason.length >= 10;
+	// Same rule as POST /api/admin/items/{id}/review: the trimmed reason counts. No maxLength on the
+	// textarea: it would cut a long paste without a word, so an over-long reason blocks confirm instead
+	const trimmedLength = rejectionReason.trim().length;
+	const isReasonTooLong = trimmedLength > REVIEW_NOTES_MAX_LENGTH;
+	const isReasonValid = trimmedLength >= REJECTION_REASON_MIN_LENGTH && !isReasonTooLong;
+	const isReasonTooShort = rejectionReason.length > 0 && trimmedLength < REJECTION_REASON_MIN_LENGTH;
 	const categories = item ? (Array.isArray(item.category) ? item.category : [item.category]) : [];
 
 	return (
@@ -117,6 +123,12 @@ export function ItemRejectModal({
 							onChange={(e) => onReasonChange(e.target.value)}
 							placeholder={t('REJECTION_REASON_PLACEHOLDER')}
 							rows={4}
+							aria-invalid={rejectionReason.length > 0 && !isReasonValid}
+							aria-describedby={
+								isReasonTooShort
+									? 'rejectionReasonCount rejectionReasonMinLength'
+									: 'rejectionReasonCount'
+							}
 							disabled={isSubmitting}
 							className={cn(
 								"w-full px-3 py-2.5 text-sm rounded-xl resize-none",
@@ -127,8 +139,14 @@ export function ItemRejectModal({
 								"transition-all duration-150 disabled:opacity-50"
 							)}
 						/>
-						{rejectionReason.length > 0 && !isReasonValid && (
-							<p className="text-xs text-red-500 flex items-center gap-1">
+						<p
+							id="rejectionReasonCount"
+							className={cn('text-xs text-right', isReasonTooLong ? 'text-red-500' : 'text-gray-400 dark:text-gray-500')}
+						>
+							{trimmedLength}/{REVIEW_NOTES_MAX_LENGTH}
+						</p>
+						{isReasonTooShort && (
+							<p id="rejectionReasonMinLength" className="text-xs text-red-500 flex items-center gap-1">
 								<span className="inline-block w-1 h-1 rounded-full bg-red-500 shrink-0" />
 								{t('REJECTION_REASON_MIN_LENGTH')}
 							</p>

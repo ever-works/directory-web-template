@@ -16,6 +16,8 @@ import {
 import { IconType } from 'react-icons';
 import { ClientSubmissionData } from '@/lib/types/client-item';
 import { cn } from '@/lib/utils';
+import type { SubmissionPayment } from '@/lib/submit/submission-payment';
+import { SubmissionPaymentStatusLine } from './submission-payment-status';
 
 export interface Submission {
 	id: string;
@@ -31,6 +33,8 @@ export interface Submission {
 	views: number;
 	likes: number;
 	source_url?: string;
+	/** Spec 066: set when the item was submitted with a paid plan. */
+	payment?: SubmissionPayment;
 }
 
 type StatusKey = Submission['status'];
@@ -213,8 +217,9 @@ export function SubmissionItem({
 					)}
 				</div>
 
-				<div className="min-w-0">
+				<div className="flex min-w-0 flex-col items-start gap-1">
 					<SubmissionStatusBadge status={submission.status} />
+					<SubmissionPaymentStatusLine payment={submission.payment} compact />
 				</div>
 
 				<div className="flex min-w-0 items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
@@ -310,6 +315,8 @@ export function SubmissionItem({
 					)}
 				</div>
 
+				<SubmissionPaymentStatusLine payment={submission.payment} className="mt-2" />
+
 				{submission.tags.length > 0 && (
 					<div className="mt-2 flex flex-wrap gap-1">
 						{submission.tags.slice(0, 4).map((tag) => (
@@ -384,6 +391,7 @@ export function toSubmission(item: ClientSubmissionData): Submission {
 		views: item.views || 0,
 		likes: item.likes || 0,
 		source_url: item.source_url,
+		payment: item.payment,
 	};
 }
 

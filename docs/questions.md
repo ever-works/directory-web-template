@@ -27,6 +27,25 @@ confirm, override, or refine.
 
 ---
 
+## Spec 063 — Location index visibility
+
+### Q-063a Filter the public location routes by status at query time too
+
+- **Context.** The location routes answer anyone from `item_location_index`, which has no status
+  column. Spec 063 keeps unpublished items out of the index on every write and rebuild, but a row
+  written before the change stays until the next rebuild. So does a rejected item's row restored by a
+  write from an older snapshot: from another server instance, from a call that arrives late, or from a
+  rebuild running at the same time (see the plan's Risks).
+- **Options.**
+  - Keep the rule on the write side only; the content sync rebuilds after every start and new commit.
+  - Also filter each response against the approved items in the content cache.
+  - Add a status column to the index (migration) and filter in SQL.
+- **Default.** **Write side only** in Spec 063; a query-time filter is a follow-up (T-007).
+- **Owner.** Maintainers.
+- **Status.** open
+
+---
+
 ## Spec 061 — Fast, cached directory pages
 
 ### Q-061a Send only the message namespaces client components use
@@ -1164,6 +1183,31 @@ confirm, override, or refine.
 - **Default.** **Keep the same line.** The owner asked for the line demo.gauzy.co
   shows, on every demo.
 - **Owner.** Owner (copy).
+- **Status.** open
+
+## Spec 064 — Optional item price
+
+### Q-064a Structured price and a Product `Offer`
+
+- **Context.** `price` is display text ("$24.00", "Price on request"). A schema.org `Offer` needs a numeric
+  amount and a currency, and spec 062 forbids invented offers, so the item page publishes none.
+- **Options.**
+  - Keep text only (current).
+  - Add optional `price_amount` (number) and `price_currency` (ISO 4217) beside the text, and publish an
+    `Offer` only when both are present.
+- **Default.** **Keep text only.** Add the two fields when a directory needs price-rich search results.
+- **Owner.** Maintainers.
+- **Status.** open
+
+### Q-064b `price` in the item export and import
+
+- **Context.** The CSV / Excel export (`item-export.service.ts` `flattenItem`) and the import field map
+  have a fixed column list without `price`, so an export and re-import drops it (as it drops `promo_code`).
+- **Options.**
+  - Leave the columns as they are (current).
+  - Add a `price` column to the export and a `price` alias to the import.
+- **Default.** **Add it with the next change to the export columns**, so the column list changes once.
+- **Owner.** Maintainers.
 - **Status.** open
 
 ## How to add a question

@@ -8,6 +8,11 @@ import { toast } from "sonner";
 import type { Category, ItemData, Tag as TagType } from '@/lib/content';
 import type { FormData } from '@/components/directory/details-form/validation/form-validators';
 import type { ClientCreateItemRequest, ClientCreateItemResponse } from '@/lib/types/client-item';
+import {
+  SubmissionPaymentStatus,
+  getSubmissionCheckoutPath,
+  getSubmissionPlanFields,
+} from '@/lib/submit/submission-payment';
 
 interface SubmitFormClientProps {
   initialData: {
@@ -66,6 +71,7 @@ export function SubmitFormClient({ initialData, locale }: SubmitFormClientProps)
         // when `requireLocationOnSubmit` is enabled) and is persisted by the
         // API/repository — include it so it is not silently discarded.
         ...(data.location ? { location: data.location } : {}),
+        ...getSubmissionPlanFields(data.selectedPlan, data.paymentFlow),
       };
 
       const response = await fetch('/api/client/items', {
@@ -80,6 +86,13 @@ export function SubmitFormClient({ initialData, locale }: SubmitFormClientProps)
 
       if (!response.ok) {
         throw new Error(result.error || t('TOAST_SUBMIT_FAILED'));
+      }
+
+      // Pay first: the submission is saved, now the plan checkout.
+      if (result.payment?.status === SubmissionPaymentStatus.DUE) {
+        toast.success(t('TOAST_PAYMENT_DUE'));
+        router.push(`/${locale}${getSubmissionCheckoutPath(result.payment.plan)}`);
+        return;
       }
 
       toast.success(result.message || t('TOAST_SUBMIT_SUCCESS'));

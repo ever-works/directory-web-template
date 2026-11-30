@@ -1,4 +1,6 @@
 import { ItemData, ItemListResponse, ItemLocationData } from './item';
+import type { PaymentFlow, PaymentPlan } from '../constants/payment';
+import type { SubmissionPayment } from '../submit/submission-payment';
 
 /**
  * Client submission data with engagement metrics
@@ -6,6 +8,8 @@ import { ItemData, ItemListResponse, ItemLocationData } from './item';
 export interface ClientSubmissionData extends ItemData {
   views?: number;
   likes?: number;
+  /** Spec 066: set when the item was submitted with a paid plan. */
+  payment?: SubmissionPayment;
 }
 
 /**
@@ -51,6 +55,10 @@ export interface ClientCreateItemRequest {
   tags?: string[];
   icon_url?: string;
   location?: ItemLocationData;
+  /** Spec 066: the plan picked on the submit wizard. Omitted for a free submission. */
+  plan?: PaymentPlan;
+  /** Spec 066: when the submitter pays for a paid plan. Defaults to after approval. */
+  payment_flow?: PaymentFlow;
 }
 
 /**
@@ -75,6 +83,8 @@ export interface ClientCreateItemResponse {
   item?: ClientSubmissionData;
   error?: string;
   message?: string;
+  /** Spec 066: set when the item was submitted with a paid plan. */
+  payment?: SubmissionPayment;
 }
 
 /**

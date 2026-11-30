@@ -143,9 +143,9 @@ rows that expired more than a day ago so the table cannot grow without bound.
   endpoint to bomb that inbox.
 - **Issuance is capped inside `issueTwoFactorCode`** (6 per 10 minutes per
   account), not only at the routes. `authorize` is reachable by posting straight
-  to `/api/auth/callback/credentials`, which bypasses the server action's own
-  per-email limiter; putting the cap at the single choke point every issuance
-  path shares closes that hole. On the sign-in paths, exceeding it answers
+  to `/api/auth/callback/credentials`, which skips the server action (until
+  T-2839 it also skipped the per-email password budget, see below); putting the
+  cap at the single choke point every issuance path shares closes that hole. On the sign-in paths, exceeding it answers
   `AuthErrorCode.RATE_LIMITED` and mints nothing; the resend route keeps its
   generic `200`. The count comes from the **database** (rows in the window), not
   from the in-memory `ratelimit()` map, because a process-local counter would
@@ -155,13 +155,56 @@ rows that expired more than a day ago so the table cannot grow without bound.
   it runs inside a transaction that first takes a per-user
   `pg_advisory_xact_lock`; otherwise concurrent issues would all read the
   same under-limit count and all insert, and the cap would not hold at all.
-- **The password budget is reserved, not checked-then-charged.** The sign-in
-  action calls `ratelimit()` up front for every submission (an atomic map
-  read-and-write with no `await` inside) and hands the slot back with
-  `refundRateLimit()` once a code-carrying submission's password has proven
-  correct. A check-then-act pair around the password verification would let
-  concurrent requests all observe "slots remaining", which is exactly how a
-  second factor turns into extra password guesses.
+- **The password budget is reserved, not checked-then-charged, and counts
+  failed attempts.** The sign-in action calls `ratelimit()` up front for every
+  submission (an atomic map read-and-write with no `await` inside) and hands
+  the slot back with `refundRateLimit()` once the password has proven correct,
+  on the admin and the client path, with or without a code. A wrong password
+  or an unknown email keeps its slot, so 5 failed attempts in 15 minutes lock
+  the email, while correct passwords never use the budget up (before T-2831
+  only a code-carrying submission got its slot back, so the sixth correct
+  sign-in in a window was refused). The refund passes the `resetTime` its
+  reservation got, so a refund that arrives after that window ran out and a
+  new one opened is dropped instead of erasing a failed attempt the new
+  window counted. A check-then-act pair around the password
+  verification would let concurrent requests all observe "slots remaining",
+  which is exactly how a second factor turns into extra password guesses.
+- **`authorize` spends the same password budget (T-2839).** The action only
+  pre-checks the password; the browser then calls `signIn('credentials', …)`,
+  which posts to `/api/auth/callback/credentials` and runs `authorize`. Until
+  T-2839 nothing there touched the budget, so a script could take a CSRF token
+  from `/api/auth/csrf` and post password guesses straight to the callback, for
+  any account, admins included, with no limit. The limit, the window and the
+  `signin:<email>` key builder now live in `lib/auth/signin-password-budget.ts`,
+  imported by both. `authorize` reserves a slot on that key before any account
+  lookup or password check, throws `RATE_LIMITED` once the budget is spent, and
+  refunds the slot as soon as the password proves correct on the admin and the
+  client path, so the normal flow (the action, then the callback) never counts a
+  correct sign-in twice. The key is the email lowercased and trimmed, the way
+  the account lookups normalize it, so a re-cased or padded spelling cannot open
+  a fresh budget. The callback's email comes straight from the request body, so
+  `authorize` first refuses one that is not a string or is longer than the 255
+  characters `signInSchema` allows (`SIGN_IN_EMAIL_MAX_LENGTH`): the limiter
+  keeps every key for its window, and an unbounded key let each request keep
+  megabytes of memory alive for 15 minutes. The counter is still the in-memory
+  `ratelimit()` map, so the
+  bound is per server instance (see the spec's out-of-scope note).
+- **One store for both legs (T-2844).** The bundler loads
+  `lib/utils/rate-limit.ts` once per layer, so the server action and the route
+  handler each get their own copy of the module (`next dev` with Turbopack
+  lists it as `[app-rsc]` and `[app-route]`). While each copy kept its own map,
+  each counted the key on its own: five wrong passwords through the form left
+  the callback a full budget, so a script got five more guesses per window and
+  the right password posted to the callback still got a session. The store now
+  lives on `globalThis` under `Symbol.for('ever-works.rate-limit-state.v1')`
+  (the way `lib/content.ts` keeps its caches), so every copy in the process
+  reads and writes one map, and the cleanup interval starts once per process.
+  The action now refuses with `RATE_LIMITED` once the callback has counted five
+  failures, and the callback refuses once the action has. The action can still
+  accept a correct password that the callback then refuses, when another guess
+  takes the last slot between the two; the form shows `SESSION_REFRESH_FAILED`
+  in that case and, since T-2839, sends one `signIn` per submission instead of
+  retrying in a loop (spec 027).
 
 ## 6. Alternatives Considered
 

@@ -10,6 +10,7 @@ import { getTenantId } from '@/lib/auth/tenant';
 import { auth, signOut, unstable_update } from '@/lib/auth';
 import { validatedAction, validatedActionWithUser } from '@/lib/auth/middleware';
 import { comparePasswords, hashPassword, AuthProviders, AuthErrorCode } from '@/lib/auth/credentials';
+import { authFormErrorState } from '@/lib/auth/auth-form-error-state';
 import {
 	deletePasswordResetToken,
 	deleteVerificationToken,
@@ -36,12 +37,14 @@ import { issueTwoFactorCode, verifyTwoFactorCode } from '@/lib/auth/two-factor';
 import { generatePasswordResetToken, generateVerificationToken } from '@/lib/db/tokens';
 import { sendPasswordResetEmail, sendVerificationEmailWithTemplate } from '@/lib/mail';
 import { authServiceFactory } from '@/lib/auth/services';
+import { AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_MS, signInPasswordBudgetKey } from '@/lib/auth/signin-password-budget';
 import { ratelimit, refundRateLimit } from '@/lib/utils/rate-limit';
 
 const PASSWORD_MIN_LENGTH = 8;
-// Rate limiting: 5 attempts per 15 minutes per email
-const AUTH_RATE_LIMIT = 5;
-const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
+// Sign-in password budget (AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_MS, signInPasswordBudgetKey): 5 failed
+// attempts (wrong password or unknown email) per 15 minutes per email, shared with the credentials
+// provider's `authorize` (lib/auth/signin-password-budget.ts). A correct password gives its slot
+// back, so it does not count (see signInAction).
 // Second sign-in leg (email 2FA code). Kept on its own key so submitting
 // codes does not consume the password budget — otherwise the sign-in
 // limiter would fire before the 5-attempt 2FA lockout it is meant to
@@ -66,8 +69,9 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 		const { email, password } = data;
 		const submittedCode = (data.code ?? '').trim();
 
-		// Rate limiting check (by email to prevent brute force on specific accounts)
-		const passwordBudgetKey = `signin:${email.toLowerCase()}`;
+		// Rate limiting check (by email to prevent brute force on specific accounts). The same key
+		// `authorize` spends, so a POST straight to the credentials callback is bounded too.
+		const passwordBudgetKey = signInPasswordBudgetKey(email);
 
 		// RESERVE a password slot for every submission, code-carrying or not.
 		// `ratelimit()` reads and writes its map with no `await` in between, so
@@ -75,10 +79,11 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 		// pair around the password verification would not be, and concurrent
 		// requests could all observe "slots remaining" before any of them was
 		// charged. Attaching a `code` therefore cannot buy extra password
-		// guesses.
+		// guesses. The slot is given back below once the password proves
+		// correct, so only failed attempts stay counted.
 		const passwordGate = await ratelimit(passwordBudgetKey, AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_MS);
 		if (!passwordGate.success) {
-			return { error: AuthErrorCode.RATE_LIMITED, ...data };
+			return authFormErrorState(AuthErrorCode.RATE_LIMITED, data);
 		}
 
 		// A code-carrying submission is additionally bounded by its own, looser
@@ -91,21 +96,24 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 				AUTH_RATE_WINDOW_MS
 			);
 			if (!codeGate.success) {
-				refundRateLimit(passwordBudgetKey);
-				return { error: AuthErrorCode.RATE_LIMITED, ...data };
+				refundRateLimit(passwordBudgetKey, passwordGate.resetTime);
+				return authFormErrorState(AuthErrorCode.RATE_LIMITED, data);
 			}
 		}
 
 		/**
 		 * Hand the reserved password slot back once the password has proven
-		 * CORRECT on a code-carrying submission: that request was a second-factor
-		 * attempt, not a password guess, so it must not count against a budget
-		 * that exists to bound password guessing.
+		 * CORRECT, on every submission, with or without a code: the budget
+		 * exists to bound password guessing, so it counts failed attempts (a
+		 * wrong password or an unknown email), not correct passwords. Keeping
+		 * the slot refused the sixth correct sign-in in a window (sign out and
+		 * back in, or five people sharing one account). The slot is still
+		 * reserved up front, so concurrent guesses stay bounded while in flight.
+		 * The refund names the window it reserved in: if that window ran out
+		 * during the check, it is dropped rather than erase a newer attempt.
 		 */
 		const releasePasswordReservation = () => {
-			if (submittedCode) {
-				refundRateLimit(passwordBudgetKey);
-			}
+			refundRateLimit(passwordBudgetKey, passwordGate.resetTime);
 		};
 
 		// Normalize email for consistent lookup
@@ -118,7 +126,7 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 
 		// No account found with this email
 		if (!foundUser && !clientAccount) {
-			return { error: AuthErrorCode.ACCOUNT_NOT_FOUND, ...data };
+			return authFormErrorState(AuthErrorCode.ACCOUNT_NOT_FOUND, data);
 		}
 
 		// Determine if this is an admin user via role-based check
@@ -128,7 +136,7 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 		if (isAdmin && foundUser) {
 			const isValid = await comparePasswords(password, foundUser.passwordHash);
 			if (!isValid) {
-				return { error: AuthErrorCode.INVALID_PASSWORD, ...data };
+				return authFormErrorState(AuthErrorCode.INVALID_PASSWORD, data);
 			}
 			releasePasswordReservation();
 		}
@@ -136,7 +144,7 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 		else if (clientAccount) {
 			const isValid = await verifyClientPassword(email, password);
 			if (!isValid) {
-				return { error: AuthErrorCode.INVALID_PASSWORD, ...data };
+				return authFormErrorState(AuthErrorCode.INVALID_PASSWORD, data);
 			}
 			releasePasswordReservation();
 
@@ -203,7 +211,7 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 		}
 		// OAuth-only user trying to use credentials form
 		else {
-			return { error: AuthErrorCode.USE_OAUTH_PROVIDER, ...data };
+			return authFormErrorState(AuthErrorCode.USE_OAUTH_PROVIDER, data);
 		}
 
 		// Step 2: Credentials validated - signal client to perform signIn
@@ -220,7 +228,7 @@ export const signInAction = validatedAction(signInSchema, async (data) => {
 		};
 	} catch (error) {
 		console.error('SignIn error:', error);
-		return { error: AuthErrorCode.GENERIC_ERROR, ...data };
+		return authFormErrorState(AuthErrorCode.GENERIC_ERROR, data);
 	}
 });
 
@@ -281,7 +289,7 @@ export const signUp = validatedAction(signUpSchema, async (data) => {
 		const rateLimitKey = `signup:${normalizedEmail}`;
 		const rateLimitResult = await ratelimit(rateLimitKey, AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_MS);
 		if (!rateLimitResult.success) {
-			return { error: AuthErrorCode.RATE_LIMITED, ...data };
+			return authFormErrorState(AuthErrorCode.RATE_LIMITED, data);
 		}
 
 		// OPTIMIZATION 1: Parallelize password hashing with duplicate email check
@@ -291,12 +299,11 @@ export const signUp = validatedAction(signUpSchema, async (data) => {
 			getUserByEmail(normalizedEmail).catch(() => null)
 		]);
 
-		// Fail fast if email already exists
+		// Fail fast if email already exists. The form maps the code to "an account with this
+		// email already exists, sign in or reset your password"; sign-in already tells an unknown
+		// email apart (ACCOUNT_NOT_FOUND), so naming a taken one reveals nothing new.
 		if (existingUser) {
-			return {
-				error: 'An account with this email already exists.',
-				...data
-			};
+			return authFormErrorState(AuthErrorCode.EMAIL_ALREADY_REGISTERED, data);
 		}
 
 		// Handle Supabase auth if needed (after duplicate check to avoid unnecessary calls)
@@ -437,10 +444,7 @@ export const signUp = validatedAction(signUpSchema, async (data) => {
 		};
 	} catch (error) {
 		console.error('SignUp error:', error);
-		return {
-			error: 'Failed to create user. Please try again.',
-			...data
-		};
+		return authFormErrorState('Failed to create user. Please try again.', data);
 	}
 });
 

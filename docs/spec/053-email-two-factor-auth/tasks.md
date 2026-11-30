@@ -70,6 +70,25 @@ sidebar_label: 046 Tasks
       budget only after the account, password and 2FA flag have checked out, so
       its 429 cannot signal that an address exists and has had recent
       authenticated activity.
+- [x] T-018 (review follow-up, T-2831): give the reserved password slot back
+      once the password proves correct on every submission, not only on a
+      code-carrying one, so the budget counts failed attempts and the sixth
+      correct sign-in in 15 minutes is no longer refused; covered by
+      `apps/web-e2e/tests/auth/signin-password-budget.spec.ts`.
+- [x] T-019 (security follow-up, T-2839): spend the same per-email password
+      budget in the credentials provider's `authorize`, so posting straight to
+      `/api/auth/callback/credentials` cannot guess passwords without limit:
+      shared limit, window and key builder in
+      `apps/web/lib/auth/signin-password-budget.ts`, a slot reserved before any
+      lookup, `RATE_LIMITED` when spent, a refund only for a correct password;
+      covered by `apps/web-e2e/tests/api/auth-callback-password-budget.spec.ts`.
+- [x] T-020 (security follow-up, T-2844): keep the `ratelimit()` store on
+      `globalThis` (`apps/web/lib/utils/rate-limit.ts`), so the server action
+      and the route handler, which the bundler gives separate copies of the
+      module, count the budget in one map and the form's failures count at the
+      callback too; covered by
+      `apps/web/lib/utils/__tests__/rate-limit-shared-store.spec.ts` and
+      `apps/web-e2e/tests/auth/signin-password-budget.spec.ts`.
 
 ## Acceptance Criteria → Task Map
 

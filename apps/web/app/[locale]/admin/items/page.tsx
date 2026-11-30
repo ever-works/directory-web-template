@@ -14,7 +14,10 @@ import { ItemData, CreateItemRequest, UpdateItemRequest, ITEM_STATUS_COLORS } fr
 import { UniversalPagination } from "@/components/universal-pagination";
 import { Plus, Package, Clock, CheckCircle, XCircle, Star, Loader2, Folder, Tag as TagIcon, Hash, Link2, Calendar, LayoutGrid, List, X, ExternalLink, Edit } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SubmissionPaymentLabel } from "@/components/submissions/submission-payment-status";
 import { slugify } from "@/lib/utils/slug";
+import { REJECTION_REASON_MIN_LENGTH, REVIEW_NOTES_MAX_LENGTH } from "@/lib/utils/review-notes";
+import { pendingSelectedIds } from "@/lib/utils/pending-selected-ids";
 import { useAdminItems } from "@/hooks/use-admin-items";
 import { useAllCategories } from "@/hooks/use-admin-categories";
 import { useAllTags } from "@/hooks/use-admin-tags";
@@ -213,9 +216,11 @@ export default function AdminItemsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<'approve' | 'reject' | 'delete' | null>(null);
 
+  // A new list query shows other rows, so drop the selection: a bulk action must never reach an item
+  // that is no longer on screen
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [currentPage]);
+  }, [currentPage, statusFilter, categoriesFilter, tagsFilter, debouncedSearchTerm, sortBy, sortOrder, viewMode]);
 
   const toggleSelection = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -228,32 +233,49 @@ export default function AdminItemsPage() {
 
   const toggleSelectAll = useCallback(() => {
     setSelectedIds((prev) =>
-      prev.size === items.length ? new Set() : new Set(items.map((item) => item.id))
+      items.length > 0 && items.every((item) => prev.has(item.id)) ? new Set() : new Set(items.map((item) => item.id))
     );
   }, [items]);
 
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
-  const isAllSelected = items.length > 0 && selectedIds.size === items.length;
-  const isPartiallySelected = selectedIds.size > 0 && selectedIds.size < items.length;
-  const pendingSelectedCount = items.filter(
-    (item) => selectedIds.has(item.id) && item.status === 'pending'
-  ).length;
+  // The list keeps the previous query's rows on screen while the next one loads, so a row ticked then
+  // can be gone once it arrives: the counts and the bulk actions use only the ids of the rows shown
+  const visibleSelectedIds = useMemo(
+    () => new Set(items.filter((item) => selectedIds.has(item.id)).map((item) => item.id)),
+    [items, selectedIds]
+  );
 
+  const isAllSelected = items.length > 0 && visibleSelectedIds.size === items.length;
+  const isPartiallySelected = visibleSelectedIds.size > 0 && visibleSelectedIds.size < items.length;
+  // Approve and reject act only on the ticked rows that are pending: the confirm dialog counts these,
+  // so the request carries exactly these ids. Delete acts on every ticked row on screen
+  const selectedPendingIds = useMemo(
+    () => pendingSelectedIds(items, visibleSelectedIds),
+    [items, visibleSelectedIds]
+  );
+  const pendingSelectedCount = selectedPendingIds.length;
+
+  // The list can refresh while the confirm dialog is open and drop every ticked row (or every ticked
+  // pending row). Then there is nothing to send (the route answers an empty ids list with a 400), so
+  // each handler just closes the dialog
   const handleBulkApprove = useCallback(async () => {
-    const result = await bulkApprove(Array.from(selectedIds));
+    if (selectedPendingIds.length === 0) { setBulkAction(null); return; }
+    const result = await bulkApprove(selectedPendingIds);
     if (result) { clearSelection(); setBulkAction(null); }
-  }, [selectedIds, bulkApprove, clearSelection]);
+  }, [selectedPendingIds, bulkApprove, clearSelection]);
 
   const handleBulkReject = useCallback(async (reason: string) => {
-    const result = await bulkReject(Array.from(selectedIds), reason);
+    if (selectedPendingIds.length === 0) { setBulkAction(null); return; }
+    const result = await bulkReject(selectedPendingIds, reason);
     if (result) { clearSelection(); setBulkAction(null); }
-  }, [selectedIds, bulkReject, clearSelection]);
+  }, [selectedPendingIds, bulkReject, clearSelection]);
 
   const handleBulkDelete = useCallback(async () => {
-    const result = await bulkDelete(Array.from(selectedIds));
+    if (visibleSelectedIds.size === 0) { setBulkAction(null); return; }
+    const result = await bulkDelete(Array.from(visibleSelectedIds));
     if (result) { clearSelection(); setBulkAction(null); }
-  }, [selectedIds, bulkDelete, clearSelection]);
+  }, [visibleSelectedIds, bulkDelete, clearSelection]);
 
   const handleCreateItem = async (data: CreateItemRequest) => {
     const success = await createItem(data);
@@ -300,7 +322,14 @@ export default function AdminItemsPage() {
   };
 
   const handleRejectConfirm = async () => {
-    if (isRejecting || !selectedItemForReject || rejectionReason.length < 10) return;
+    const reasonLength = rejectionReason.trim().length;
+    if (
+      isRejecting ||
+      !selectedItemForReject ||
+      reasonLength < REJECTION_REASON_MIN_LENGTH ||
+      reasonLength > REVIEW_NOTES_MAX_LENGTH
+    )
+      return;
     const success = await reviewItem(selectedItemForReject.id, 'rejected', rejectionReason);
     if (success) closeRejectModal();
   };
@@ -709,6 +738,7 @@ export default function AdminItemsPage() {
                       <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 leading-relaxed">
                         {item.description}
                       </p>
+                      <SubmissionPaymentLabel payment={item.payment} className="mt-1.5" />
                     </div>
 
                     {(categories.length > 0 || item.tags.length > 0) && (
@@ -855,6 +885,7 @@ export default function AdminItemsPage() {
                               <Calendar className="w-3 h-3" />
                               {formatDate(item.updated_at)}
                             </span>
+                            <SubmissionPaymentLabel payment={item.payment} />
                           </div>
                         </div>
                       </div>
@@ -980,7 +1011,7 @@ export default function AdminItemsPage() {
       )}
 
       <BulkActionBar
-        selectedIds={selectedIds}
+        selectedIds={visibleSelectedIds}
         items={items}
         onApprove={() => setBulkAction('approve')}
         onReject={() => setBulkAction('reject')}
@@ -993,7 +1024,7 @@ export default function AdminItemsPage() {
       <BulkConfirmDialog
         isOpen={bulkAction !== null}
         action={bulkAction}
-        selectedCount={selectedIds.size}
+        selectedCount={visibleSelectedIds.size}
         pendingCount={pendingSelectedCount}
         isProcessing={isBulkProcessing}
         onConfirm={(reason) => {

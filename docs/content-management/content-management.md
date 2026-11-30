@@ -30,6 +30,7 @@ export interface ItemData {
   updated_at?: string;      // Optional raw timestamp (e.g. "2024-06-15 10:30"); an item without one is still listed
   updatedAt?: Date;          // Parsed updated_at; undefined when it is missing or not a date
   promo_code?: PromoCode;
+  price?: string | number;   // Optional price as display text ("$24.00", "Price on request"); shown only when present (spec 064)
   markdown?: string;
   is_source_url_active?: boolean;
   action?: 'visit-website' | 'start-survey' | 'buy';
@@ -52,6 +53,8 @@ tags:
 featured: true
 updated_at: "2024-06-15 10:30"
 ```
+
+An item may also carry a `price`: display text, written as its seller writes it (`price: "$24.00"`, `price: "From €9 a month"`, `price: "Price on request"`). The card shows it next to the name and the item page under its title; an item without one renders exactly as before. The directory never computes with it and publishes no `Offer` for it in the page's structured data, since the text has no separate amount or currency. Quote it in YAML so a value such as `24.00` keeps its zeros.
 
 ### Supporting Types
 
@@ -254,6 +257,8 @@ export async function fetchItems(options: FetchOptions = {}): Promise<FetchItems
 }
 ```
 
+**Public items only.** `fetchItems()` and `fetchItem()` skip every item that `isPubliclyVisibleItem()` (`lib/item-visibility.ts`) rejects: a `draft`, `pending` or `rejected` status, any other status value, or a `deleted_at` timestamp. An item with no `status` counts as approved. `fetchItems()` skips them before it counts categories, tags and collections, so the counts hold public items only, and `fetchItem()` returns `null` for a hidden item, so its page answers 404. A collection's `items` list in `collections.yml` (the admin "assign items" action stores every slug it is given there) loses the hidden slugs too, and its `item_count` follows. The admin and client dashboards read items through `ItemGitService` and still see every item ([Spec 006](../spec/006-git-cms/spec.md) AC-7).
+
 ## Multi-Layer Caching
 
 The content system uses multiple caching layers to minimize filesystem reads and improve performance.
@@ -393,28 +398,20 @@ export async function trySyncRepository() {
 
 ### Handling Local Changes
 
-Before pulling remote changes, the system checks for uncommitted local changes (from admin write operations) and pushes them first:
+Before a conflicting or failed pull replaces the checkout with a fresh clone, the sync saves the checkout's unpushed work: changes in the work tree and commits the remote does not have, such as an admin edit whose push was rejected (T-2923):
 
 ```typescript
-// lib/repository.ts
-async function checkForLocalChanges(dir: string): Promise<boolean> {
-  const status = await git.statusMatrix({ fs, dir });
-  return status.some(([, head, workdir, stage]) =>
-    head !== workdir || head !== stage
-  );
-}
+// lib/git/unpushed-work.ts
+// Work-tree changes, and commits that no refs/remotes/origin/* ref holds
+const work = await findUnpushedWork({ fs, dir });
 
-async function tryPushLocalChanges(dir: string, url: string, auth: GitAuth): Promise<boolean> {
-  await git.add({ fs, dir, filepath: '.' });
-  await git.commit({
-    fs, dir,
-    message: `[Auto] Save local changes before sync - ${new Date().toISOString()}`,
-    author: { name: 'Website Bot', email: 'bot@ever.works' },
-  });
-  await git.push({ onAuth: () => auth, fs, http, dir, url });
-  return true;
-}
+// Commits the pending changes (lib/git/stage-work-tree-changes.ts), tries the normal push, and when
+// that is rejected pushes HEAD to a new sync-recovery/<ISO time>-<commit> branch. Never throws.
+const saved = await saveUnpushedWork({ fs, dir, push });
+// saved.status: 'nothing-to-save' | 'pushed' | 'recovery-branch' | 'failed'
 ```
+
+`lib/repository.ts` clones again only after one of the pushes got through. When both fail, it keeps the checkout and the next sync retries. See [Content Library](../architecture/content-library.md) for the full flow.
 
 ## Multi-Language Content
 

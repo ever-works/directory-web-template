@@ -163,7 +163,7 @@ Creates data directories and syncs with the remote Git repository (clone or pull
 
 ### `readItems(includeDeleted?: boolean): Promise<ItemData[]>`
 
-Reads all item YAML files from the `data/` directory. Normalizes fields, provides defaults for missing values, and parses location data.
+Reads all item YAML files from the `data/` directory. Normalizes fields, provides defaults for missing values, and parses location data. An entry of `data/` it cannot stat (a folder that a hard delete removed after the listing, or a link to nothing) is skipped with a warning, and the other items still come back; only a failure to list `data/` itself answers `[]`. `readItemsRaw` (the item export) reads the folder the same way.
 
 ### `readItemsBySlugs(slugs: string[], includeDeleted?: boolean): Promise<ItemData[]>`
 
@@ -213,7 +213,7 @@ Returns whether there are pending changes and if a sync is in progress.
 
 The service implements a resilient sync pattern:
 
-1. **Primary path:** Write file, `git add .`, `git commit`, `git push`
+1. **Primary path:** Write or delete the file, stage every change with `stageWorkTreeChanges` (`lib/git/stage-work-tree-changes.ts`: `git.add` for new and changed files, `git.remove` for deleted ones), `git commit`, `git push`
 2. **On push failure:** Save locally, store pending changes, schedule background sync in 30 seconds
 3. **Background sync:** Retry push. On failure, retry again in 5 minutes
 

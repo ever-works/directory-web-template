@@ -16,9 +16,9 @@ El Directorio Web Template es una solución full-stack lista para producción pa
 
 Sí. La plantilla funciona de forma independiente como una aplicación Next.js autocontenida con sus propias rutas API, autenticación, base de datos y procesamiento de pagos. La plataforma es un producto separado que puede opcionalmente potenciar la generación de contenido mediante IA. Consulta [docs.ever.works](https://docs.ever.works) para la documentación de la plataforma.
 
-### ¿Qué es Pinler.com?
+### ¿Dónde puedo usar la versión alojada de Ever Works?
 
-[Pinler.com](https://pinler.com) es un servicio SaaS de directorio en producción construido sobre el ecosistema Ever Works, que demuestra un despliegue en el mundo real.
+Accede a [Ever Works](https://app.ever.works) para gestionar tus espacios de trabajo, agentes y flujos de trabajo.
 
 ## Stack tecnológico
 

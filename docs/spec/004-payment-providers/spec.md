@@ -61,6 +61,19 @@ processed my payment.
 - [x] AC-5: Subscription status mapped to a unified `SubscriptionStatus`.
 - [x] AC-6: Pricing page (`/pricing`) renders provider-agnostic UI.
 - [x] AC-7: Admin sponsorships page lists transactions across providers.
+- [x] AC-8: The public sponsor slots (`GET /api/sponsor-ads`) show a sponsorship only
+      inside its paid window: status `active` and `endDate` not past (a missing
+      `endDate` still shows). A renewal moves `endDate` forward, so a paying sponsor
+      stays. Rule: `apps/web/lib/sponsor-ads/live-window.ts`.
+- [x] AC-9: The daily subscription-expiration job (`/api/cron/subscription-expiration`,
+      and the `subscription-expired-cleanup` job of the local scheduler) sets every
+      `active` sponsor ad whose `endDate` has passed to `expired` and reports the count.
+      An ad past its `endDate` does not block a new sponsorship for the same item, even
+      before that run. Rule: `isSponsorAdDueForExpiry` in the same file.
+- [x] AC-10: A new sponsor ad (`POST /api/sponsor-ads/user`) is stored under the
+      tenant it was created on, so checkout, the owner's list, the admin review queue
+      and the expiry sweep find it at once. A `tenantId` passed by a caller is ignored.
+      Rule: `newSponsorAdRow` in `apps/web/lib/sponsor-ads/new-sponsor-ad-row.ts`.
 
 ## 7. Out-of-Scope Considerations
 

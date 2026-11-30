@@ -4,6 +4,7 @@ import { getClientItemRepository, DuplicateSourceUrlError } from '@/lib/reposito
 import { DuplicateItemError } from '@/lib/services/item-git.service';
 import { clientItemsListQuerySchema, clientCreateItemSchema } from '@/lib/validations/client-item';
 import { ClientCreateItemResponse } from '@/lib/types/client-item';
+import { recordSubmissionPayment, withSubmissionPayments } from '@/lib/services/submission-payment.service';
 
 /**
  * @swagger
@@ -124,9 +125,11 @@ export async function GET(request: NextRequest) {
           sortOrder,
         });
 
+    const items = await withSubmissionPayments(result.items);
+
     return NextResponse.json({
       success: true,
-      items: result.items,
+      items,
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -181,10 +184,18 @@ export async function GET(request: NextRequest) {
  *                 type: string
  *                 format: uri
  *                 description: "URL to item icon"
+ *               plan:
+ *                 type: string
+ *                 enum: ["free", "standard", "premium"]
+ *                 description: "Plan picked on the submit wizard (spec 066). Omitted for a free submission."
+ *               payment_flow:
+ *                 type: string
+ *                 enum: ["pay_at_start", "pay_at_end"]
+ *                 description: "When a paid plan is paid for: before the review, or once approved (default)."
  *             required: ["name", "description", "source_url"]
  *     responses:
  *       201:
- *         description: "Item created successfully"
+ *         description: "Item created successfully. With a paid plan, `payment.status` is `due` (pay now), `after_approval` or `paid` (the submitter's plan already covers it)."
  *       400:
  *         description: "Bad request - Invalid input"
  *       401:
@@ -222,10 +233,19 @@ export async function POST(request: NextRequest) {
     // Create item as client
     const item = await clientItemRepository.createAsClient(userId, createData);
 
+    const payment = await recordSubmissionPayment({
+      userId,
+      itemSlug: item.slug,
+      itemStatus: item.status,
+      plan: createData.plan,
+      flow: createData.payment_flow,
+    });
+
     const response: ClientCreateItemResponse = {
       success: true,
       item,
       message: 'Item submitted successfully. It will be reviewed by our team before being published.',
+      ...(payment ? { payment } : {}),
     };
 
     return NextResponse.json(response, { status: 201 });

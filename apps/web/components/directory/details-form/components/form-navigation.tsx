@@ -73,8 +73,11 @@ export function FormNavigation({
 			</div>
 
 			<div className="flex gap-3">
+				{/* Distinct keys: one reused <button> turned into type="submit" while its click was still
+				    running, and the browser then submitted the form from the step before the review. */}
 				{!isLastStep ? (
 					<button
+						key="next-step"
 						type="button"
 						onClick={handleNextClick}
 						disabled={!canProceed}
@@ -88,6 +91,7 @@ export function FormNavigation({
 					</button>
 				) : (
 					<button
+						key="submit-product"
 						type="submit"
 						disabled={completedRequiredFields < requiredFieldsCount || isSubmitting}
 						data-missing-required-fields={missingRequiredFields.join(',')}

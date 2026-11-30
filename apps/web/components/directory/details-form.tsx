@@ -1,7 +1,10 @@
 'use client';
 
+import { useCallback } from 'react';
 import { useTranslations } from 'next-intl';
+import type { PaymentFlow } from '@/lib/constants';
 import { useDetailForm } from '@/hooks/use-detail-form';
+import { useSubmitDraft } from '@/hooks/use-submit-draft';
 import { useEditorFieldSync } from '@/lib/editor/hooks/use-editor-sync';
 import { Container } from '../ui/container';
 import type { Category, ItemData, Tag as TagType } from '@/lib/content';
@@ -71,12 +74,27 @@ export function DetailsForm({
 		enableLogging: true
 	});
 
+	const { saveDraftBeforeSignIn, signInCallbackUrl } = useSubmitDraft({ formData, setFormData, setCurrentStep });
+
 	const isLastStep = currentStep === STEP_DEFINITIONS.length;
 	const canProceed = validateStep(currentStep) || isLastStep;
 
 	const handlePlanSelect = (planId: string) => {
 		setFormData((prev) => ({ ...prev, selectedPlan: planId }));
 	};
+
+	// The plan step reports its flow on every change; an unchanged flow keeps the same form object.
+	const handleFlowSelect = useCallback(
+		(flow: PaymentFlow) => {
+			setFormData((prev) => {
+				if (prev.paymentFlow === flow) {
+					return prev;
+				}
+				return { ...prev, paymentFlow: flow };
+			});
+		},
+		[setFormData]
+	);
 
 	return (
 		<div className="relative min-h-screen overflow-hidden">
@@ -142,7 +160,14 @@ export function DetailsForm({
 
 						{/* Step 2: Payment */}
 						{currentStep === 2 && (
-							<PaymentStep onSelectPlan={handlePlanSelect} selectedPlan={formData.selectedPlan} />
+							<PaymentStep
+								onSelectPlan={handlePlanSelect}
+								selectedPlan={formData.selectedPlan}
+								onSelectFlow={handleFlowSelect}
+								selectedFlow={formData.paymentFlow}
+								onBeforeSignIn={saveDraftBeforeSignIn}
+								signInCallbackUrl={signInCallbackUrl}
+							/>
 						)}
 
 						{/* Step 3: Review */}

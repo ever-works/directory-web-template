@@ -166,13 +166,17 @@ POST /api/admin/items/bulk
 
 Performs bulk approve, reject, or delete on up to 100 items. Each item is processed individually; partial failures do not abort the entire operation. Sends email notifications to submitters on approve/reject.
 
+Approve and reject act only on items whose status is `pending`. An id that is missing or not pending (a draft, or an item approved or rejected before) is left unchanged, no email is sent for it, and its result is `{ "id": "...", "success": false, "error": "Item is not pending review" }`. Delete acts on every id. The admin items page sends approve and reject only for the ticked pending rows, the ones its confirm dialog counts.
+
 **Request Body:**
 
 | Field    | Type     | Required           | Description                                          |
 | -------- | -------- | ------------------ | ---------------------------------------------------- |
 | `action` | string   | Yes                | `approve`, `reject`, or `delete`                     |
 | `ids`    | string[] | Yes                | Item IDs to process (1--100, no duplicates)          |
-| `reason` | string   | Yes (for `reject`) | Rejection reason (minimum 10 characters)             |
+| `reason` | string   | Yes (for `reject`) | Rejection reason, trimmed: at least 10 and at most 2000 characters. Ignored for `approve` and `delete`. |
+
+For `reject`, a missing or short `reason`, a `reason` that is not a string, or one over 2000 characters answers `400 { "success": false, "error": "..." }` before any item changes (the same rules as `review_notes` on the single-item review route).
 
 **Response (200):**
 
@@ -183,7 +187,7 @@ Performs bulk approve, reject, or delete on up to 100 items. Each item is proces
   "results": [
     { "id": "item_1", "success": true },
     { "id": "item_2", "success": true },
-    { "id": "item_3", "success": false, "error": "Item not found" }
+    { "id": "item_3", "success": false, "error": "Item is not pending review" }
   ],
   "summary": { "total": 3, "successful": 2, "failed": 1 }
 }
@@ -226,6 +230,10 @@ Partial update -- only provided fields are modified. Triggers CRM sync when `bra
 }
 ```
 
+`status` must be one of `draft`, `pending`, `approved` or `rejected`, matched exactly; any other value (`published`, `Rejected`, `null`) answers `400 { "success": false, "error": "status must be one of: draft, pending, approved, rejected" }` before the item is read or changed.
+
+`review_notes` (string) is trimmed and at most 2000 characters whenever it is sent; on an item that does not end up rejected, a blank note is stored as no note. Setting `status` to `rejected` on an item that is not already rejected also needs a `review_notes` reason of at least 10 characters after trimming, because the submitter reads it (the same rule as [Review Item](#review-item)). Sending `review_notes` for an item that stays rejected (no `status`, or `status: "rejected"`) replaces that reason, so it needs the same 10 characters: `""`, `null` or a short note answers 400 instead of blanking or shortening the reason. Editing other fields of an item that is already rejected, without `review_notes`, needs no new reason. A missing or short reason, a `review_notes` value that is not a string, or a note over 2000 characters answers `400 { "success": false, "error": "..." }` before the item changes.
+
 ### Delete Item
 
 ```
@@ -255,7 +263,9 @@ Approves or rejects an item. Records the review decision with optional notes. Se
 | Field          | Type   | Required | Description                          |
 | -------------- | ------ | -------- | ------------------------------------ |
 | `status`       | string | Yes      | `approved` or `rejected`             |
-| `review_notes` | string | No       | Explanation of the review decision   |
+| `review_notes` | string | When `status` is `rejected` | Explanation of the decision, trimmed. At least 10 characters for a rejection (the submitter reads it), optional for an approval, at most 2000 characters. |
+
+A rejection without a valid reason, a `review_notes` value that is not a string, or a note over 2000 characters answers `400 { "success": false, "error": "..." }` before the item changes.
 
 **Response (200):**
 
@@ -328,9 +338,10 @@ Returns the complete audit trail for an item, including creation, updates, statu
 | `description`| Required for creation                                      |
 | `source_url` | Required for creation; valid URL format                    |
 | `status`     | Must be `draft`, `pending`, `approved`, or `rejected`      |
-| `reason`     | Required for bulk reject; minimum 10 characters            |
+| `reason`     | Required for bulk reject; 10--2000 characters after trimming |
 | `ids`        | Bulk: 1--100 non-empty unique strings                      |
 | `action`     | History filter: valid audit action types only              |
+| `review_notes` | Required when Review Item or Update Item rejects an item, or when Update Item sends it for an item that stays rejected; 10--2000 characters after trimming |
 
 ## Error Codes
 

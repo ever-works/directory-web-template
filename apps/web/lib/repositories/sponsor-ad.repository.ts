@@ -1,8 +1,15 @@
 import 'server-only';
-import { and, eq, desc, asc, count, like, or, sql, SQL } from 'drizzle-orm';
+import { and, eq, desc, asc, count, gt, isNull, like, lte, or, sql, SQL } from 'drizzle-orm';
 import { db } from '@/lib/db/drizzle';
 import { sponsorAds, users, SponsorAdStatus, type SponsorAd, type NewSponsorAd } from '@/lib/db/schema';
-import type { SponsorAdListOptions, SponsorAdStats, SponsorAdWithUser, SponsorWithItem } from '@/lib/types/sponsor-ad';
+import type {
+	SponsorAdListOptions,
+	SponsorAdStats,
+	SponsorAdWithUser,
+	PublicSponsorWithItem
+} from '@/lib/types/sponsor-ad';
+import { toPublicSponsorAd } from '@/lib/sponsor-ads/public-sponsor-ad';
+import { newSponsorAdRow } from '@/lib/sponsor-ads/new-sponsor-ad-row';
 import { getCachedItems, type ItemData } from '@/lib/content';
 import { getTenantId } from '@/lib/auth/tenant';
 
@@ -106,17 +113,13 @@ export async function getSponsorAdsByUserId(userId: string): Promise<SponsorAd[]
 }
 
 /**
- * Get active sponsor ads (for display)
+ * Get active sponsor ads (for display): active AND inside the paid window (not past `endDate`).
  */
 export async function getActiveSponsorAds(limit?: number): Promise<SponsorAd[]> {
 	const tenantId = await getTenantId();
 	if (!tenantId) throw new Error('Tenant ID not found');
 
-	const query = db
-		.select()
-		.from(sponsorAds)
-		.where(and(eq(sponsorAds.status, SponsorAdStatus.ACTIVE), eq(sponsorAds.tenantId, tenantId)))
-		.orderBy(desc(sponsorAds.createdAt));
+	const query = db.select().from(sponsorAds).where(liveSponsorAdFilter(tenantId)).orderBy(desc(sponsorAds.createdAt));
 
 	if (limit && limit > 0) {
 		return await query.limit(limit);
@@ -126,10 +129,24 @@ export async function getActiveSponsorAds(limit?: number): Promise<SponsorAd[]> 
 }
 
 /**
- * Get active sponsor ads with their associated item data
- * This performs a server-side join between sponsor ads and items
+ * SQL form of `isSponsorAdWithinPaidWindow` (lib/sponsor-ads/live-window.ts): active, and not
+ * past its end date. Keep the two in step.
  */
-export async function getActiveSponsorAdsWithItems(limit?: number): Promise<SponsorWithItem[]> {
+function liveSponsorAdFilter(tenantId: string, now: Date = new Date()): SQL | undefined {
+	return and(
+		eq(sponsorAds.status, SponsorAdStatus.ACTIVE),
+		eq(sponsorAds.tenantId, tenantId),
+		or(isNull(sponsorAds.endDate), gt(sponsorAds.endDate, now))
+	);
+}
+
+/**
+ * Get active sponsor ads with their associated item data
+ * This performs a server-side join between sponsor ads and items.
+ * Public (`GET /api/sponsor-ads` needs no session): each row goes through
+ * `toPublicSponsorAd`, so user, payment and review ids never leave the server.
+ */
+export async function getActiveSponsorAdsWithItems(limit?: number): Promise<PublicSponsorWithItem[]> {
 	const sponsors = await getActiveSponsorAds(limit);
 
 	if (sponsors.length === 0) {
@@ -141,7 +158,7 @@ export async function getActiveSponsorAdsWithItems(limit?: number): Promise<Spon
 	const itemsMap = new Map<string, ItemData>(items.map((item) => [item.slug, item]));
 
 	return sponsors.map((sponsor) => ({
-		sponsor,
+		sponsor: toPublicSponsorAd(sponsor),
 		item: itemsMap.get(sponsor.itemSlug) || null
 	}));
 }
@@ -246,17 +263,15 @@ export async function getSponsorAdsPaginated(options: SponsorAdListOptions = {})
 // ######################### Write Operations #########################
 
 /**
- * Create a new sponsor ad
+ * Create a new sponsor ad, filed under the current tenant (a `tenantId` in `data` is ignored).
+ * Every reader filters by that tenant, so checkout, the owner's list, the admin review queue
+ * and the expiry sweep find the ad as soon as it is created.
  */
 export async function createSponsorAd(data: NewSponsorAd): Promise<SponsorAd> {
-	const result = await db
-		.insert(sponsorAds)
-		.values({
-			...data,
-			createdAt: new Date(),
-			updatedAt: new Date()
-		})
-		.returning();
+	const tenantId = await getTenantId();
+	if (!tenantId) throw new Error('Tenant ID not found');
+
+	const result = await db.insert(sponsorAds).values(newSponsorAdRow(data, tenantId)).returning();
 
 	return result[0];
 }
@@ -332,6 +347,36 @@ export async function expireSponsorAd(id: string): Promise<SponsorAd | null> {
 		.returning();
 
 	return result[0] || null;
+}
+
+/**
+ * Set every `active` ad of the current tenant whose paid window has closed (`end_date <= now`)
+ * to `expired`, and return the rows it changed. SQL form of `isSponsorAdDueForExpiry`
+ * (lib/sponsor-ads/live-window.ts): an ad with no end date is left alone, as it is still shown.
+ *
+ * Run daily by the subscription-expiration job (see `runSponsorAdExpirySweep`). Until it runs,
+ * readers apply the paid window themselves (`liveSponsorAdFilter`, `hasActiveSponsorAdForItem`).
+ * A paid renewal still applies to an `expired` ad (`sponsorAdRenewalDecision`), so a payment
+ * that lands after the sweep makes the ad `active` again.
+ */
+export async function expireEndedSponsorAds(now: Date = new Date()): Promise<SponsorAd[]> {
+	const tenantId = await getTenantId();
+	if (!tenantId) throw new Error('Tenant ID not found');
+
+	return await db
+		.update(sponsorAds)
+		.set({
+			status: SponsorAdStatus.EXPIRED,
+			updatedAt: now
+		})
+		.where(
+			and(
+				eq(sponsorAds.status, SponsorAdStatus.ACTIVE),
+				eq(sponsorAds.tenantId, tenantId),
+				lte(sponsorAds.endDate, now)
+			)
+		)
+		.returning();
 }
 
 /**
@@ -500,9 +545,12 @@ export async function hasPendingSponsorAdForItem(userId: string, itemSlug: strin
 }
 
 /**
- * Check if user has active sponsor ad for an item
+ * Check if user has an active sponsor ad for an item that is still inside its paid window (the
+ * rule of `liveSponsorAdFilter`). An ad whose end date has passed no longer blocks a new
+ * sponsorship, even before the daily sweep (`expireEndedSponsorAds`) sets it to `expired`.
  */
 export async function hasActiveSponsorAdForItem(userId: string, itemSlug: string): Promise<boolean> {
+	const now = new Date();
 	const result = await db
 		.select({ count: count() })
 		.from(sponsorAds)
@@ -510,7 +558,8 @@ export async function hasActiveSponsorAdForItem(userId: string, itemSlug: string
 			and(
 				eq(sponsorAds.userId, userId),
 				eq(sponsorAds.itemSlug, itemSlug),
-				eq(sponsorAds.status, SponsorAdStatus.ACTIVE)
+				eq(sponsorAds.status, SponsorAdStatus.ACTIVE),
+				or(isNull(sponsorAds.endDate), gt(sponsorAds.endDate, now))
 			)
 		);
 
