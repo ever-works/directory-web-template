@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { Category, ItemData } from "./content";
+import { itemMatchesSearch, parseSearchTerms } from "./utils/item-search";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -195,12 +196,10 @@ export function filterItems(
   }
 
   // Filter by search term
-  if (searchTerm && searchTerm.trim()) {
-    const searchLower = searchTerm.toLowerCase().trim();
-    filtered = filtered.filter(item =>
-      item.name.toLowerCase().includes(searchLower) ||
-      item.description?.toLowerCase().includes(searchLower)
-    );
+  // (every word must match the name, description, category or tags; accents and case ignored)
+  const searchTerms = parseSearchTerms(searchTerm);
+  if (searchTerms.length > 0) {
+    filtered = filtered.filter(item => itemMatchesSearch(item, searchTerms));
   }
 
   // Filter by selected tags
