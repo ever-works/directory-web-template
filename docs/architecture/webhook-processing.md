@@ -275,8 +275,10 @@ All three providers detect sponsor ad subscriptions via metadata and route them 
 | Action | Function | Description |
 |--------|----------|-------------|
 | Payment confirmed | `handleSponsorAdActivation()` | Sets ad status to pending review |
-| Subscription cancelled | `handleSponsorAdCancellation()` | Cancels the sponsor ad |
-| Payment renewed | `handleSponsorAdRenewal()` | Extends the ad end date |
+| Subscription cancelled | `handleSponsorAdCancellation()` | Cancels the sponsor ad (Stripe: only when the deleted subscription is the ad's current one) |
+| Payment renewed | `handleSponsorAdRenewal()` | Extends the ad end date (Stripe: a renewal subscription's invoice also becomes the ad's subscription) |
+
+The Stripe handlers live in `lib/payment/sponsor-ad-webhook.ts` and take the sponsor-ad service, so they are unit-tested without the database.
 
 ## Best Practices
 
