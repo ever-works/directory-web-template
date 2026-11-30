@@ -21,6 +21,7 @@ import {
 	FiTrash2,
 } from 'react-icons/fi';
 import { Submission, SubmissionStatusBadge } from './submission-item';
+import { SubmissionPaymentStatusLine } from './submission-payment-status';
 import { cn } from '@/lib/utils';
 
 export interface SubmissionDetailModalProps {
@@ -87,6 +88,8 @@ export function SubmissionDetailModal({
 							</h3>
 							<SubmissionStatusBadge status={submission.status} className="shrink-0" />
 						</div>
+
+						<SubmissionPaymentStatusLine payment={submission.payment} />
 
 						<DetailSection label={t('DESCRIPTION')}>
 							<p className="text-sm leading-relaxed text-gray-700 dark:text-gray-300">

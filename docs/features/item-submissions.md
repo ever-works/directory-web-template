@@ -237,6 +237,12 @@ Additional plan-gated features for submissions:
 | Instant review | No | No | Yes |
 | Review time (days) | 7 | 3 | 1 |
 
+## Paying for a Standard or Premium submission
+
+On step 2 of `/submit`, the Standard and Premium cards offer **Pay now** or **Pay later**, and the review step shows the plan and the choice. The wizard sends them as `plan` and `payment_flow` with `POST /api/client/items`; they are stored in the `item_submission_plans` table, keyed by the item slug ([spec 066](../spec/066-submission-payment-timing/spec.md)).
+
+Paying means buying the plan's subscription through the checkout `/pricing` already runs, so a submission is paid when the submitter's current plan is the plan picked or a higher one. With **Pay now** the submitter goes to that checkout right after submitting, and the submission waits in the review queue like any other. With **Pay later** nothing is asked until an admin approves it; the submissions list then shows "Awaiting payment" with a "Pay Now" link. Admins see the same state in the items list. Free submissions, and requests sent without these fields, behave as before.
+
 ## Submission Workflow
 
 1. **User submits** -- Fills out the multi-step submission form
@@ -247,6 +253,10 @@ Additional plan-gated features for submissions:
 6. **Status: Approved/Rejected** -- User sees updated status in their dashboard
 7. **Edit** -- Users can edit submissions (within plan modification limits)
 8. **Delete** -- Users can delete their own submissions with confirmation dialog
+
+### Signing in from the plan step
+
+`/submit` is open to signed-out visitors, but `POST /api/client/items` needs a session. A signed-out visitor who clicks a plan on step 2 gets the sign-in dialog. Before it opens, the wizard saves what they typed and the plan they clicked in the tab's session storage (`lib/submit/submit-draft.ts`), and the dialog sends them back to `/submit` instead of `/client/dashboard`. Once they are signed in, the wizard restores the draft on step 2 with that plan selected (`hooks/use-submit-draft.ts`). The draft is read once and kept for at most an hour. It needs the tab's session storage: when the browser blocks it, or the stored draft cannot be read, the visitor comes back to an empty step 1. Creating an account from the dialog's "Sign up" link still ends on the dashboard; opening `/submit` again in the same tab within the hour brings the draft back.
 
 ## Internationalization
 

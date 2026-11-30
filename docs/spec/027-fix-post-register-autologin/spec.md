@@ -71,6 +71,59 @@ a `useRef` flag so the effect can call `signIn` **at most once** per
 form submission. The previous re-fire causing `TypeError: Failed to
 fetch` cannot happen anymore.
 
+The flag holds the action result it fired for (T-2839). It used to be a
+boolean that a refused `signIn` reset to `false` "to allow a retry on
+resubmit", but the effect's identity-unstable dependencies re-ran it at
+once, so a refused callback (for example a spent password budget) made
+the form post to `/api/auth/callback/credentials` in a loop (66 requests
+in about six seconds in `next dev`) while the error flickered. Now a failure leaves the flag
+set; a new submission brings a new action result (the effect also
+depends on `state` itself), and only that fires `signIn` again.
+
+When that `signIn` fails (the callback refuses the sign-in, or the
+request fails), the form shows `SESSION_REFRESH_FAILED` and stays put.
+Since T-2845 it treats that as a failed sign-in: the green "Login
+Successful! — Redirecting..." (or "Account Created Successfully!")
+banner and the "Signed in!" (or "Account created!") button label read
+`hasSucceeded` (the action's `success` with no `authSyncError`) instead
+of `success` alone, so the user sees only the error and the normal
+"Sign In" (or "Register") button, and can submit again. The 2FA "resend
+code" link unblocks the same way, so a code that expired between the
+action and the callback can be replaced. Covered by
+`apps/web-e2e/tests/auth/signin-session-setup-failure.spec.ts`.
+
+That error belongs to the one action result whose session could not be
+set up. Since T-2851 the form keeps it with that `state` and shows it
+only while that result is current, so the next answer replaces it: a
+resubmission the action refuses (a wrong password) shows only its own
+error instead of showing it under the stale "Unable to refresh your
+session" message. The error is not cleared on submit: while the next
+submission is pending the accepted result is still current, and without
+the error the form would show the success banner and "Signed in!" for
+it. Same spec file.
+
+The submit button does not wait for the `signIn` that follows an
+accepted submission, so a second accepted submission can make a new
+result current while the first one's `signIn` is still pending. A
+session-setup failure is recorded only while the result it was raised
+for is still the current one (a ref holds the current `state`). If the
+older `signIn` fails after the newer one, it used to replace the newer
+result's error: the form then had no error for the current result and
+showed "Login Successful!" and "Signed in!" with no session. Same spec
+file.
+
+The action result goes to the browser and stays in `useActionState`,
+so it never carries the password back (T-2855). The success result
+returns only the email, and the form keeps the typed password in its
+own `pendingPassword` state. The error results of `signInAction` and
+`signUp` are built by `authFormErrorState` (`apps/web/lib/auth/auth-form-error-state.ts`),
+which copies only `email`, `name` and `authProvider` from the form,
+the fields the form fills in again. Before T-2855 every error result
+spread the whole form (`...data`), so it carried the password, the 2FA
+code and the captcha token. Covered by
+`apps/web/lib/auth/__tests__/auth-error-results-no-password.spec.ts` and the
+taken-email case of `apps/web-e2e/tests/auth/register.spec.ts`.
+
 ## Files touched
 
 - `apps/web/app/[locale]/auth/actions.ts` — `signUp` calls

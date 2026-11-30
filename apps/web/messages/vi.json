@@ -45,6 +45,8 @@
 		"BACK_TO_TOP": "Về đầu trang"
 	},
 	"common": {
+		"PAGINATION_LABEL": "Phân trang",
+		"PAGINATION_PAGE_OF": "Trang <num>{current}</num> trên <num>{total}</num>",
 		"DEMO_BANNER_TEXT": "Bạn đang sử dụng tài khoản demo. Bạn thấy phần mềm của chúng tôi hữu ích?",
 		"DEMO_BANNER_SIGN_UP": "Nhấp vào đây để đăng ký và bắt đầu sử dụng miễn phí!",
 		"FAQ": "Câu hỏi thường gặp",
@@ -911,6 +913,7 @@
 			"TOAST_SUBMIT_SUCCESS": "Đã gửi mục thành công!",
 			"TOAST_SUBMIT_FAILED": "Gửi mục thất bại",
 			"TOAST_SUBMIT_ERROR": "Lỗi khi gửi biểu mẫu. Vui lòng thử lại.",
+			"TOAST_PAYMENT_DUE": "Đã lưu bài gửi. Hoàn tất thanh toán để được xét duyệt ưu tiên.",
 			"TITLE": "Hãy cho chúng tôi biết về sản phẩm của bạn",
 			"DESCRIPTION": "Chia sẻ những chi tiết sẽ giúp người dùng khám phá và hiểu được sản phẩm tuyệt vời của bạn",
 			"STEP_INDICATOR": "Bước {bước} trên 3 · Chi tiết sản phẩm",
@@ -3399,6 +3402,7 @@
 			"PLEASE_COMPLETE_VERIFICATION": "Vui lòng hoàn thành xác minh bảo mật",
 			"LOGIN_FAILED": "Đăng nhập thất bại",
 			"ACCOUNT_NOT_FOUND": "Không tìm thấy tài khoản với địa chỉ email này. Vui lòng kiểm tra email hoặc tạo tài khoản mới.",
+			"EMAIL_ALREADY_REGISTERED": "Đã có tài khoản với địa chỉ email này. Vui lòng đăng nhập hoặc đặt lại mật khẩu.",
 			"INVALID_PASSWORD": "Mật khẩu không hợp lệ. Vui lòng kiểm tra mật khẩu và thử lại.",
 			"PROFILE_NOT_FOUND": "Không tìm thấy hồ sơ tài khoản. Vui lòng liên hệ hỗ trợ.",
 			"GENERIC_ERROR_MESSAGE": "Đã xảy ra lỗi. Vui lòng thử lại.",
@@ -3829,6 +3833,9 @@
 			"STATUS_PENDING": "Đang chờ",
 			"STATUS_REJECTED": "Bị từ chối",
 			"STATUS_DRAFT": "Bản nháp",
+			"PAYMENT_DUE": "Chờ thanh toán",
+			"PAYMENT_AFTER_APPROVAL": "Thanh toán sau khi duyệt",
+			"PAYMENT_PAID": "Đã thanh toán",
 			"STATUS_OPTIONS": {
 				"approved": "Đã duyệt",
 				"pending": "Đang chờ",

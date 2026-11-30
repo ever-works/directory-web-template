@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ItemRepository } from '@/lib/repositories/item.repository';
-import { UpdateItemRequest } from '@/lib/types/item';
+import { ITEM_STATUSES, UpdateItemRequest } from '@/lib/types/item';
 import { getLocationEnabled } from '@/lib/utils/settings';
 import { getLocationIndexService } from '@/lib/services/location';
 import { safeErrorResponse } from '@/lib/utils/api-error';
 import { checkAdminAuth, requireAdminSession } from '@/lib/auth/admin-guard';
+import { isItemStatus, reviewNotesRuleForUpdate, validateReviewNotes } from '@/lib/utils/review-notes';
+import { invalidateContentCaches } from '@/lib/cache-invalidation';
 
 const itemRepository = new ItemRepository();
 
@@ -132,7 +134,7 @@ export async function GET(
  *   put:
  *     tags: ["Admin - Items"]
  *     summary: "Update item"
- *     description: "Updates a specific item's properties including name, description, categories, tags, status, and other metadata. All fields are optional and only provided fields will be updated. Requires admin privileges."
+ *     description: "Updates a specific item's properties including name, description, categories, tags, status, and other metadata. All fields are optional and only provided fields will be updated. status must be one of draft, pending, approved or rejected, matched exactly. Setting status to 'rejected' on an item that is not already rejected needs a review_notes reason (minimum 10 characters after trimming), like POST /api/admin/items/{id}/review, and so does sending review_notes for an item that stays rejected, so its reason cannot be blanked or shortened. Other edits of an item that is already rejected need no reason. Requires admin privileges."
  *     security:
  *       - sessionAuth: []
  *     parameters:
@@ -195,8 +197,12 @@ export async function GET(
  *               status:
  *                 type: string
  *                 enum: ["draft", "pending", "approved", "rejected"]
- *                 description: "Item status"
+ *                 description: "Item status, matched exactly. Any other value answers 400."
  *                 example: "approved"
+ *               review_notes:
+ *                 type: string
+ *                 description: "Review notes the submitter reads, trimmed. Required (minimum 10 characters after trimming) when status changes the item to 'rejected', and whenever it is sent for an item that stays rejected (no status, or status 'rejected'), as it replaces the reason; optional otherwise. Maximum 2000 characters after trimming. A blank note on an item that does not end up rejected is stored as no note."
+ *                 example: "The source URL does not lead to the product described."
  *     responses:
  *       200:
  *         description: "Item updated successfully"
@@ -231,6 +237,19 @@ export async function GET(
  *                 created_at: "2024-01-20T10:30:00.000Z"
  *                 updated_at: "2024-01-20T16:45:00.000Z"
  *               message: "Item updated successfully"
+ *       400:
+ *         description: "Bad request - status not one of draft, pending, approved or rejected; review_notes missing or short for an item that ends up rejected, not a string, or too long"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Rejection reason is required (minimum 10 characters)"
  *       401:
  *         description: "Unauthorized - Admin access required"
  *         content:
@@ -288,12 +307,51 @@ export async function PUT(
       ...body,
     };
 
+    // status is stored as sent, so only an ITEM_STATUSES value, matched exactly ('Rejected' would also skip the
+    // reason rule below)
+    if (body?.status !== undefined && !isItemStatus(body.status)) {
+      return NextResponse.json(
+        { success: false, error: `status must be one of: ${Object.values(ITEM_STATUSES).join(', ')}` },
+        { status: 400 }
+      );
+    }
+
+    // Rejecting an item here is a review decision its submitter reads, so it needs the same reason as
+    // POST /api/admin/items/{id}/review, and review_notes sent for an item that stays rejected replaces that
+    // reason, so it needs one too. Other edits of an item that is already rejected do not.
+    // Soft-deleted items included, as itemRepository.update reads them too.
+    const notesSent = body?.review_notes !== undefined;
+    let storedStatus: string | undefined;
+    if (body?.status === ITEM_STATUSES.REJECTED || notesSent) {
+      const existing = await itemRepository.findById(resolvedParams.id, true);
+      if (!existing) {
+        return NextResponse.json(
+          { success: false, error: "Item not found" },
+          { status: 404 }
+        );
+      }
+      storedStatus = existing.status;
+    }
+
+    // review_notes is trimmed and bounded whenever it is sent ('approved' = the note is optional)
+    const notesRule = reviewNotesRuleForUpdate({ storedStatus, sentStatus: body?.status, notesSent });
+    if (notesRule) {
+      const notesResult = validateReviewNotes(notesRule, body.review_notes);
+      if (!notesResult.ok) {
+        return NextResponse.json({ success: false, error: notesResult.error }, { status: 400 });
+      }
+      updateData.review_notes = notesResult.notes;
+    }
+
     // Pass audit user context for logging
     const auditUser = session.user.id
       ? { id: session.user.id, name: session.user.name ?? session.user.email ?? undefined }
       : undefined;
 
     const item = await itemRepository.update(resolvedParams.id, updateData, auditUser);
+
+    // The public listing is kept in memory (lib/content.ts fetchItems): clear it so the change shows at once
+    await invalidateContentCaches();
 
     // Direct CRM sync: blocks response but with retry/timeout (non-blocking for DB)
     const crmEnabled = process.env.TWENTY_CRM_ENABLED !== 'false';
@@ -472,6 +530,9 @@ export async function DELETE(
       : undefined;
 
     await itemRepository.delete(resolvedParams.id, auditUser);
+
+    // The public listing is kept in memory (lib/content.ts fetchItems): clear it so the item leaves it at once
+    await invalidateContentCaches();
 
     // Location Index: Remove item from index (non-blocking)
     if (getLocationEnabled()) {

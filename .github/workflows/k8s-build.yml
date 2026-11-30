@@ -103,5 +103,13 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}${{ matrix.suffix }}:${{ steps.t.outputs.tag }}
             ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}${{ matrix.suffix }}:sha-${{ github.sha }}
+          # No provenance / SBOM attestation. In a public repository this action
+          # attaches a max-mode provenance attestation by default, and that mode
+          # records every build-arg value above (the npm cache address included)
+          # in an artifact anyone who can pull the image can read. Turning both
+          # off changes nothing in the image itself: the tags then name the image
+          # manifest instead of an index that wraps it with the attestation.
+          provenance: false
+          sbom: false
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}${{ matrix.suffix }}:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}${{ matrix.suffix }}:buildcache,mode=max

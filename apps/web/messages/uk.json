@@ -45,6 +45,8 @@
 		"BACK_TO_TOP": "Угору"
 	},
 	"common": {
+		"PAGINATION_LABEL": "Посторінкова навігація",
+		"PAGINATION_PAGE_OF": "Сторінка <num>{current}</num> з <num>{total}</num>",
 		"DEMO_BANNER_TEXT": "Ви використовуєте демо-обліковий запис. Вважаєте наше програмне забезпечення корисним?",
 		"DEMO_BANNER_SIGN_UP": "Натисніть тут, щоб зареєструватися та почати користуватися безкоштовно!",
 		"FAQ": "Часті запитання",
@@ -833,6 +835,7 @@
 			"TOAST_SUBMIT_SUCCESS": "Елемент успішно надіслано!",
 			"TOAST_SUBMIT_FAILED": "Не вдалося надіслати елемент",
 			"TOAST_SUBMIT_ERROR": "Помилка під час надсилання форми. Спробуйте ще раз.",
+			"TOAST_PAYMENT_DUE": "Заявку збережено. Завершіть оплату для пріоритетної перевірки.",
 			"TITLE": "Tell Us About Your Product",
 			"DESCRIPTION": "Share the details that will help users discover and understand your amazing product",
 			"STEP_INDICATOR": "Step {step} of 3 · Product Details",
@@ -3367,6 +3370,7 @@
 			"PLEASE_COMPLETE_VERIFICATION": "Будь ласка, пройдіть перевірку безпеки",
 			"LOGIN_FAILED": "Помилка входу",
 			"ACCOUNT_NOT_FOUND": "Обліковий запис з цією електронною адресою не знайдено. Будь ласка, перевірте email або створіть новий обліковий запис.",
+			"EMAIL_ALREADY_REGISTERED": "Обліковий запис з цією електронною адресою вже існує. Будь ласка, увійдіть або скиньте пароль.",
 			"INVALID_PASSWORD": "Невірний пароль. Будь ласка, перевірте пароль і спробуйте знову.",
 			"PROFILE_NOT_FOUND": "Профіль облікового запису не знайдено. Будь ласка, зверніться до служби підтримки.",
 			"GENERIC_ERROR_MESSAGE": "Виникла помилка. Будь ласка, спробуйте ще раз.",
@@ -3775,6 +3779,9 @@
 			"STATUS_PENDING": "На розгляді",
 			"STATUS_REJECTED": "Відхилено",
 			"STATUS_DRAFT": "Чернетка",
+			"PAYMENT_DUE": "Очікує оплати",
+			"PAYMENT_AFTER_APPROVAL": "Оплата після схвалення",
+			"PAYMENT_PAID": "Оплачено",
 			"STATUS_OPTIONS": {
 				"approved": "Схвалено",
 				"pending": "На розгляді",

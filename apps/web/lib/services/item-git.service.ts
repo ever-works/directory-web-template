@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import * as path from 'node:path';
 import * as yaml from 'yaml';
 import { ItemData, CreateItemRequest, UpdateItemRequest, ReviewRequest } from '@/lib/types/item';
@@ -6,6 +7,7 @@ import type { ItemExportData } from '@/lib/types/item-import-export';
 import { getLocationIndexService } from './location/location-index.service';
 import { isContentGitRemoteDisabled } from './content-git-offline';
 import { siteGitAuthCallbacks } from '@/lib/git/site-git-token';
+import { stageWorkTreeChanges } from '@/lib/git/stage-work-tree-changes';
 
 // Helper function to format date in the expected format for YAML files
 function formatDateForYaml(date: Date = new Date()): string {
@@ -131,6 +133,25 @@ export class ItemGitService {
     }
   }
 
+  /**
+   * Stats one entry of the data folder for readItems and readItemsRaw. An entry it cannot stat
+   * answers null, so the read skips it and still returns the other items, instead of one entry
+   * making the whole read answer no items (T-2873). ENOENT is a normal skip: a hard delete removed
+   * the folder after the listing, or the entry is a link to nothing.
+   */
+  private async statDataEntry(entryPath: string): Promise<Stats | null> {
+    try {
+      return await fs.stat(entryPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        console.warn(`⚠️ Skipping ${entryPath}: it is gone or links to nothing`);
+      } else {
+        console.warn(`⚠️ Could not read item entry ${entryPath}:`, error);
+      }
+      return null;
+    }
+  }
+
   async readItems(includeDeleted: boolean = false): Promise<ItemData[]> {
     try {
       const dataDir = path.join(this.config.dataDir, 'data');
@@ -149,9 +170,9 @@ export class ItemGitService {
 
       for (const itemDir of itemDirs) {
         const itemDirPath = path.join(dataDir, itemDir);
-        const itemDirStat = await fs.stat(itemDirPath);
+        const itemDirStat = await this.statDataEntry(itemDirPath);
 
-        if (itemDirStat.isDirectory()) {
+        if (itemDirStat?.isDirectory()) {
           const itemFile = path.join(itemDirPath, `${itemDir}.yml`);
 
           try {
@@ -177,6 +198,7 @@ export class ItemGitService {
               reviewed_at: item.reviewed_at || item.updated_at || formatDateForYaml(),
               review_notes: item.review_notes,
               deleted_at: item.deleted_at, // Include soft delete timestamp
+              price: item.price, // Spec 064: kept so an admin write does not drop it
               // Parse location data if present
               location: item.location ? {
                 address: item.location.address,
@@ -258,6 +280,7 @@ export class ItemGitService {
           reviewed_at: item.reviewed_at || item.updated_at || formatDateForYaml(),
           review_notes: item.review_notes,
           deleted_at: item.deleted_at,
+          price: item.price, // Spec 064: kept so an admin write does not drop it
           collections: Array.isArray(item.collections) ? item.collections : (item.collections ? [item.collections] : []),
           // Parse location data if present
           location: item.location ? {
@@ -309,9 +332,9 @@ export class ItemGitService {
 
       for (const itemDir of itemDirs) {
         const itemDirPath = path.join(dataDir, itemDir);
-        const itemDirStat = await fs.stat(itemDirPath);
+        const itemDirStat = await this.statDataEntry(itemDirPath);
 
-        if (itemDirStat.isDirectory()) {
+        if (itemDirStat?.isDirectory()) {
           const itemFile = path.join(itemDirPath, `${itemDir}.yml`);
 
           try {
@@ -337,6 +360,7 @@ export class ItemGitService {
               reviewed_at: item.reviewed_at || item.updated_at || formatDateForYaml(),
               review_notes: item.review_notes,
               deleted_at: item.deleted_at,
+              price: item.price,
               location: item.location ? {
                 address: item.location.address,
                 city: item.location.city,
@@ -449,6 +473,11 @@ export class ItemGitService {
         itemData.location = item.location;
       }
 
+      // Spec 064: an item's price (display text) survives every admin write
+      if (item.price !== undefined && item.price !== null && item.price !== '') {
+        itemData.price = item.price;
+      }
+
       // Include extra YAML fields (brand, brand_logo_url, images, markdown)
       const extItem = item as ItemData & { brand?: string; brand_logo_url?: string; images?: string[]; markdown?: string };
       if (extItem.brand) itemData.brand = extItem.brand;
@@ -478,12 +507,8 @@ export class ItemGitService {
       const git = (await import('isomorphic-git')).default;
       const http = (await import('isomorphic-git/http/node')).default;
 
-      // Add all changes
-      await git.add({
-        fs,
-        dir: this.config.dataDir,
-        filepath: '.',
-      });
+      // Stage all changes, deleted files included (git.add on '.' left a deleted item in the commit)
+      await stageWorkTreeChanges({ fs, dir: this.config.dataDir });
 
       // Commit changes
       const committer = this.getCommitter();
@@ -520,10 +545,10 @@ export class ItemGitService {
     }
   }
 
+  /** Syncs the item's location index row: indexed when approved, not deleted and located, removed otherwise. */
   private indexLocationAsync(item: ItemData): void {
     const indexService = getLocationIndexService();
     if (!indexService.isEnabled()) return;
-    if (!item.location) return;
     indexService.indexItem(item).catch((err) => {
       console.error(`⚠️ Failed to index location for ${item.slug}:`, err);
     });
@@ -646,6 +671,8 @@ export class ItemGitService {
     };
 
     await this.writeItem(updatedItem);
+    // The status decides whether the item's location is public
+    this.indexLocationAsync(updatedItem);
     return updatedItem;
   }
 
@@ -886,12 +913,8 @@ export class ItemGitService {
       const git = (await import('isomorphic-git')).default;
       const http = (await import('isomorphic-git/http/node')).default;
 
-      // Add all changes
-      await git.add({
-        fs,
-        dir: this.config.dataDir,
-        filepath: '.',
-      });
+      // Stage all changes, deleted files included
+      await stageWorkTreeChanges({ fs, dir: this.config.dataDir });
 
       // Commit changes
       const committer = this.getCommitter();
