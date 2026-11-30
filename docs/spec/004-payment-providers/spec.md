@@ -75,9 +75,13 @@ processed my payment.
       and the expiry sweep find it at once. A `tenantId` passed by a caller is ignored.
       Rule: `newSponsorAdRow` in `apps/web/lib/sponsor-ads/new-sponsor-ad-row.ts`.
 - [x] AC-11: A Stripe renewal (a new subscription, `type: 'sponsor_ad_renewal'`) that
-      renews a sponsor ad becomes the ad's subscription (and customer), so the in-app
-      cancel stops the subscription that bills now. A deleted subscription cancels the ad
-      only when it is the ad's current one, or when the ad stores none; the deletion of a
+      renews a sponsor ad becomes the ad's subscription (and customer), and its provider
+      becomes the ad's `paymentProvider` (a renewal is bought through the site's current
+      provider, which may not be the one the ad was first bought through), so the in-app
+      cancel stops the subscription that bills now, through the provider that bills it
+      (T-2962). A first purchase's cycle invoice changes none of these. A deleted
+      subscription cancels the ad only when it is the ad's current one, or when the ad
+      stores none; the deletion of a
       subscription a renewal replaced is acknowledged and logged with both ids. Rules:
       `renewalBillingUpdate` and `sponsorAdSubscriptionDeletionDecision` in
       `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
@@ -95,9 +99,10 @@ processed my payment.
 - [x] AC-13: On Polar, a renewal subscription (`type: 'sponsor_ad_renewal'` on a sponsor-ad
       product) is a sponsor-ad subscription, never a plan subscription: no plan row and no
       plan email for any of its events. Its creation confirms nothing (the ad is active or
-      expired), its paid payment renews the ad and stores that subscription and its customer
-      on the ad (as AC-11), and a Polar cancellation cancels the ad only when the cancelled
-      subscription is the ad's current one, or the ad stores none. An update or a failed
+      expired), its paid payment renews the ad and stores that subscription, its customer
+      and `polar` as its provider on the ad (as AC-11), and a Polar cancellation cancels
+      the ad only when the cancelled subscription is the ad's current one, or the ad
+      stores none. An update or a failed
       payment of any sponsor-ad subscription is acknowledged without changes. A renewal
       marker on a plan product stays the plan subscription it pays for (spec 065). Polar's
       paid payment is `order.paid` (Q-004b): the router sends it to the sponsor-ad handlers

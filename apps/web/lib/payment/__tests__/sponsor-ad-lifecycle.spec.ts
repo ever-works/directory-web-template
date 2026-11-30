@@ -119,34 +119,87 @@ test('a deletion that names no subscription cannot cancel an ad that stores one'
 });
 
 test('a renewal stores the renewal subscription and its customer, and names the id it replaces', () => {
-	assert.deepEqual(renewalBillingUpdate('sub_first', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }), {
-		fields: { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' },
-		replacedSubscriptionId: 'sub_first'
-	});
+	assert.deepEqual(
+		renewalBillingUpdate('sub_first', {
+			subscriptionId: 'sub_renewal',
+			customerId: 'cus_renewal',
+			paymentProvider: 'stripe'
+		}),
+		{
+			fields: { subscriptionId: 'sub_renewal', customerId: 'cus_renewal', paymentProvider: 'stripe' },
+			replacedSubscriptionId: 'sub_first'
+		}
+	);
 });
 
 test('a renewal of an ad without a stored subscription, or by the same one, replaces nothing', () => {
 	for (const stored of [null, undefined, '', 'sub_renewal']) {
 		assert.deepEqual(
-			renewalBillingUpdate(stored, { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }),
-			{ fields: { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }, replacedSubscriptionId: null },
+			renewalBillingUpdate(stored, {
+				subscriptionId: 'sub_renewal',
+				customerId: 'cus_renewal',
+				paymentProvider: 'stripe'
+			}),
+			{
+				fields: { subscriptionId: 'sub_renewal', customerId: 'cus_renewal', paymentProvider: 'stripe' },
+				replacedSubscriptionId: null
+			},
 			String(stored)
 		);
 	}
-	// No customer on the invoice: only the subscription is written.
-	assert.deepEqual(renewalBillingUpdate('sub_first', { subscriptionId: 'sub_renewal', customerId: null }), {
-		fields: { subscriptionId: 'sub_renewal' },
-		replacedSubscriptionId: 'sub_first'
-	});
+	// No customer on the invoice: only the subscription and its provider are written.
+	assert.deepEqual(
+		renewalBillingUpdate('sub_first', {
+			subscriptionId: 'sub_renewal',
+			customerId: null,
+			paymentProvider: 'stripe'
+		}),
+		{ fields: { subscriptionId: 'sub_renewal', paymentProvider: 'stripe' }, replacedSubscriptionId: 'sub_first' }
+	);
 });
 
 test('a renewal that names no subscription leaves the stored billing alone', () => {
-	for (const renewal of [undefined, null, {}, { subscriptionId: '  ', customerId: 'cus_renewal' }]) {
+	for (const renewal of [
+		undefined,
+		null,
+		{ paymentProvider: 'stripe' as const },
+		{ subscriptionId: '  ', customerId: 'cus_renewal', paymentProvider: 'stripe' as const }
+	]) {
 		assert.deepEqual(
 			renewalBillingUpdate('sub_first', renewal),
 			{ fields: {}, replacedSubscriptionId: null },
 			JSON.stringify(renewal)
 		);
+	}
+});
+
+// T-2962: a renewal is bought through the site's CURRENT provider, which may not be the one the ad
+// was first bought through. The renewal stored its subscription but left the ad's paymentProvider
+// as it was, and the in-app cancel (sponsor-ad-subscription.ts) asks the ad's stored provider: an
+// ad bought through LemonSqueezy and renewed through Stripe asked LemonSqueezy to cancel a Stripe
+// subscription, the call failed, the ad stayed active and Stripe kept billing.
+
+test('a renewal stores the provider that bills the renewal subscription, not the one the ad was bought through', () => {
+	assert.deepEqual(
+		renewalBillingUpdate('ls_sub_first', {
+			subscriptionId: 'sub_renewal',
+			customerId: 'cus_renewal',
+			paymentProvider: 'stripe'
+		}),
+		{
+			fields: { subscriptionId: 'sub_renewal', customerId: 'cus_renewal', paymentProvider: 'stripe' },
+			replacedSubscriptionId: 'ls_sub_first'
+		}
+	);
+	assert.deepEqual(
+		renewalBillingUpdate('sub_first', { subscriptionId: 'polar_sub_renewal', paymentProvider: 'polar' }).fields,
+		{ subscriptionId: 'polar_sub_renewal', paymentProvider: 'polar' }
+	);
+});
+
+test("a first purchase's cycle invoice (no renewal subscription) leaves the stored provider alone", () => {
+	for (const renewal of [undefined, null]) {
+		assert.equal('paymentProvider' in renewalBillingUpdate('sub_first', renewal).fields, false, String(renewal));
 	}
 });
 

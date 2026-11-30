@@ -392,10 +392,11 @@ export class SponsorAdService {
 	/**
 	 * Renew sponsor ad subscription
 	 *
-	 * `renewal`: the subscription whose paid invoice renews the ad, set by the Stripe webhook for a
-	 * renewal subscription (a renewal is bought as a NEW subscription). It becomes the ad's
-	 * subscription, so the in-app cancel stops the one that bills now. The subscription it
-	 * replaces is logged and left as it is: if it still bills, it must be cancelled by hand.
+	 * `renewal`: the subscription whose paid invoice renews the ad, set by the Stripe and Polar
+	 * webhooks for a renewal subscription (a renewal is bought as a NEW subscription). It becomes the
+	 * ad's subscription, and its provider the ad's provider (T-2962), so the in-app cancel stops the
+	 * one that bills now through the provider that bills it. The subscription it replaces is logged
+	 * and left as it is: if it still bills, it must be cancelled by hand.
 	 */
 	async renewSponsorAd(
 		id: string,

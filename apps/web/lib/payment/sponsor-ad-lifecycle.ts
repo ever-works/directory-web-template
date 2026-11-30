@@ -1,3 +1,4 @@
+import type { PaymentProvider } from '@/lib/constants/payment';
 import type { SponsorAdStatusValues } from '@/lib/db/schema';
 
 /**
@@ -114,11 +115,18 @@ export function sponsorAdSubscriptionDeletionDecision(
 export interface SponsorAdRenewalBilling {
 	subscriptionId?: string | null;
 	customerId?: string | null;
+	/**
+	 * The provider that bills `subscriptionId` (T-2962). A renewal is bought through the site's
+	 * current provider (`app/api/sponsor-ads/user/[id]/renew/route.ts`), which may not be the one the
+	 * ad was first bought through, and the in-app cancel asks the ad's stored provider
+	 * (`sponsor-ad-subscription.ts`). Required, so every handler that stores a renewal names it.
+	 */
+	paymentProvider: `${PaymentProvider}`;
 }
 
 export interface SponsorAdRenewalBillingUpdate {
-	/** Written with the renewed period: the renewal subscription and its customer, or nothing. */
-	fields: { subscriptionId?: string; customerId?: string };
+	/** Written with the renewed period: the renewal subscription, its customer and its provider, or nothing. */
+	fields: { subscriptionId?: string; customerId?: string; paymentProvider?: string };
 	/** The different subscription the ad stored before, which the renewal replaces; null if none. */
 	replacedSubscriptionId: string | null;
 }
@@ -127,6 +135,9 @@ export interface SponsorAdRenewalBillingUpdate {
  * What a renewal writes about billing (T-2924): a renewal subscription's paid invoice makes that
  * subscription (and its customer) the ad's, so the in-app cancel stops the subscription that bills
  * now and the deletion of the one it replaced is acknowledged (`sponsorAdSubscriptionDeletionDecision`).
+ * It also writes the provider that bills it (T-2962): an ad bought through LemonSqueezy and renewed
+ * through Stripe kept 'lemonsqueezy', so the in-app cancel asked LemonSqueezy to cancel a Stripe
+ * subscription, failed, and left the ad active while Stripe kept billing.
  * A renewal that names no subscription (a first purchase's cycle invoice) leaves billing alone.
  */
 export function renewalBillingUpdate(
@@ -137,9 +148,14 @@ export function renewalBillingUpdate(
 	if (!subscriptionId) return { fields: {}, replacedSubscriptionId: null };
 
 	const customerId = providerRef(renewal?.customerId);
+	const paymentProvider = providerRef(renewal?.paymentProvider);
 	const current = providerRef(currentSubscriptionId);
 	return {
-		fields: customerId ? { subscriptionId, customerId } : { subscriptionId },
+		fields: {
+			subscriptionId,
+			...(customerId ? { customerId } : {}),
+			...(paymentProvider ? { paymentProvider } : {})
+		},
 		replacedSubscriptionId: current && current !== subscriptionId ? current : null
 	};
 }
