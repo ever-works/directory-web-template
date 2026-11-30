@@ -241,7 +241,8 @@ describe('SponsorshipItem shows Renew only when the route allows it (T-2960)', (
 				onPayNow: noop
 			})
 		);
-	const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?([A-Z_]+)<\/button>/g)].map((m) => m[1]);
+	const buttons = (html: string) =>
+		[...html.matchAll(/<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?([A-Z_]+)<\/button>/g)].map((m) => m[1]);
 
 	it('an active ad that stores a subscription has Cancel but no Renew', () => {
 		const html = markup(seed('ad-active-subscribed', 'active', 'sub_first'));
