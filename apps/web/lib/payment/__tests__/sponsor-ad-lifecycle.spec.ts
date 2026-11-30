@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
+	canStartSponsorAdRenewal,
 	renewalBillingUpdate,
 	renewalStartDate,
 	sponsorAdActivationDecision,
 	sponsorAdCancellationDecision,
+	sponsorAdRenewalCheckoutDecision,
 	sponsorAdRenewalDecision,
 	sponsorAdSubscriptionDeletionDecision
 } from '../sponsor-ad-lifecycle';
@@ -146,6 +148,55 @@ test('a renewal that names no subscription leaves the stored billing alone', () 
 			JSON.stringify(renewal)
 		);
 	}
+});
+
+// T-2960: an active ad already renews through its own subscription. A renewal checkout for it
+// started a second subscription that became the ad's, while the first one kept billing (and the
+// in-app cancel then stopped only the second). The owner may buy a renewal only when no
+// subscription renews the ad: once it has expired, or while it is active without a stored
+// subscription (an ad an admin approved without payment).
+
+test('an active ad that stores a subscription cannot buy a renewal: its subscription renews it', () => {
+	assert.equal(
+		sponsorAdRenewalCheckoutDecision({ status: 'active', subscriptionId: 'sub_first' }),
+		'renewed-by-subscription'
+	);
+	assert.equal(canStartSponsorAdRenewal({ status: 'active', subscriptionId: 'sub_first' }), false);
+	// Ids are read without surrounding blanks.
+	assert.equal(
+		sponsorAdRenewalCheckoutDecision({ status: 'active', subscriptionId: ' sub_first ' }),
+		'renewed-by-subscription'
+	);
+});
+
+test('an expired ad can buy a renewal, with or without a stored subscription', () => {
+	for (const subscriptionId of ['sub_first', null, undefined, '']) {
+		assert.equal(sponsorAdRenewalCheckoutDecision({ status: 'expired', subscriptionId }), 'allow', String(subscriptionId));
+		assert.equal(canStartSponsorAdRenewal({ status: 'expired', subscriptionId }), true, String(subscriptionId));
+	}
+});
+
+test('an active ad without a stored subscription (approved without payment) can buy a renewal', () => {
+	for (const subscriptionId of [null, undefined, '', '   ']) {
+		assert.equal(sponsorAdRenewalCheckoutDecision({ status: 'active', subscriptionId }), 'allow', String(subscriptionId));
+		assert.equal(canStartSponsorAdRenewal({ status: 'active', subscriptionId }), true, String(subscriptionId));
+	}
+	assert.equal(sponsorAdRenewalCheckoutDecision({ status: 'active' }), 'allow');
+});
+
+test('an ad in any other status, or no ad, cannot buy a renewal', () => {
+	for (const status of ['pending_payment', 'pending', 'cancelled', 'rejected', 'no-such-status', 'toString', null]) {
+		assert.equal(sponsorAdRenewalCheckoutDecision({ status, subscriptionId: null }), 'not-renewable', String(status));
+		assert.equal(canStartSponsorAdRenewal({ status, subscriptionId: null }), false, String(status));
+	}
+	assert.equal(sponsorAdRenewalCheckoutDecision(null), 'not-renewable');
+	assert.equal(sponsorAdRenewalCheckoutDecision(undefined), 'not-renewable');
+	assert.equal(canStartSponsorAdRenewal(null), false);
+});
+
+test('a cycle invoice still renews an active ad: the checkout rule does not change the webhook table', () => {
+	assert.equal(sponsorAdRenewalDecision('active'), 'act');
+	assert.equal(sponsorAdRenewalCheckoutDecision({ status: 'active', subscriptionId: 'sub_first' }), 'renewed-by-subscription');
 });
 
 // Source guards: the webhook handlers and the service must use these tables, and no
