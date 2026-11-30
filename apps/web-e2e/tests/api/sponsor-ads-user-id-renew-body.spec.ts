@@ -52,8 +52,8 @@ import { test, expect } from '@playwright/test';
  * outer-catch substring detection (`error.message.
  * includes('Cannot cancel')`) is similar but operates
  * on the catch path; the renew route's check is in
- * the main flow as a positive `renewableStatuses.
- * includes(...)` whitelist gate.
+ * the main flow (`sponsorAdRenewalCheckoutDecision`
+ * answers `not-renewable`).
  *
  * Distinct from EVERY prior POST smoke:
  *
@@ -79,9 +79,9 @@ import { test, expect } from '@playwright/test';
  *   - **State-machine 400 branch with status
  *     interpolation:** `Cannot renew sponsor ad
  *     with status: ${sponsorAd.status}. Only active
- *     or expired ads can be renewed.` Whitelist
- *     gate (`renewableStatuses.includes(...)`) on
- *     `[ACTIVE, EXPIRED]`.
+ *     or expired ads can be renewed.` Gate:
+ *     `sponsorAdRenewalCheckoutDecision(sponsorAd)`
+ *     is `not-renewable`.
  *   - **Price configuration check with 400:**
  *     `'Payment configuration is incomplete. Please
  *     contact support.'` (the SAME message as the
@@ -114,11 +114,13 @@ import { test, expect } from '@playwright/test';
  *   5. **Ownership verification** — `sponsorAd.user
  *      Id !== session.user.id` → 403 `'You do not
  *      have permission to renew this sponsor ad'`.
- *   6. **State-machine renewable-status check** —
- *      `renewableStatuses = [ACTIVE, EXPIRED]`; if
- *      not in whitelist → 400 `Cannot renew sponsor
- *      ad with status: ${status}. Only active or
- *      expired ads can be renewed.`.
+ *   6. **Renewal checkout check** —
+ *      `sponsorAdRenewalCheckoutDecision(sponsorAd)`
+ *      (T-2960): an active ad that stores a
+ *      subscription → 409 with no checkout; not
+ *      expired and not active → 400 `Cannot renew
+ *      sponsor ad with status: ${status}. Only active
+ *      or expired ads can be renewed.`.
  *   7. **`getPriceId(interval, ACTIVE_PAYMENT_PROVIDER)`**
  *      → 400 `'Payment configuration is incomplete.
  *      Please contact support.'` if `priceId` is
