@@ -30,6 +30,7 @@ interface Handlers {
 	subscriptionCancelled(data: Data): Promise<boolean>;
 	subscriptionPaymentSucceeded(data: Data): Promise<boolean>;
 	subscriptionPaymentFailed(data: Data): Promise<boolean>;
+	orderPaid(data: Data): Promise<boolean>;
 }
 type Service = ReturnType<typeof memoryService>['service'];
 type CreateHandlers = (service: Service, sponsorAdProductIds: () => ReadonlyArray<string>) => Handlers;
@@ -148,6 +149,29 @@ const nestedPaymentEvent = (subscriptionId: string, customerId: string, type: st
 		product: { id: SPONSOR_PRODUCT },
 		metadata: metadata(type)
 	}
+});
+
+/**
+ * `order.paid`: Polar's paid payment (an Order). Polar sends no `invoice.paid` and no
+ * `subscription.payment_succeeded` (its SDK lists `order.paid`, `order.created`, ... only), so this
+ * is the payment event a live Polar account delivers (Q-004b).
+ */
+const orderEvent = (
+	subscriptionId: string,
+	customerId: string,
+	type: string,
+	billingReason: string,
+	product = SPONSOR_PRODUCT
+): Data => ({
+	id: `order_${billingReason}`,
+	status: 'paid',
+	paid: true,
+	billing_reason: billingReason,
+	subscription_id: subscriptionId,
+	customer_id: customerId,
+	product_id: product,
+	metadata: metadata(type),
+	subscription: { id: subscriptionId, customer_id: customerId, product_id: product, metadata: metadata(type) }
 });
 
 const expiredAd = (): Ad => ({ id: 'ad_1', status: 'expired', subscriptionId: 'sub_first', customerId: 'cus_first' });
@@ -299,6 +323,138 @@ test('expired, renewed, then the first subscription is cancelled: the ad stays a
 		calls.map(([name]) => name),
 		['renewSponsorAd', 'cancelSponsorAd']
 	);
+});
+
+test("Polar's paid order of a renewal subscription extends the ad and stores the renewal subscription (order.paid)", async () => {
+	const { ad, calls, service } = memoryService(expiredAd());
+	const handlers = await loadHandlers(service);
+
+	// The renewal subscription's first order is the renewal payment.
+	assert.equal(
+		await handlers.orderPaid(orderEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create')),
+		true,
+		'order.paid of a renewal ran no sponsor-ad handler'
+	);
+
+	assert.deepEqual(calls, [['renewSponsorAd', 'ad_1', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }]]);
+	assert.equal(ad.status, 'active');
+	assert.equal(ad.subscriptionId, 'sub_renewal');
+	assert.equal(ad.customerId, 'cus_renewal');
+
+	// Cancelling the subscription the renewal replaced keeps the renewed ad.
+	await handlers.subscriptionCancelled(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad'));
+	assert.equal(ad.status, 'active');
+});
+
+test("a first purchase's first order confirms nothing; its cycle orders renew the ad on the same subscription", async () => {
+	const pending = memoryService({
+		id: 'ad_1',
+		status: 'pending',
+		subscriptionId: 'sub_first',
+		customerId: 'cus_first'
+	});
+	const pendingHandlers = await loadHandlers(pending.service);
+
+	// subscription.created confirms the payment; renewSponsorAd would refuse a pending ad.
+	assert.equal(
+		await pendingHandlers.orderPaid(orderEvent('sub_first', 'cus_first', 'sponsor_ad', 'subscription_create')),
+		true
+	);
+	assert.deepEqual(pending.calls, []);
+	assert.equal(pending.ad.status, 'pending');
+
+	const active = memoryService({ ...renewedAd(), subscriptionId: 'sub_first', customerId: 'cus_first' });
+	const activeHandlers = await loadHandlers(active.service);
+
+	assert.equal(
+		await activeHandlers.orderPaid(orderEvent('sub_first', 'cus_first', 'sponsor_ad', 'subscription_cycle')),
+		true
+	);
+	assert.deepEqual(active.calls, [['renewSponsorAd', 'ad_1', undefined]]);
+	assert.equal(active.ad.subscriptionId, 'sub_first');
+
+	// A proration order extends nothing.
+	await activeHandlers.orderPaid(orderEvent('sub_first', 'cus_first', 'sponsor_ad', 'subscription_update'));
+	assert.equal(active.calls.length, 1);
+});
+
+test('a plan order is left alone by the sponsor-ad handlers', async () => {
+	const { calls, service } = memoryService(expiredAd());
+	const handlers = await loadHandlers(service);
+
+	assert.equal(
+		await handlers.orderPaid(
+			orderEvent('sub_plan', 'cus_plan', 'sponsor_ad_renewal', 'subscription_create', PLAN_PRODUCT)
+		),
+		false
+	);
+	assert.equal(
+		await handlers.orderPaid({ id: 'order_plan', billing_reason: 'subscription_cycle', product_id: PLAN_PRODUCT }),
+		false
+	);
+	assert.deepEqual(calls, []);
+});
+
+test('a paid payment for an ad that was cancelled is acknowledged, not renewed and not retried', async () => {
+	for (const pay of [
+		(h: Handlers) => h.subscriptionPaymentSucceeded(paymentEvent('sub_first', 'cus_first', 'sponsor_ad')),
+		(h: Handlers) => h.orderPaid(orderEvent('sub_first', 'cus_first', 'sponsor_ad', 'subscription_cycle'))
+	]) {
+		const { ad, calls, service } = memoryService({
+			...renewedAd(),
+			status: 'cancelled',
+			subscriptionId: 'sub_first'
+		});
+		const handlers = await loadHandlers(service);
+
+		// The real renewSponsorAd throws on a cancelled ad, and a retry meets the same ad.
+		assert.equal(await pay(handlers), true);
+		assert.deepEqual(calls, [], 'a cancelled ad was renewed');
+		assert.equal(ad.status, 'cancelled');
+	}
+
+	// An ad still pending review may yet become active: the payment stays retryable.
+	const pending = memoryService({ id: 'ad_1', status: 'pending', subscriptionId: 'sub_first', customerId: null });
+	const handlers = await loadHandlers(pending.service);
+	await assert.rejects(handlers.orderPaid(orderEvent('sub_first', 'cus_first', 'sponsor_ad', 'subscription_cycle')));
+	assert.deepEqual(pending.calls, []);
+});
+
+test('the cancellation of an ad that is already over is acknowledged, not applied and not retried', async () => {
+	// The in-app cancel stops the Polar subscription and then marks the ad cancelled, so Polar's own
+	// subscription.canceled for it arrives after; the real cancelSponsorAd throws on such an ad.
+	for (const status of ['cancelled', 'expired', 'rejected']) {
+		const { ad, calls, service } = memoryService({ ...renewedAd(), status, subscriptionId: 'sub_first' });
+		const handlers = await loadHandlers(service);
+
+		assert.equal(
+			await handlers.subscriptionCancelled(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad')),
+			true
+		);
+		assert.deepEqual(calls, [], `a ${status} ad was cancelled again`);
+		assert.equal(ad.status, status);
+	}
+});
+
+/** `router.ts` and `handlers.ts` load the database and the Polar SDK, so their wiring is checked on their source. */
+const ROUTER = readFileSync(join(__dirname, '../../../app/api/polar/webhook/router.ts'), 'utf8')
+	.split('\r\n')
+	.join('\n');
+
+test('the Polar router sends order.paid (the payment event Polar sends) to the sponsor-ad handlers, never to the plan path', () => {
+	const orderAt = ROUTER.indexOf('if (eventType === POLAR_ORDER_PAID) {');
+	assert.ok(ROUTER.includes("const POLAR_ORDER_PAID = 'order.paid';"), 'router.ts does not name order.paid');
+	assert.ok(orderAt >= 0, 'router.ts does not route order.paid');
+	assert.ok(orderAt < ROUTER.indexOf('if (!isValidWebhookEventType(eventType))'), 'order.paid is dropped first');
+	assert.ok(ROUTER.slice(orderAt).includes('await handleOrderPaid(data);'));
+
+	const handlers = readFileSync(join(__dirname, '../../../app/api/polar/webhook/handlers.ts'), 'utf8');
+	const orderPaid = handlers.slice(handlers.indexOf('export async function handleOrderPaid('));
+	assert.ok(
+		orderPaid.includes('if (await polarSponsorAds.orderPaid(data)) {'),
+		'handleOrderPaid skips the sponsor-ad handlers'
+	);
+	assert.ok(!orderPaid.includes('webhookSubscriptionService.'), 'handleOrderPaid runs the plan path');
 });
 
 /** `handlers.ts` loads the database and the Polar SDK, so its wiring is checked on its source. */

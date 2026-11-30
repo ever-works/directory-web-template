@@ -12,10 +12,17 @@ import {
 	handleSubscriptionUpdated,
 	handleSubscriptionCancelled,
 	handleSubscriptionPaymentSucceeded,
-	handleSubscriptionPaymentFailed
+	handleSubscriptionPaymentFailed,
+	handleOrderPaid
 } from './handlers';
 
 const logger = Logger.create('PolarWebhookRouter');
+
+/**
+ * Polar's paid payment (Q-004b). The provider does not map it, so it arrives under its Polar name;
+ * only sponsor-ad orders are acted on (`handleOrderPaid`), so the plan path never sees an order.
+ */
+const POLAR_ORDER_PAID = 'order.paid';
 
 /**
  * Validates that the event type is a known, safe webhook event type
@@ -43,6 +50,11 @@ export async function routeWebhookEvent(
 	eventType: string,
 	data: PolarWebhookData
 ): Promise<void> {
+	if (eventType === POLAR_ORDER_PAID) {
+		await handleOrderPaid(data);
+		return;
+	}
+
 	// Validate event type before using it to access handlers
 	// This prevents unvalidated dynamic method calls
 	if (!isValidWebhookEventType(eventType)) {

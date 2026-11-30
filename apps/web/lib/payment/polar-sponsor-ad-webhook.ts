@@ -25,12 +25,21 @@
  *   keeps the renewed ad;
  * - an update or a failed payment of a sponsor-ad subscription is acknowledged: the plan service
  *   would create a plan subscription for an id it cannot find.
+ *
+ * Polar names a paid payment `order.paid` (Q-004b): it sends no `invoice.paid` and no
+ * `subscription.payment_succeeded`, the only events the provider maps to the payment handler. So
+ * `orderPaid` is the handler a live Polar account reaches: it reads the order's `billing_reason` the
+ * way the Stripe handler reads an invoice's (`sponsorAdInvoiceAction`), and a renewal on an ad that
+ * can no longer be renewed (cancelled, rejected) is acknowledged, not retried, as on Stripe. So is
+ * the cancellation of an ad that is already over (`sponsorAdCancellationDecision`).
  */
 
 import { Logger } from '@/lib/logger';
 import { polarSponsorAdKind, type PolarSubscriptionEventLike } from '@/lib/payment/polar-paid-product';
-import type { SponsorAdKind } from '@/lib/payment/sponsor-ad-event';
+import { sponsorAdInvoiceAction, type SponsorAdKind } from '@/lib/payment/sponsor-ad-event';
 import {
+	sponsorAdCancellationDecision,
+	sponsorAdRenewalDecision,
 	sponsorAdSubscriptionDeletionDecision,
 	type SponsorAdRenewalBilling
 } from '@/lib/payment/sponsor-ad-lifecycle';
@@ -49,6 +58,8 @@ export interface PolarSponsorAdEvent extends PolarSubscriptionEventLike {
 	customer?: PolarRef | null;
 	/** A payment event: the subscription it pays. */
 	subscription_id?: string;
+	/** An order (`order.paid`): `subscription_create`, `subscription_cycle`, `subscription_update` or `purchase`. */
+	billing_reason?: string | null;
 	subscription?:
 		| (NonNullable<PolarSubscriptionEventLike['subscription']> & {
 				id?: string;
@@ -145,6 +156,16 @@ export function createPolarSponsorAdWebhookHandlers(
 
 		try {
 			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			// As on Stripe: an ad already cancelled, expired or rejected has nothing to cancel (the
+			// in-app cancel stops the Polar subscription first, so its own cancellation event lands
+			// here), and cancelSponsorAd would throw on every retry.
+			if (sponsorAdCancellationDecision(existing?.status) !== 'act') {
+				logger.info(
+					`Sponsor ad ${sponsorAdId} is already ${existing?.status ?? 'gone'}; Polar subscription cancellation acknowledged without changes`
+				);
+				return;
+			}
+
 			const cancelledSubscriptionId = refOf(data.id);
 			if (sponsorAdSubscriptionDeletionDecision(existing?.subscriptionId, cancelledSubscriptionId) !== 'act') {
 				// A retry carries the same subscription, so this is acknowledged, not thrown.
@@ -185,9 +206,23 @@ export function createPolarSponsorAdWebhookHandlers(
 			return;
 		}
 
-		logger.info('Renewing sponsor ad via Polar', { sponsorAdId, kind });
-
 		try {
+			// As on Stripe: an ad that was cancelled or rejected while its subscription still bills
+			// can never be renewed (acknowledge, so Polar does not retry); one still pending may be.
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			const decision = sponsorAdRenewalDecision(existing?.status);
+			if (decision === 'acknowledge') {
+				logger.warn(
+					`Sponsor ad ${sponsorAdId} not renewed: it is ${existing?.status ?? 'not found'} (Polar subscription ${paidSubscriptionIdOf(data) ?? 'unknown'}). Acknowledged without changes; if Polar still bills it, cancel the subscription in Polar.`
+				);
+				return;
+			}
+			if (decision === 'retry') {
+				throw new Error(`sponsor ad renewal: ad ${sponsorAdId} is still ${existing?.status}; retry later`);
+			}
+
+			logger.info('Renewing sponsor ad via Polar', { sponsorAdId, kind });
+
 			const renewal: SponsorAdRenewalBilling | undefined =
 				kind === 'renewal'
 					? { subscriptionId: paidSubscriptionIdOf(data), customerId: payingCustomerIdOf(data) }
@@ -254,6 +289,27 @@ export function createPolarSponsorAdWebhookHandlers(
 		return true;
 	}
 
+	/**
+	 * `order.paid`, Polar's paid payment (Q-004b). A cycle order renews the ad; a renewal
+	 * subscription's first order (`subscription_create`) is the renewal payment and renews it too.
+	 * A first purchase's first order confirms nothing: `subscription.created` activates the ad, and
+	 * `renewSponsorAd` would refuse an ad still pending. Any other order is acknowledged.
+	 */
+	async function orderPaid(data: PolarSponsorAdEvent): Promise<boolean> {
+		const kind = kindOf(data);
+		if (!kind) return false;
+
+		const action = sponsorAdInvoiceAction(data, kind);
+		if (action !== 'renew') {
+			acknowledge(`${action} order (${data.billing_reason ?? 'no billing reason'})`, kind, data);
+			return true;
+		}
+
+		logger.info('📢 Polar sponsor ad order paid (renewal)', { orderId: data.id, kind });
+		await handleSponsorAdRenewal(data, kind);
+		return true;
+	}
+
 	/** A failed payment of a sponsor-ad subscription: Polar's own retries and its cancellation cover it. */
 	async function subscriptionPaymentFailed(data: PolarSponsorAdEvent): Promise<boolean> {
 		const kind = kindOf(data);
@@ -272,6 +328,7 @@ export function createPolarSponsorAdWebhookHandlers(
 		subscriptionUpdated,
 		subscriptionCancelled,
 		subscriptionPaymentSucceeded,
-		subscriptionPaymentFailed
+		subscriptionPaymentFailed,
+		orderPaid
 	};
 }

@@ -465,3 +465,20 @@ export async function handleSubscriptionPaymentFailed(data: PolarWebhookData): P
 		throw error;
 	}
 }
+
+/**
+ * Handles `order.paid`, the event Polar sends for a paid payment (it sends no `invoice.paid` and no
+ * `subscription.payment_succeeded`, Q-004b). Only a sponsor-ad order is acted on: a cycle order, or
+ * a renewal subscription's first order, renews the ad. Any other order is acknowledged without
+ * changes, as when the router dropped `order.paid`: plan subscriptions are booked from the
+ * subscription events.
+ */
+export async function handleOrderPaid(data: PolarWebhookData): Promise<void> {
+	logger.info('Processing order paid', { orderId: data.id });
+
+	if (await polarSponsorAds.orderPaid(data)) {
+		return;
+	}
+
+	logger.info('Order paid is not a sponsor-ad order; acknowledged without changes', { orderId: data.id });
+}

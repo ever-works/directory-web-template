@@ -333,10 +333,17 @@ confirm, override, or refine.
     - Map `order.paid` to `subscription_payment_succeeded`. The plan path then also receives orders:
       it looks the subscription up by the invoice-style field it reads and creates a plan row when it
       finds none, so it must read `subscription_id` first, and one-time orders must be kept out.
-- **Default.** **Keep the mapping in T-2961** (the fix stays on the sponsor-ad handlers); mapping
-  `order.paid`, with the plan-path change it needs, is a follow-up to verify against a Polar sandbox.
+    - Route `order.paid` to the sponsor-ad handlers only, and acknowledge every other order.
+- **Decision (T-2961 review).** The Polar SDK the app ships (`@polar-sh/sdk` 0.42) lists no
+  `invoice.*` and no `subscription.payment_*` webhook, so without `order.paid` a Polar renewal is
+  never extended. `app/api/polar/webhook/router.ts` now sends `order.paid` to `handleOrderPaid`,
+  which asks `polarSponsorAds.orderPaid`: it reads the order's `billing_reason` like a Stripe
+  invoice (`sponsorAdInvoiceAction`), so a cycle order and a renewal subscription's first order
+  renew the ad, and a first purchase's first order confirms nothing. Every other order is
+  acknowledged without changes, as before. Booking plan payments from `order.paid` (the plan-path
+  change above) is still a follow-up to verify against a Polar sandbox.
 - **Owner.** Template maintainers.
-- **Status.** `open`.
+- **Status.** `resolved` for sponsor ads; `open` for plan payments.
 
 ---
 
