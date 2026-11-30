@@ -386,7 +386,9 @@ jobs:
                   KUBE_CONTEXT: ${{ secrets.K8S_KUBE_CONTEXT }}
               run: |
                   set -euo pipefail
-                  KCFG="$(mktemp -d)/config"
+                  # Under RUNNER_TEMP, which the runner empties after every job (a
+                  # reused self-hosted runner keeps /tmp).
+                  KCFG="$(mktemp -d "${RUNNER_TEMP:-/tmp}/kube.XXXXXX")/config"
                   printf '%s' "$KUBECONFIG_YAML" > "$KCFG"
                   chmod 600 "$KCFG"
                   echo "KUBECONFIG=$KCFG" >> "$GITHUB_ENV"
@@ -427,7 +429,11 @@ jobs:
                   # jq reads the values from its environment and writes the same
                   # .dockerconfigjson `kubectl create secret docker-registry` builds
                   # into a private directory under RUNNER_TEMP, removed when the
-                  # step ends.
+                  # step ends. Like `docker-registry`, refuse an empty server, user
+                  # or password.
+                  for v in REGISTRY_HOST REGISTRY_USERNAME REGISTRY_PASSWORD; do
+                      [[ -n "${!v}" ]] || { echo "::error::$v is empty: no image-pull secret"; exit 1; }
+                  done
                   umask 077
                   CFG_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/pull.XXXXXX")"
                   trap 'rm -rf -- "$CFG_DIR"' EXIT
