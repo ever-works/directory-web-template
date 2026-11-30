@@ -86,8 +86,10 @@ processed my payment.
       with no stored subscription (approved by an admin without payment). An active ad that
       stores a subscription already renews through it every cycle, so the route refuses it
       with 409 before any provider call (a renewal would start a second subscription while
-      the first keeps billing), and the client sponsorships list shows Renew only when the
-      route allows it. A cycle invoice still renews an active ad (`sponsorAdRenewalDecision`
+      the first keeps billing), and the client sponsorships list and its detail modal show
+      Renew only when the route allows it. Renew in either opens the same renew dialog,
+      which calls this route; it never sends the owner to the new-sponsor form. A cycle
+      invoice still renews an active ad (`sponsorAdRenewalDecision`
       is unchanged). Rules: `sponsorAdRenewalCheckoutDecision` and `canStartSponsorAdRenewal`
       in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
 
