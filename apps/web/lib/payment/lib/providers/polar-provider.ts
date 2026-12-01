@@ -1287,7 +1287,7 @@ export class PolarProvider implements PaymentProviderInterface {
 		const now = Date.now();
 
 		if (existingEntry) {
-			// Check if entry is still valid (not expired)
+			// An in-flight entry is refused whatever its age; a done entry only until it expires
 			if (existingEntry.status === 'in_flight') {
 				// A parallel delivery of an event whose handler is still running: refuse it, Polar retries it.
 				// No TTL here: the running delivery settles the entry, however long its handler takes.
