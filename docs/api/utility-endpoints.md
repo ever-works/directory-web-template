@@ -122,7 +122,7 @@ Fetches a URL and extracts metadata including title, description, image, and fav
 }
 ```
 
-**Authentication:** Optional. Only `http:` and `https:` URLs are accepted, and calls are rate-limited (10 per minute per IP anonymous, 30 per user signed in; `429` with `Retry-After`). See [Extract API](./extract-api-endpoints.md).
+**Authentication:** Optional. Only `http:` and `https:` URLs are accepted, and calls are rate-limited (by default 10 per minute per IP anonymous, 30 per user signed in; set with `EXTRACT_RATE_LIMIT_ANON` / `EXTRACT_RATE_LIMIT_AUTH`; `429` with `Retry-After`). See [Extract API](./extract-api-endpoints.md).
 
 ## Geocoding (`/api/geocode`)
 

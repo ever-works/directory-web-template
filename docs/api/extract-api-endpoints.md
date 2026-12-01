@@ -22,7 +22,7 @@ Extracts item metadata from a given URL by proxying the request to the Platform 
 | **Method** | `POST` |
 | **Path** | `/api/extract` |
 | **Auth** | Optional (anonymous calls work; requires `PLATFORM_API_URL` to be configured) |
-| **Rate limit** | 10 calls per minute per client IP when anonymous, 30 per minute per user when signed in (see [Rate Limit](#rate-limit)) |
+| **Rate limit** | By default 10 calls per minute per client IP when anonymous, 30 per minute per user when signed in (see [Rate Limit](#rate-limit)) |
 
 ### Request Body
 
@@ -110,7 +110,7 @@ A request that fails validation gets `400` and does not count against the rate l
 
 ### Rate Limit
 
-Every call that passes validation spends the site's Platform API quota (the route sends `PLATFORM_API_SECRET_TOKEN`), so it is throttled before the Platform API is called:
+Every call that reaches the Platform API spends the site's Platform API quota (the route sends `PLATFORM_API_SECRET_TOKEN`), so each call that passes validation is counted before the Platform API is called. A call over the limit gets `429` and spends nothing:
 
 | Caller | Key | Default limit |
 |--------|-----|---------------|
@@ -118,6 +118,7 @@ Every call that passes validation spends the site's Platform API quota (the rout
 | Anonymous | `extract:ip:<client IP>` | 10 calls per 60 s |
 
 - The client IP is the first entry of `x-forwarded-for`, else `x-real-ip`. Callers that send neither share one bucket.
+- Both headers can be sent by the client. The anonymous limit holds only when the proxy in front of the app replaces `x-forwarded-for` with the address it sees (Vercel does this). A proxy that appends to the client's header keeps the client's own first entry: with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (the nginx sample in [SSL & Domains](../deployment/ssl-domains.md)), a caller who sends a different `x-forwarded-for` on each call gets a new anonymous budget each time. When nginx is the first proxy, set `proxy_set_header X-Forwarded-For $remote_addr;` instead.
 - Signing in is not required: the submit form can be filled in before sign-in.
 - Over the limit the route answers `429` with a `Retry-After` header in seconds.
 - When `PLATFORM_API_URL` is not set, the feature-disabled answer comes first and spends nothing.

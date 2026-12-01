@@ -51,13 +51,13 @@ Validated using a Zod schema:
 const extractSchema = z.object({
   url: z.string().url('Invalid URL format').refine(isHttpUrl, 'URL must use http or https'),
   existingCategories: z
-    .array(z.string().max(100, '...'))
-    .max(200, '...')
+    .array(z.string().max(100, 'Each existing category must be at most 100 characters'))
+    .max(200, 'existingCategories must have at most 200 entries')
     .optional()
 });
 ```
 
-Only `http:` and `https:` URLs pass; `existingCategories` holds at most 200 names of at most 100 characters. After validation every call is rate-limited before the Platform API is called: 10 per minute per client IP when anonymous, 30 per minute per user when signed in (`EXTRACT_RATE_LIMIT_ANON`, `EXTRACT_RATE_LIMIT_AUTH`). See [Extract API](./extract-api-endpoints.md#rate-limit).
+Only `http:` and `https:` URLs pass; `existingCategories` holds at most 200 names of at most 100 characters. After validation every call is rate-limited before the Platform API is called: by default 10 per minute per client IP when anonymous, 30 per minute per user when signed in (set with `EXTRACT_RATE_LIMIT_ANON`, `EXTRACT_RATE_LIMIT_AUTH`). See [Extract API](./extract-api-endpoints.md#rate-limit).
 
 ### Request Example
 
