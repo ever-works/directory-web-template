@@ -20,12 +20,12 @@ import {
 	renewalBillingUpdate,
 	renewalStartDate,
 	sponsorAdCancellationDecision,
-	sponsorAdFirstPurchaseDecision,
 	sponsorAdRenewalDecision,
 	type SponsorAdRenewalBilling,
 } from "@/lib/payment/sponsor-ad-lifecycle";
 import { stopSubscriptionThenWrite } from "@/lib/payment/sponsor-ad-subscription";
 import { getOrCreateProvider } from "@/lib/payment/config/payment-provider-manager";
+import type { PaymentProvider } from "@/lib/constants/payment";
 import type {
 	SponsorAdListOptions,
 	SponsorAdStats,
@@ -302,37 +302,30 @@ export class SponsorAdService {
 	 * cycle and its invoices renew the ad, so it must be the ad's: the in-app cancel then stops it,
 	 * and no second (renewal) subscription can be bought for the ad.
 	 *
-	 * Writes the subscription and its customer only, and only while the ad is active and stores no
-	 * subscription (`sponsorAdFirstPurchaseDecision`). The status and the dates stay as they are,
-	 * and a stored subscription is never replaced.
+	 * Writes the subscription, its customer and the provider that bills it (`paymentProvider`: the
+	 * checkout ran through the site's provider at that time, which may not be the one the ad was
+	 * created with, and the in-app cancel asks the stored one). It writes them only while the ad is
+	 * active and stores no subscription (`sponsorAdFirstPurchaseDecision`), in the same conditional
+	 * UPDATE (`attachSubscriptionToActiveSponsorAd`): the status and the dates stay as they are, and
+	 * a stored subscription is never replaced, even by a delivery that read the ad before another
+	 * one wrote. Returns null when no row changed; the webhook then re-reads the ad and
+	 * acknowledges what it stores (`sponsorAdAttachMissDecision`).
 	 */
 	async attachFirstPurchaseSubscription(
 		id: string,
 		subscriptionId: string,
-		customerId?: string
+		customerId: string | undefined,
+		paymentProvider: `${PaymentProvider}`
 	): Promise<SponsorAd | null> {
-		const sponsorAd = await sponsorAdRepo.getSponsorAdById(id);
-
-		if (!sponsorAd) {
-			throw new Error("Sponsor ad not found");
-		}
-
 		const subscription = subscriptionId?.trim();
 		if (!subscription) {
 			throw new Error(`Cannot attach a blank subscription to sponsor ad ${id}`);
 		}
 
-		// The webhook read the ad before calling this; it may have moved on, or been given a
-		// subscription, since. Keep what is stored: the webhook retries and then acknowledges.
-		if (sponsorAdFirstPurchaseDecision(sponsorAd) !== "attach") {
-			throw new Error(
-				`Cannot attach subscription ${subscription} to sponsor ad ${id} with status ${sponsorAd.status} and subscription ${sponsorAd.subscriptionId || "none"}`
-			);
-		}
-
-		return await sponsorAdRepo.updateSponsorAd(id, {
+		return await sponsorAdRepo.attachSubscriptionToActiveSponsorAd(id, {
 			subscriptionId: subscription,
 			customerId: customerId?.trim() || undefined,
+			paymentProvider,
 		});
 	}
 

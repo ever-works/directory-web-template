@@ -228,6 +228,23 @@ export function sponsorAdFirstPurchaseDecision(
 }
 
 /**
+ * What a first-purchase delivery does when its attach changed no row (T-2970). The write
+ * (`attachSubscriptionToActiveSponsorAd`) stores the subscription only while the ad is active and
+ * stores none, in the same UPDATE. Two deliveries can both read the ad before either writes: the
+ * second then changes no row, and the ad it re-reads already keeps the first one's subscription.
+ *
+ * - `acknowledge`: the re-read ad no longer takes this subscription (it stores one, it moved on, or
+ *   it is gone). Nothing is overwritten, and a retry would meet the same ad; the caller logs the
+ *   stored subscription with this one (`sponsorAdConflictingSubscription`).
+ * - `retry`: the re-read ad still takes it, so the write missed for another reason.
+ */
+export function sponsorAdAttachMissDecision(
+	ad: SponsorAdFirstPurchaseRef | null | undefined
+): Extract<SponsorAdEventDecision, 'acknowledge' | 'retry'> {
+	return sponsorAdFirstPurchaseDecision(ad) === 'attach' ? 'retry' : 'acknowledge';
+}
+
+/**
  * The subscription an ACTIVE ad already stores when a different first-purchase subscription
  * (`createdSubscriptionId`) is created for it, or null (T-2970). The stored one is kept and the
  * created one is not stored; the caller logs both ids, since the created one may bill as well.

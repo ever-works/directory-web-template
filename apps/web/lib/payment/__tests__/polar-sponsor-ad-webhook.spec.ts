@@ -81,13 +81,18 @@ function memoryService(initial: Ad) {
 			ad.customerId = customerId ?? null;
 			return { ...ad };
 		},
-		async attachFirstPurchaseSubscription(id: string, subscriptionId: string, customerId?: string) {
-			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId]);
-			if (ad.status !== 'active' || ad.subscriptionId?.trim()) {
-				throw new Error(`Cannot attach subscription ${subscriptionId} to sponsor ad ${id}`);
-			}
+		// The repository's conditional UPDATE: no row changes (null) unless the ad is active and stores none.
+		async attachFirstPurchaseSubscription(
+			id: string,
+			subscriptionId: string,
+			customerId: string | undefined,
+			paymentProvider: string
+		) {
+			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId, paymentProvider]);
+			if (id !== ad.id || ad.status !== 'active' || ad.subscriptionId?.trim()) return null;
 			ad.subscriptionId = subscriptionId;
 			ad.customerId = customerId ?? ad.customerId;
+			ad.paymentProvider = paymentProvider;
 			return { ...ad };
 		},
 		async cancelSponsorAd(id: string, cancelReason?: string) {
@@ -482,7 +487,6 @@ test('the cancellation of an ad that is already over is acknowledged, not applie
 	}
 });
 
-/** `router.ts` and `handlers.ts` load the database and the Polar SDK, so their wiring is checked on their source. */
 // T-2970: an admin force-approves an ad that still awaits payment, and the owner then pays a checkout
 // opened before that. confirmPayment refused the active ad, so Polar retried subscription.created
 // until it gave up, and the subscription that bills and renews the ad was never stored on it.
@@ -504,7 +508,7 @@ test('a first purchase paid after the admin approved the ad without payment stor
 
 		assert.deepEqual(
 			calls,
-			[['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']],
+			[['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late', 'polar']],
 			`stored subscription ${JSON.stringify(blank)}`
 		);
 		assert.equal(ad.status, 'active');
@@ -523,7 +527,7 @@ test('a duplicate delivery of that subscription changes nothing and is not retri
 	// Resolves: a rejection is a retry, and every retry meets the same ad.
 	assert.equal(await handlers.subscriptionCreated(created), true);
 
-	assert.deepEqual(calls, [['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']]);
+	assert.deepEqual(calls, [['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late', 'polar']]);
 	assert.equal(ad.subscriptionId, 'sub_late');
 	assert.equal(ad.customerId, 'cus_late');
 });
@@ -544,6 +548,63 @@ test('an active ad that stores another subscription keeps it, and both ids are l
 	);
 });
 
+test('the attach stores polar as the provider, so the in-app cancel asks Polar even for an ad created under another', async () => {
+	// The ad row was created while the site used Stripe; the checkout the owner paid ran through Polar.
+	const { ad, service } = memoryService({ ...forceApprovedAd(), paymentProvider: 'stripe' });
+	const handlers = await loadHandlers(service);
+
+	assert.equal(await handlers.subscriptionCreated(subscriptionEvent('sub_late', 'cus_late', 'sponsor_ad')), true);
+
+	assert.equal(ad.paymentProvider, 'polar');
+});
+
+test('of two deliveries that both read the ad before either writes, the second does not overwrite the first', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(forceApprovedAd());
+	// Both reads return the ad as it was before either write, as two concurrent webhook requests can.
+	let reads = 0;
+	let releaseReads!: () => void;
+	const bothRead = new Promise<void>((resolve) => (releaseReads = resolve));
+	const racing = {
+		...service,
+		async getSponsorAdById(id: string) {
+			const snapshot = await service.getSponsorAdById(id);
+			reads += 1;
+			if (reads === 2) releaseReads();
+			if (reads <= 2) await bothRead;
+			return snapshot;
+		}
+	};
+	const handlers = await loadHandlers(racing);
+
+	// Both resolve: the second is acknowledged, not retried (a retry would meet the same ad).
+	assert.deepEqual(
+		await Promise.all([
+			handlers.subscriptionCreated(subscriptionEvent('sub_a', 'cus_a', 'sponsor_ad')),
+			handlers.subscriptionCreated(subscriptionEvent('sub_b', 'cus_b', 'sponsor_ad'))
+		]),
+		[true, true]
+	);
+
+	assert.equal(calls.length, 2, 'both deliveries tried to attach');
+	const [winner, loser] = calls.map((call) => call[2] as string);
+	assert.equal(ad.subscriptionId, winner, 'the second write replaced the first subscription');
+	assert.equal(ad.customerId, winner === 'sub_a' ? 'cus_a' : 'cus_b');
+	assert.ok(
+		lines.some((line) => line.includes(winner) && line.includes(loser)),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
+test('an attach that changes no row while the re-read ad still takes it is retried', async () => {
+	const { ad, service } = memoryService(forceApprovedAd());
+	const handlers = await loadHandlers({ ...service, attachFirstPurchaseSubscription: async () => null });
+
+	await assert.rejects(handlers.subscriptionCreated(subscriptionEvent('sub_late', 'cus_late', 'sponsor_ad')));
+	assert.equal(ad.subscriptionId, null);
+});
+
+/** `router.ts` and `handlers.ts` load the database and the Polar SDK, so their wiring is checked on their source. */
 const ROUTER = readFileSync(join(__dirname, '../../../app/api/polar/webhook/router.ts'), 'utf8')
 	.split('\r\n')
 	.join('\n');

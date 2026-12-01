@@ -66,16 +66,6 @@ function harness(ads: Record<string, SponsorAdRecord> = {}) {
 				sponsorCalls.push(['confirmPayment', id, subscriptionId, customerId]);
 				return ads[id];
 			},
-			// Like the real service: only an active ad that stores no subscription, status unchanged.
-			attachFirstPurchaseSubscription: async (id: string, subscriptionId: string, customerId?: string) => {
-				sponsorCalls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId]);
-				const ad = ads[id];
-				if (!ad || ad.status !== 'active' || ad.subscriptionId?.trim()) {
-					throw new Error(`Cannot attach subscription ${subscriptionId} to sponsor ad ${id}`);
-				}
-				ad.subscriptionId = subscriptionId;
-				return ad;
-			},
 			cancelSponsorAd: async (id: string, reason?: string) => {
 				sponsorCalls.push(['cancelSponsorAd', id, reason]);
 				return ads[id];
@@ -396,7 +386,6 @@ test('a sponsor-ad confirmation that writes nothing is retried, as on the Stripe
 				subscriptionId: null
 			}),
 			confirmPayment: async () => null,
-			attachFirstPurchaseSubscription: async () => null,
 			cancelSponsorAd: async () => null,
 			renewSponsorAd: async () => null
 		},
@@ -422,64 +411,71 @@ test('a sponsor-ad renewal or cancellation that writes nothing is retried', asyn
 		loadVariantCatalog: async () => catalog,
 		logger: { log() {}, warn() {}, error() {} }
 	});
-	assert.equal(await failing.paymentSucceeded(invoice('42', 'renewal', { type: 'sponsor_ad', sponsorAdId: 'ad_1' })), false);
+	assert.equal(
+		await failing.paymentSucceeded(invoice('42', 'renewal', { type: 'sponsor_ad', sponsorAdId: 'ad_1' })),
+		false
+	);
 	assert.equal(
 		await failing.cancelled(subscription(SPONSOR_WEEKLY_VARIANT, { type: 'sponsor_ad', sponsorAdId: 'ad_1' })),
 		false
 	);
 });
 
-// T-2970: an admin force-approves an ad that still awaits payment, and the owner then pays a checkout
-// opened before that. The activation acknowledged the subscription and bound nothing, so its cycle
-// invoices never reached the ad, LemonSqueezy's cancellation could not end it, Renew stayed on offer
-// (a second subscription), and the in-app cancel stopped nothing.
+// T-2970: an admin force-approves an ad that still awaits payment, and a checkout naming it is then
+// paid. On Stripe and Polar the server writes the metadata that names the ad, so that subscription is
+// stored on the active ad. LemonSqueezy custom data is the buyer's to write, `sponsorAdId` and `userId`
+// alike (a checkout link accepts `checkout[custom][...]`), and an active ad's id is public
+// (`GET /api/sponsor-ads`): a bound stranger's subscription could end the ad when it is cancelled. So
+// LemonSqueezy binds nothing to an active ad; it logs the subscription with the ad and acknowledges it.
+
+/** An ad an admin approved without payment, as the service returns it: the whole row, its owner included. */
+const activeAd = (subscriptionId: string | null, interval = 'weekly'): SponsorAdRecord => {
+	const row = { id: 'ad_1', userId: 'user_1', status: 'active', interval, subscriptionId };
+	return row;
+};
 
 const firstPurchase = (id = '42', userId = 'user_1') =>
 	subscription(SPONSOR_WEEKLY_VARIANT, { type: 'sponsor_ad', sponsorAdId: 'ad_1', userId }, id);
 
-test('a first purchase paid after the admin approved the ad without payment is bound to the ad', async () => {
+test('a first purchase paid after the admin approved the ad without payment is not bound; both ids are logged', async () => {
 	for (const blank of [null, '', '   ']) {
 		const ads: Record<string, SponsorAdRecord> = {
-			ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: blank }
+			ad_1: activeAd(blank)
 		};
-		const { events, sponsorCalls, planCalls } = harness(ads);
-		assert.equal(sponsorAdRenewalCheckoutDecision(ads.ad_1), 'allow', 'precondition: Renew is offered');
+		const { events, sponsorCalls, planCalls, logLines } = harness(ads);
 
-		assert.equal(await events.created(firstPurchase()), true);
+		assert.equal(await events.created(firstPurchase()), true, 'the subscription is retried');
 
-		assert.deepEqual(
-			sponsorCalls,
-			[['attachFirstPurchaseSubscription', 'ad_1', '42', '7']],
-			`stored subscription ${JSON.stringify(blank)}`
-		);
-		assert.equal(ads.ad_1.status, 'active');
-		assert.equal(ads.ad_1.subscriptionId, '42');
-		assert.equal(sponsorAdRenewalCheckoutDecision(ads.ad_1), 'renewed-by-subscription');
-
-		// Bound, its cycle invoice renews the ad instead of reaching the plan path.
-		await events.paymentSucceeded(invoice('42', 'renewal', { type: 'sponsor_ad', sponsorAdId: 'ad_1' }));
-		assert.deepEqual(sponsorCalls[sponsorCalls.length - 1], ['renewSponsorAd', 'ad_1']);
+		assert.deepEqual(sponsorCalls, [], `stored subscription ${JSON.stringify(blank)}`);
 		assert.deepEqual(planCalls, []);
+		assert.equal(ads.ad_1.status, 'active');
+		assert.equal(ads.ad_1.subscriptionId, blank);
+		// Nothing renews the ad, so its owner can still renew it.
+		assert.equal(sponsorAdRenewalCheckoutDecision(ads.ad_1), 'allow');
+		assert.ok(
+			logLines.some((line) => line.includes('42') && line.includes('ad_1') && line.includes('not bound')),
+			`the acknowledgement does not name the subscription and the ad:\n${logLines.join('\n')}`
+		);
 	}
 });
 
 test('a duplicate delivery of that subscription changes nothing', async () => {
 	const ads: Record<string, SponsorAdRecord> = {
-		ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: null }
+		ad_1: activeAd(null)
 	};
 	const { events, sponsorCalls } = harness(ads);
 
 	assert.equal(await events.created(firstPurchase()), true);
 	assert.equal(await events.created(firstPurchase()), true, 'the duplicate delivery is retried');
 
-	assert.deepEqual(sponsorCalls, [['attachFirstPurchaseSubscription', 'ad_1', '42', '7']]);
+	assert.deepEqual(sponsorCalls, []);
 	assert.equal(ads.ad_1.status, 'active');
-	assert.equal(ads.ad_1.subscriptionId, '42');
+	assert.equal(ads.ad_1.subscriptionId, null);
 });
 
 test('an active ad bound to another subscription keeps it, and both ids are logged', async () => {
 	const ads: Record<string, SponsorAdRecord> = {
-		ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: '4100' }
+		ad_1: activeAd('4100')
 	};
 	const { events, sponsorCalls, logLines } = harness(ads);
 
@@ -495,7 +491,7 @@ test('an active ad bound to another subscription keeps it, and both ids are logg
 
 test('a cheaper sponsor-ad interval is not bound to an active ad booked for a longer one', async () => {
 	const ads: Record<string, SponsorAdRecord> = {
-		ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'monthly', subscriptionId: null }
+		ad_1: activeAd(null, 'monthly')
 	};
 	const { events, sponsorCalls } = harness(ads);
 
@@ -505,34 +501,12 @@ test('a cheaper sponsor-ad interval is not bound to an active ad booked for a lo
 	assert.equal(ads.ad_1.subscriptionId, null);
 });
 
-test('binding a subscription that writes nothing is retried, as a confirmation is', async () => {
-	const failing = createLemonSqueezySubscriptionEvents({
-		plans: {} as never,
-		sponsorAds: {
-			getSponsorAdById: async (id: string) => ({
-				id,
-				userId: 'user_1',
-				status: 'active',
-				interval: 'weekly',
-				subscriptionId: null
-			}),
-			confirmPayment: async () => null,
-			attachFirstPurchaseSubscription: async () => null,
-			cancelSponsorAd: async () => null,
-			renewSponsorAd: async () => null
-		},
-		loadVariantCatalog: async () => catalog,
-		logger: { log() {}, warn() {}, error() {} }
-	});
-	assert.equal(await failing.created(firstPurchase()), false);
-});
-
-test('a stranger naming an active ad in the custom data binds nothing, so cancelling cannot end the ad', async () => {
-	// The custom data is the buyer's to write (a checkout link accepts `checkout[custom][...]`), and an
-	// active ad's id is public (`GET /api/sponsor-ads`). Only the owner's own checkout is bound.
-	for (const userId of ['user_2', '', undefined]) {
+test('custom data forged to name the owner binds nothing, so its invoices and its cancellation leave the ad alone', async () => {
+	// The owner's id is no secret to a buyer who can write the custom data, so naming it proves nothing:
+	// the owner's own id, another user, a blank and a missing one are all refused alike.
+	for (const userId of ['user_1', 'user_2', '', undefined]) {
 		const ads: Record<string, SponsorAdRecord> = {
-			ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: null }
+			ad_1: activeAd(null)
 		};
 		const { events, sponsorCalls, logLines } = harness(ads);
 		const custom: Record<string, unknown> = { type: 'sponsor_ad', sponsorAdId: 'ad_1' };
@@ -540,6 +514,7 @@ test('a stranger naming an active ad in the custom data binds nothing, so cancel
 		const forged = subscription(SPONSOR_WEEKLY_VARIANT, custom, '9001');
 
 		assert.equal(await events.created(forged), true, 'a forged subscription is retried');
+		await events.paymentSucceeded(invoice('9001', 'renewal', custom));
 		assert.equal(await events.cancelled(forged), true);
 
 		assert.deepEqual(sponsorCalls, [], `custom data user ${String(userId)}`);

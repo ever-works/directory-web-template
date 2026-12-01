@@ -8,6 +8,7 @@ import {
 	renewalBillingUpdate,
 	renewalStartDate,
 	sponsorAdActivationDecision,
+	sponsorAdAttachMissDecision,
 	sponsorAdCancellationDecision,
 	sponsorAdConflictingSubscription,
 	sponsorAdFirstPurchaseDecision,
@@ -359,6 +360,36 @@ test('an active ad that stores another subscription names it, so the log can sho
 	assert.equal(sponsorAdConflictingSubscription(null, 'sub_second'), null);
 });
 
+// Review of #1255: the attach is one conditional write, so two deliveries that both read the ad
+// before either writes cannot both store a subscription. The second changes no row; the ad it
+// re-reads keeps the first subscription, and that is acknowledged (with both ids), not retried.
+
+test('an attach that changed no row is acknowledged once the ad no longer takes the subscription', () => {
+	// Another delivery stored its subscription first (or this one did: a duplicate delivery).
+	assert.equal(sponsorAdAttachMissDecision({ status: 'active', subscriptionId: 'sub_first' }), 'acknowledge');
+	// The ad moved on, or is gone.
+	for (const status of STATUSES.filter((status) => status !== 'active')) {
+		assert.equal(sponsorAdAttachMissDecision({ status, subscriptionId: null }), 'acknowledge', status);
+	}
+	assert.equal(sponsorAdAttachMissDecision(null), 'acknowledge');
+	assert.equal(sponsorAdAttachMissDecision(undefined), 'acknowledge');
+	// The kept subscription is named for the log, next to the one that was not stored.
+	assert.equal(
+		sponsorAdConflictingSubscription({ status: 'active', subscriptionId: 'sub_first' }, 'sub_second'),
+		'sub_first'
+	);
+});
+
+test('an attach that changed no row is retried while the ad still takes the subscription', () => {
+	for (const subscriptionId of [null, undefined, '', '   ']) {
+		assert.equal(
+			sponsorAdAttachMissDecision({ status: 'active', subscriptionId }),
+			'retry',
+			String(subscriptionId)
+		);
+	}
+});
+
 // Source guards: the webhook handlers and the service must use these tables, and no
 // sponsor-ad handler may throw for metadata a retry cannot change.
 const source = (relative: string) => readFileSync(join(__dirname, relative), 'utf8').split('\r\n').join('\n');
@@ -396,20 +427,21 @@ test('the service stores the renewal subscription with the renewed period and lo
 	);
 });
 
-test('the service attaches a first-purchase subscription only through the decision, and keeps the status and dates', () => {
+test('the service attaches a first-purchase subscription only through the conditional write, with its provider', () => {
 	const service = source('../../services/sponsor-ad.service.ts');
 	const start = service.indexOf('async attachFirstPurchaseSubscription(');
 	assert.ok(start >= 0, 'the service has no attachFirstPurchaseSubscription');
 	const method = service.slice(start, service.indexOf('\n\t}\n', start));
 
-	const check = method.indexOf('sponsorAdFirstPurchaseDecision(sponsorAd) !== "attach"');
-	const write = method.indexOf('sponsorAdRepo.updateSponsorAd(');
-	assert.ok(check >= 0, 'the service writes without asking sponsorAdFirstPurchaseDecision');
-	assert.ok(write > check, 'the service writes before asking sponsorAdFirstPurchaseDecision');
+	// A read-then-write by id let a delivery that read the ad before another one wrote replace its subscription.
+	assert.ok(!method.includes('updateSponsorAd('), 'the attach writes by id alone');
+	const write = method.indexOf('sponsorAdRepo.attachSubscriptionToActiveSponsorAd(');
+	assert.ok(write >= 0, 'the attach does not use the conditional write');
 
 	const fields = method.slice(write, method.indexOf('});', write));
-	assert.ok(fields.includes('subscriptionId'), 'the subscription is not written');
-	assert.ok(fields.includes('customerId'), 'the customer is not written');
+	for (const field of ['subscriptionId', 'customerId', 'paymentProvider']) {
+		assert.ok(fields.includes(field), `attaching a subscription does not write ${field}`);
+	}
 	for (const field of ['status', 'startDate', 'endDate']) {
 		assert.ok(!new RegExp(`\\b${field}\\b`).test(fields), `attaching a subscription writes ${field}`);
 	}

@@ -78,13 +78,18 @@ function memoryService(initial: Ad) {
 			ad.status = 'pending';
 			return { ...ad };
 		},
-		async attachFirstPurchaseSubscription(id: string, subscriptionId: string, customerId?: string) {
-			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId]);
-			if (ad.status !== 'active' || ad.subscriptionId?.trim()) {
-				throw new Error(`Cannot attach subscription ${subscriptionId} to sponsor ad ${id}`);
-			}
+		// The repository's conditional UPDATE: no row changes (null) unless the ad is active and stores none.
+		async attachFirstPurchaseSubscription(
+			id: string,
+			subscriptionId: string,
+			customerId: string | undefined,
+			paymentProvider: string
+		) {
+			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId, paymentProvider]);
+			if (id !== ad.id || ad.status !== 'active' || ad.subscriptionId?.trim()) return null;
 			ad.subscriptionId = subscriptionId;
 			ad.customerId = customerId ?? ad.customerId;
+			ad.paymentProvider = paymentProvider;
 			return { ...ad };
 		},
 		async cancelSponsorAd(id: string, cancelReason?: string) {
@@ -352,7 +357,7 @@ test('a first purchase paid after the admin approved the ad without payment stor
 
 		assert.deepEqual(
 			calls,
-			[['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']],
+			[['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late', 'stripe']],
 			`stored subscription ${JSON.stringify(blank)}`
 		);
 		assert.equal(ad.status, 'active');
@@ -386,7 +391,7 @@ test('a duplicate delivery of that subscription changes nothing and is not retri
 	// Resolves (acknowledged): the ad already stores this subscription.
 	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
 
-	assert.deepEqual(calls, [['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late']]);
+	assert.deepEqual(calls, [['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late', 'stripe']]);
 	assert.equal(ad.status, 'active');
 	assert.equal(ad.subscriptionId, 'sub_late');
 	assert.equal(ad.customerId, 'cus_late');
@@ -406,6 +411,67 @@ test('an active ad that stores another subscription keeps it, and both ids are l
 		lines.some((line) => line.includes('sub_first') && line.includes('sub_second')),
 		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
 	);
+});
+
+test('the attach stores stripe as the provider, so the in-app cancel asks Stripe even for an ad created under another', async () => {
+	// The ad row was created while the site used LemonSqueezy; the checkout the owner paid ran through Stripe.
+	const { ad, service } = memoryService({ ...forceApprovedAd(), paymentProvider: 'lemonsqueezy' });
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+	assert.equal(ad.paymentProvider, 'stripe');
+	const asked: string[] = [];
+	const outcome = await stopSponsorAdSubscription(ad, (provider) => {
+		asked.push(provider);
+		return { async cancelSubscription() {} };
+	});
+	assert.equal(outcome, 'cancelled');
+	assert.deepEqual(asked, ['stripe']);
+});
+
+test('of two deliveries that both read the ad before either writes, the second does not overwrite the first', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(forceApprovedAd());
+	// Both reads return the ad as it was before either write, as two concurrent webhook requests can.
+	let reads = 0;
+	let releaseReads!: () => void;
+	const bothRead = new Promise<void>((resolve) => (releaseReads = resolve));
+	const racing = {
+		...service,
+		async getSponsorAdById(id: string) {
+			const snapshot = await service.getSponsorAdById(id);
+			reads += 1;
+			if (reads === 2) releaseReads();
+			if (reads <= 2) await bothRead;
+			return snapshot;
+		}
+	};
+	const handlers = await loadHandlers(racing);
+
+	// Both resolve: the second is acknowledged, not retried (a retry would meet the same ad).
+	await Promise.all([
+		handlers.handleSponsorAdActivation(subscriptionCreated('sub_a', 'cus_a')),
+		handlers.handleSponsorAdActivation(subscriptionCreated('sub_b', 'cus_b'))
+	]);
+
+	assert.equal(calls.length, 2, 'both deliveries tried to attach');
+	const [winner, loser] = calls.map((call) => call[2] as string);
+	assert.equal(ad.subscriptionId, winner, 'the second write replaced the first subscription');
+	assert.equal(ad.customerId, winner === 'sub_a' ? 'cus_a' : 'cus_b');
+	assert.ok(
+		lines.some((line) => line.includes(winner) && line.includes(loser)),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
+test('an attach that changes no row while the re-read ad still takes it is retried', async () => {
+	const { ad, service } = memoryService(forceApprovedAd());
+	const failing = { ...service, attachFirstPurchaseSubscription: async () => null };
+	const handlers = await loadHandlers(failing);
+
+	await assert.rejects(handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late')));
+	assert.equal(ad.subscriptionId, null);
 });
 
 test('a first purchase of an ad awaiting payment still confirms the payment', async () => {

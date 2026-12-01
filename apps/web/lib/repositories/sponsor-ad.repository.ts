@@ -292,6 +292,44 @@ export async function updateSponsorAd(id: string, data: Partial<NewSponsorAd>): 
 	return result[0] || null;
 }
 
+/** What a first-purchase attach writes: the subscription, its customer and the provider that bills it. */
+export interface SponsorAdFirstPurchaseFields {
+	subscriptionId: string;
+	customerId?: string;
+	paymentProvider: string;
+}
+
+/**
+ * Store a first-purchase subscription on an ACTIVE ad that stores none (T-2970), in one
+ * conditional UPDATE: the row changes only while it is still active and its subscription is
+ * empty (null or blank, as `sponsorAdFirstPurchaseDecision` reads it). Two deliveries can read the
+ * ad before either writes; the second then changes no row and gets null, so it never replaces the
+ * subscription the first stored. The status and the dates are not written.
+ */
+export async function attachSubscriptionToActiveSponsorAd(
+	id: string,
+	fields: SponsorAdFirstPurchaseFields
+): Promise<SponsorAd | null> {
+	const result = await db
+		.update(sponsorAds)
+		.set({
+			subscriptionId: fields.subscriptionId,
+			customerId: fields.customerId,
+			paymentProvider: fields.paymentProvider,
+			updatedAt: new Date()
+		})
+		.where(
+			and(
+				eq(sponsorAds.id, id),
+				eq(sponsorAds.status, SponsorAdStatus.ACTIVE),
+				or(isNull(sponsorAds.subscriptionId), sql`btrim(${sponsorAds.subscriptionId}) = ''`)
+			)
+		)
+		.returning();
+
+	return result[0] || null;
+}
+
 /**
  * Reject sponsor ad
  */

@@ -113,17 +113,21 @@ processed my payment.
       `apps/web/lib/payment/polar-sponsor-ad-webhook.ts`.
 - [x] AC-14: When an admin approves an ad without payment (`forceApprove`) and the owner
       then pays a checkout opened before that, the first-purchase subscription's creation
-      stores that subscription and its customer on the active ad, on Stripe, LemonSqueezy and
-      Polar. The ad keeps its status and dates. It then renews through that subscription: the
-      renew route refuses a second one (409, AC-12), the in-app cancel stops it, and on
-      LemonSqueezy its invoices and its cancellation reach the ad. On LemonSqueezy, whose custom
-      data the buyer can write, only a checkout whose custom data names the ad's owner
-      (`userId`) is bound; any other is logged and acknowledged. An active ad that already
+      stores that subscription, its customer and the provider that bills it (`stripe` or
+      `polar`) on the active ad, on Stripe and Polar, whose checkout metadata the server writes.
+      The ad keeps its status and dates. It then renews through that subscription: the renew
+      route refuses new checkouts (409, AC-12; a renewal checkout opened before can still
+      complete), and the in-app cancel stops it. The write is one conditional UPDATE (the ad
+      is active and stores no subscription), so of two concurrent deliveries the second
+      changes no row; it re-reads the ad and is acknowledged. On LemonSqueezy the buyer can
+      write the custom data that names the ad and the user, so nothing is bound to an active
+      ad: the subscription is logged with the ad and acknowledged. An active ad that already
       stores another subscription keeps it, and both ids are logged; a duplicate delivery
       changes nothing and is acknowledged (on Polar too, where `confirmPayment` used to throw
-      on every retry). Rules: `sponsorAdFirstPurchaseDecision` and
-      `sponsorAdConflictingSubscription` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`,
-      `attachFirstPurchaseSubscription` in `apps/web/lib/services/sponsor-ad.service.ts`.
+      on every retry). Rules: `sponsorAdFirstPurchaseDecision`, `sponsorAdAttachMissDecision`
+      and `sponsorAdConflictingSubscription` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`,
+      `attachFirstPurchaseSubscription` in `apps/web/lib/services/sponsor-ad.service.ts`,
+      `attachSubscriptionToActiveSponsorAd` in `apps/web/lib/repositories/sponsor-ad.repository.ts`.
 
 ## 7. Out-of-Scope Considerations
 
