@@ -29151,7 +29151,7 @@
 			"post": {
 				"tags": ["Items"],
 				"summary": "Extract item metadata from URL",
-				"description": "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true).",
+				"description": "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true). Only http and https URLs are accepted. Signing in is optional; calls are rate-limited per user when signed in (30 per minute, EXTRACT_RATE_LIMIT_AUTH) and per client IP otherwise (10 per minute, EXTRACT_RATE_LIMIT_ANON).",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -29162,13 +29162,15 @@
 									"url": {
 										"type": "string",
 										"format": "uri",
-										"description": "The URL to extract metadata from",
+										"description": "The URL to extract metadata from (http or https only)",
 										"example": "https://example.com/product"
 									},
 									"existingCategories": {
 										"type": "array",
+										"maxItems": 200,
 										"items": {
-											"type": "string"
+											"type": "string",
+											"maxLength": 100
 										},
 										"description": "Optional array of existing category names to help with categorization",
 										"example": ["Productivity", "Developer Tools"]
@@ -29235,7 +29237,7 @@
 						}
 					},
 					"400": {
-						"description": "Bad request - Invalid URL format or validation error",
+						"description": "Bad request - Invalid URL format, a scheme other than http or https, or another validation error",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -29248,6 +29250,34 @@
 										"error": {
 											"type": "string",
 											"example": "Invalid URL format"
+										}
+									}
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Rate limit reached; the Retry-After header gives the seconds to wait",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds until the rate-limit window resets",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Too many extraction requests. Please try again later."
 										}
 									}
 								}
