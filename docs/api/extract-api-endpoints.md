@@ -21,7 +21,8 @@ Extracts item metadata from a given URL by proxying the request to the Platform 
 |----------|-------|
 | **Method** | `POST` |
 | **Path** | `/api/extract` |
-| **Auth** | None (public, but requires `PLATFORM_API_URL` to be configured) |
+| **Auth** | Optional (anonymous calls work; requires `PLATFORM_API_URL` to be configured) |
+| **Rate limit** | By default 10 calls per minute per client IP when anonymous, 30 per minute per user when signed in (see [Rate Limit](#rate-limit)) |
 
 ### Request Body
 
@@ -34,8 +35,8 @@ Extracts item metadata from a given URL by proxying the request to the Platform 
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `url` | `string` (URI) | Yes | The URL to extract metadata from |
-| `existingCategories` | `string[]` | No | Existing category names to help with AI categorization |
+| `url` | `string` (URI) | Yes | The URL to extract metadata from. Only `http:` and `https:` URLs are accepted |
+| `existingCategories` | `string[]` | No | Existing category names to help with AI categorization. At most 200 names, each at most 100 characters |
 
 ### Responses
 
@@ -78,6 +79,17 @@ When `PLATFORM_API_URL` is not set, the endpoint returns a `200` status with `fe
 }
 ```
 
+A URL with any other scheme (`file:`, `ftp:`, `data:`, ...) is refused with `"error": "URL must use http or https"`, and the Platform API is not called.
+
+**Status 429** -- Rate limit reached. The `Retry-After` header gives the seconds until the window resets, and the Platform API is not called.
+
+```json
+{
+  "success": false,
+  "error": "Too many extraction requests. Please try again later."
+}
+```
+
 **Status 500** -- Server error during extraction.
 
 ```json
@@ -91,8 +103,26 @@ When `PLATFORM_API_URL` is not set, the endpoint returns a `200` status with `fe
 
 The request body is validated with Zod:
 
-- `url` must be a valid URL string.
-- `existingCategories` is an optional array of strings.
+- `url` must be a valid URL string whose scheme is `http:` or `https:`.
+- `existingCategories` is an optional array of at most 200 strings, each at most 100 characters.
+
+A request that fails validation gets `400` and does not count against the rate limit.
+
+### Rate Limit
+
+Every call that reaches the Platform API spends the site's Platform API quota (the route sends `PLATFORM_API_SECRET_TOKEN`), so each call that passes validation is counted before the Platform API is called. A call over the limit gets `429` and spends nothing:
+
+| Caller | Key | Default limit |
+|--------|-----|---------------|
+| Signed in (`auth()` returns a session) | `extract:user:<user id>` | 30 calls per 60 s |
+| Anonymous | `extract:ip:<client IP>` | 10 calls per 60 s |
+
+- The client IP is the first entry of `x-forwarded-for`, else `x-real-ip`. Callers that send neither share one bucket.
+- Both headers can be sent by the client. The anonymous limit holds only when the proxy in front of the app replaces `x-forwarded-for` with the address it sees (Vercel does this). A proxy that appends to the client's header keeps the client's own first entry: with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (the nginx sample in [SSL & Domains](../deployment/ssl-domains.md)), a caller who sends a different `x-forwarded-for` on each call gets a new anonymous budget each time. When nginx is the first proxy, set `proxy_set_header X-Forwarded-For $remote_addr;` instead.
+- Signing in is not required: the submit form can be filled in before sign-in.
+- Over the limit the route answers `429` with a `Retry-After` header in seconds.
+- When `PLATFORM_API_URL` is not set, the feature-disabled answer comes first and spends nothing.
+- The counter is the in-memory limiter in `lib/utils/rate-limit.ts`, so each server process (replica) counts on its own.
 
 ### curl Examples
 
@@ -173,6 +203,8 @@ if ('featureDisabled' in result && result.featureDisabled) {
 |----------|----------|-------------|
 | `PLATFORM_API_URL` | No | Base URL of the Ever Works Platform API. If not set, the feature is disabled gracefully. |
 | `PLATFORM_API_SECRET_TOKEN` | No | Optional Bearer token for authenticating with the Platform API. |
+| `EXTRACT_RATE_LIMIT_ANON` | No | Calls per 60 s per anonymous client IP. Default `10`. |
+| `EXTRACT_RATE_LIMIT_AUTH` | No | Calls per 60 s per signed-in user. Default `30`. |
 
 ### Implementation Notes
 

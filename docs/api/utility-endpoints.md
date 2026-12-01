@@ -122,7 +122,7 @@ Fetches a URL and extracts metadata including title, description, image, and fav
 }
 ```
 
-**Authentication:** Required. Prevents abuse of server-side URL fetching.
+**Authentication:** Optional. Only `http:` and `https:` URLs are accepted, and calls are rate-limited (by default 10 per minute per IP anonymous, 30 per user signed in; set with `EXTRACT_RATE_LIMIT_ANON` / `EXTRACT_RATE_LIMIT_AUTH`; `429` with `Retry-After`). See [Extract API](./extract-api-endpoints.md).
 
 ## Geocoding (`/api/geocode`)
 
@@ -249,10 +249,10 @@ The following utility endpoints are intentionally public:
 - Location data (reference data)
 - reCAPTCHA verification (public form protection)
 - Reference data (dropdown values)
+- URL extraction (the submit form is usable before sign-in; only `http:` and `https:` URLs, rate-limited per IP or per user)
 
 ### Protected Endpoints
 
 These endpoints require authentication to prevent abuse:
-- URL extraction (prevents server-side request forgery abuse)
 - Geocoding (rate-limited external API calls)
 - Database initialization (destructive operation)
