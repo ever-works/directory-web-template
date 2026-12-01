@@ -21,6 +21,7 @@ import {
 	type LemonSqueezyVariantMatch
 } from './lemonsqueezy-variant-plan';
 import { mergeLemonSqueezyBillingDetails, type LemonSqueezyBillingDetails } from './lemonsqueezy-price';
+import { SPONSOR_AD_RENEWAL_SIGNATURE_FIELD, verifySponsorAdRenewal } from './sponsor-ad-renewal-signature';
 
 /**
  * LemonSqueezy subscription events → plan rows and sponsor ads (spec 060 R8-R11).
@@ -47,11 +48,13 @@ import { mergeLemonSqueezyBillingDetails, type LemonSqueezyBillingDetails } from
  *   `sponsor_ad_renewal`. Its paid first invoice renews the ad and binds that subscription, its
  *   customer and `lemonsqueezy` to it (`renewSponsorAd`), so its later invoices renew the ad and its
  *   cancellation (in LemonSqueezy or in the app) ends it. An invoice carries no variant, so the
- *   subscription's variant is read from LemonSqueezy. The custom data cannot prove whose checkout it
- *   was, so the customer's email must also be a verified address of the ad's owner: the rule the
- *   LemonSqueezy management routes decide a subscription's owner by. That address is typed by the
- *   buyer too, so it narrows who can bind a renewal without proving it; an active ad that keeps
- *   another subscription is therefore never rebound.
+ *   subscription's variant is read from LemonSqueezy. The renew route signs the custom data for the
+ *   ad, its owner and its interval (`renewal_signature`, T-3035), and nothing is bound unless that
+ *   signature matches: a buy link can write the rest of the custom data, but only the server can sign
+ *   it. The customer's email must also be a verified address of the ad's owner (the rule the
+ *   LemonSqueezy management routes decide a subscription's owner by; the buyer types that address, so
+ *   it narrows who can bind a renewal without proving it), and an active ad that keeps another
+ *   subscription is never rebound.
  *
  * The dependencies are injected so the decisions can be unit-tested without a database.
  */
@@ -344,11 +347,13 @@ export function createLemonSqueezySubscriptionEvents(
 	 * The renewal checkout (`app/api/sponsor-ads/user/[id]/renew/route.ts`) writes the owner and the ad
 	 * into the custom data, but a checkout link accepts `checkout[custom][...]`, so a stranger can write
 	 * them too (T-2970). Bound, a stranger's subscription would end the ad when it is cancelled, and a
-	 * cheaper variant would buy a longer period. So the ad is renewed only when the custom data names its
-	 * owner, the subscription's variant has the ad's interval, the customer's email is a verified
-	 * address of the owner (`findUserIdByVerifiedEmail`, the rule the LemonSqueezy management routes use
-	 * to decide whose subscription it is), and the ad does not keep another subscription while active.
-	 * Anything else is logged with both ids and acknowledged.
+	 * cheaper variant would buy a longer period. So the ad is renewed only when the custom data carries
+	 * the server's signature for the ad and the user it names and the interval of the paid variant
+	 * (`verifySponsorAdRenewal`, T-3035; a checkout opened before the signature shipped has none), the
+	 * custom data names the ad's owner, the subscription's variant has the ad's interval, the customer's
+	 * email is a verified address of the owner (`findUserIdByVerifiedEmail`, the rule the LemonSqueezy
+	 * management routes use to decide whose subscription it is), and the ad does not keep another
+	 * subscription while active. Anything else is logged with both ids and acknowledged.
 	 */
 	async function renewalSubscriptionPayment(resource: LemonSqueezySubscriptionResource): Promise<boolean | null> {
 		const isRenewal = customData(resource).type === SPONSOR_AD_RENEWAL_TYPE;
@@ -380,6 +385,19 @@ export function createLemonSqueezySubscriptionEvents(
 			return true; // a redelivery carries the same invoice and meets the same ad
 		};
 		if (!sponsorAdId) return refuse('the custom data names no ad');
+		// T-3035: only the renew route can sign the custom data. A buy link that writes it (a stranger who
+		// knows the owner's id and email), and a checkout opened before the signature shipped, carry none,
+		// and a signature made for another ad, user or interval does not match.
+		const signed = verifySponsorAdRenewal(customData(resource)[SPONSOR_AD_RENEWAL_SIGNATURE_FIELD], {
+			sponsorAdId,
+			userId: toId(customData(resource).userId),
+			interval: variant.interval
+		});
+		if (!signed) {
+			return refuse(
+				`the custom data is not signed by this site for this ad, its user and the ${variant.interval} interval`
+			);
+		}
 		const ad = await sponsorAds.getSponsorAdById(sponsorAdId);
 		if (!ad) return refuse('the ad does not exist');
 		const owner = typeof ad.userId === 'string' && ad.userId ? ad.userId : null;
@@ -396,10 +414,10 @@ export function createLemonSqueezySubscriptionEvents(
 				: null;
 		if (payer !== owner) return refuse("the customer email is not a verified address of the ad's owner");
 		// The renew route sells a renewal only for an ad that is expired or stores no subscription
-		// (`sponsorAdRenewalCheckoutDecision`). An active ad that keeps another one is reached only by a
-		// second paid renewal checkout or by forged custom data with the owner's address typed in, which
-		// LemonSqueezy does not verify. Bound, this subscription would replace one that keeps billing: the
-		// ad would no longer renew from it, and the in-app cancel could not stop it.
+		// (`sponsorAdRenewalCheckoutDecision`). An active ad that keeps another one is reached by a second
+		// paid renewal checkout, opened while the ad was expired (forged custom data is refused above).
+		// Bound, this subscription would replace one that keeps billing: the ad would no longer renew from
+		// it, and the in-app cancel could not stop it.
 		if (sponsorAdRenewalCheckoutDecision(ad) === 'renewed-by-subscription') {
 			return refuse(`the ad is active and keeps its subscription ${String(ad.subscriptionId)}`);
 		}
