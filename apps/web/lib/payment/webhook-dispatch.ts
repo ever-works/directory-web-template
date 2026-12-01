@@ -160,6 +160,23 @@ function createEmailData(baseData: any, emailConfig: Awaited<ReturnType<typeof g
  *                 summary: "Processing failed"
  *                 value:
  *                   error: "Webhook processing failed"
+ *       502:
+ *         description: "Fulfilment failed - a handler could not apply the verified event; Stripe redelivers it"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 received:
+ *                   type: boolean
+ *                   example: false
+ *                 retry:
+ *                   type: boolean
+ *                   example: true
+ *               required: ["received", "retry"]
+ *             example:
+ *               received: false
+ *               retry: true
  *     x-webhook-events:
  *       description: "Supported webhook events and their actions"
  *       events:
@@ -203,8 +220,11 @@ function createEmailData(baseData: any, emailConfig: Awaited<ReturnType<typeof g
 /**
  * Runs the fulfilment side-effects for one already-authenticated webhook event.
  *
- * Never throws. A false return tells the relay route to request a retry, while
- * the legacy direct route may preserve its existing acknowledgement behavior.
+ * Never throws. A false return tells the caller that a handler failed and the
+ * event must be delivered again: both routes then answer 502, so the relay
+ * platform or Stripe redelivers it (T-3031, `lib/payment/stripe-webhook-response.ts`
+ * for the direct route). Every handler must therefore stay safe to run again
+ * for an event it already applied.
  */
 export async function dispatchWebhookEvent(webhookResult: WebhookResult): Promise<boolean> {
 	try {

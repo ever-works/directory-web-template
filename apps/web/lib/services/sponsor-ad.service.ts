@@ -42,8 +42,7 @@ import type {
  * changed no row because another write landed first (T-2972). Contention on one ad is rare (two
  * payments, or a payment and a cancel, at once), so a few attempts are enough; after them the
  * caller gets null. A webhook then answers non-2xx where its route does so for a failed handler
- * (the Stripe relay route, Polar, LemonSqueezy), and the provider redelivers the payment; the
- * direct /api/stripe/webhook route acknowledges every verified event and only logs the failure.
+ * (both Stripe routes since T-3031, Polar, LemonSqueezy), and the provider redelivers the payment.
  */
 const SPONSOR_AD_WRITE_ATTEMPTS = 3;
 

@@ -87,6 +87,7 @@ Stripe webhooks detect sponsor ad subscriptions via `metadata.type === "sponsor_
 | 400 | Missing `stripe-signature` header |
 | 400 | Webhook not processed (invalid signature) |
 | 400 | Webhook processing failed |
+| 502 | A handler failed to apply the verified event; the body is `{ received: false, retry: true }` and Stripe redelivers the event (T-3031) |
 
 **Source:** `template/app/api/stripe/webhook/route.ts`
 
@@ -228,4 +229,4 @@ Email configuration is loaded from `lib/config/server-config` via `getEmailConfi
 - **Raw Body Parsing:** Webhooks read the request body as text using `request.text()` rather than `request.json()` because signature verification requires the raw, unmodified payload.
 - **WebhookSubscriptionService:** The shared `WebhookSubscriptionService` class handles database operations for subscription lifecycle events across all providers.
 - **Sponsor Ad Detection:** Stripe and LemonSqueezy webhooks detect sponsor ad subscriptions via metadata and route them to separate handlers for ad activation, cancellation, and renewal.
-- **Graceful Error Handling:** Email send failures are caught and logged but do not cause the webhook to return an error. The webhook always acknowledges receipt to prevent provider retries.
+- **Graceful Error Handling:** Email send failures are caught and logged but do not cause the webhook to return an error, so a provider never retries an event for a notification. A handler that fails to apply the event does: `/api/stripe/webhook` then answers `502` so Stripe redelivers it (T-3031).

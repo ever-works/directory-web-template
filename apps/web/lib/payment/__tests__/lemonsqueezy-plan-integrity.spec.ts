@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createLemonSqueezySubscriptionEvents, type SponsorAdRecord } from '../lemonsqueezy-subscription-events';
-import { sponsorAdRenewalCheckoutDecision } from '../sponsor-ad-lifecycle';
+import {
+	renewalBillingUpdate,
+	sponsorAdRenewalCheckoutDecision,
+	type SponsorAdRenewalBilling
+} from '../sponsor-ad-lifecycle';
 import {
 	buildLemonSqueezyVariantCatalog,
 	collectLemonSqueezyVariantSources,
@@ -39,9 +43,24 @@ const catalog = buildLemonSqueezyVariantCatalog({
 
 type PlanCall = { method: string; data: SubscriptionServiceInput; options?: { createIfMissing?: boolean } };
 
-function harness(ads: Record<string, SponsorAdRecord> = {}) {
+/** Every `renewSponsorAd` call with all its arguments. */
+type RenewalCall = { id: string; renewal: SponsorAdRenewalBilling | undefined; paymentId: string | null | undefined };
+
+interface HarnessOptions {
+	/** Verified email → user id (`findUserIdByVerifiedEmail`). */
+	verifiedEmails?: Record<string, string>;
+	/** Subscription id → the variant LemonSqueezy bills it on (`loadSubscriptionVariantId`). */
+	subscriptionVariants?: Record<string, unknown>;
+}
+
+const OWNER_EMAIL = 'owner@example.com';
+
+function harness(ads: Record<string, SponsorAdRecord> = {}, options: HarnessOptions = {}) {
 	const planCalls: PlanCall[] = [];
 	const sponsorCalls: Array<[string, ...unknown[]]> = [];
+	const renewals: RenewalCall[] = [];
+	const verifiedEmails = options.verifiedEmails ?? { [OWNER_EMAIL]: 'user_1', 'user2@example.com': 'user_2' };
+	const subscriptionVariants = options.subscriptionVariants ?? {};
 	const record =
 		(method: string) => async (data: SubscriptionServiceInput, options?: { createIfMissing?: boolean }) => {
 			planCalls.push({ method, data, options });
@@ -70,16 +89,25 @@ function harness(ads: Record<string, SponsorAdRecord> = {}) {
 				sponsorCalls.push(['cancelSponsorAd', id, reason]);
 				return ads[id];
 			},
-			renewSponsorAd: async (id: string) => {
+			renewSponsorAd: async (id: string, renewal?: SponsorAdRenewalBilling, paymentId?: string | null) => {
 				sponsorCalls.push(['renewSponsorAd', id]);
-				return ads[id];
+				renewals.push({ id, renewal, paymentId });
+				const ad = ads[id];
+				// What the service writes: the ad is active again, and a renewal subscription becomes its
+				// subscription, with its customer and provider (`renewalBillingUpdate`).
+				if (ad)
+					Object.assign(ad, { status: 'active' }, renewalBillingUpdate(ad.subscriptionId, renewal).fields);
+				return ad;
 			}
 		},
 		loadVariantCatalog: async () => catalog,
+		findUserIdByVerifiedEmail: async (email: string) => verifiedEmails[email] ?? null,
+		loadSubscriptionVariantId: async (subscriptionId: string) =>
+			(subscriptionVariants[subscriptionId] ?? null) as string | number | null,
 		logger: { log: keep, warn: keep, error: keep },
 		now: () => Date.parse('2026-01-15T00:00:00Z')
 	});
-	return { events, planCalls, sponsorCalls, logLines };
+	return { events, planCalls, sponsorCalls, renewals, logLines };
 }
 
 const subscription = (variantId: unknown, customData: Record<string, unknown> = {}, id = '42') => ({
@@ -529,4 +557,299 @@ test('custom data forged to name the owner binds nothing, so its invoices and it
 			`the refusal is not logged:\n${logLines.join('\n')}`
 		);
 	}
+});
+
+// T-2991: the renewal checkout (`app/api/sponsor-ads/user/[id]/renew/route.ts`) buys a NEW LemonSqueezy
+// subscription marked `type: 'sponsor_ad_renewal'`. The webhook acknowledged it and booked its invoices
+// on the plan path, so the owner was charged every cycle, the ad stayed expired, and the in-app cancel
+// could not stop the subscription because the ad never stored it. Now the paid first invoice renews the
+// ad and binds that subscription to it, but only for the ad's owner: the custom data is the buyer's to
+// write (T-2970), so the customer's email must also be a verified address of the owner, the address the
+// LemonSqueezy management routes decide a subscription's owner by.
+
+const RENEWAL_SUBSCRIPTION = '4242';
+
+/** An ad whose period ran out; it was first bought through Stripe, before the site moved to LemonSqueezy. */
+const expiredAd = (overrides: Record<string, unknown> = {}): SponsorAdRecord => {
+	const row = {
+		id: 'ad_1',
+		userId: 'user_1',
+		status: 'expired',
+		interval: 'weekly',
+		subscriptionId: 'sub_old',
+		customerId: 'cus_old',
+		paymentProvider: 'stripe',
+		...overrides
+	};
+	return row as SponsorAdRecord;
+};
+
+const renewalCustomData = (overrides: Record<string, unknown> = {}) => ({
+	userId: 'user_1',
+	sponsorAdId: 'ad_1',
+	itemSlug: 'acme',
+	type: 'sponsor_ad_renewal',
+	isRenewal: 'true',
+	...overrides
+});
+
+const renewalSubscription = (custom: Record<string, unknown> = renewalCustomData()) =>
+	subscription(SPONSOR_WEEKLY_VARIANT, custom, RENEWAL_SUBSCRIPTION);
+
+/** An invoice of the renewal subscription; its first one (`initial`) is the renewal payment. */
+const renewalInvoice = (
+	options: { id?: string; billingReason?: string; email?: string; custom?: Record<string, unknown> } = {}
+) => ({
+	id: options.id ?? '8801',
+	type: 'subscription-invoices',
+	attributes: {
+		subscription_id: Number(RENEWAL_SUBSCRIPTION),
+		customer_id: 77,
+		user_email: options.email ?? OWNER_EMAIL,
+		billing_reason: options.billingReason ?? 'initial',
+		status: 'paid',
+		total: 1900
+	},
+	meta: { event_name: 'subscription_payment_success', custom_data: options.custom ?? renewalCustomData() }
+});
+
+const weeklyRenewal: HarnessOptions = { subscriptionVariants: { [RENEWAL_SUBSCRIPTION]: SPONSOR_WEEKLY_VARIANT } };
+
+test('a paid LemonSqueezy renewal extends the ad and stores the new subscription, its customer and the provider', async () => {
+	// An expired ad, and an active one an admin approved without payment: the two the renew route allows.
+	for (const start of [expiredAd(), expiredAd({ status: 'active', subscriptionId: null, customerId: null })]) {
+		const ads: Record<string, SponsorAdRecord> = { ad_1: start };
+		const { events, renewals, sponsorCalls, planCalls } = harness(ads, weeklyRenewal);
+		const startedAs = `${start.status}, subscription ${String(start.subscriptionId)}`;
+
+		// Its creation confirms nothing (the ad is not awaiting payment) and books no plan row.
+		assert.equal(await events.created(renewalSubscription()), true);
+		assert.deepEqual(sponsorCalls, [], startedAs);
+
+		// Its paid first invoice renews the ad, binding the renewal subscription, as on Stripe and Polar.
+		assert.equal(await events.paymentSucceeded(renewalInvoice()), true, startedAs);
+		assert.deepEqual(
+			renewals,
+			[
+				{
+					id: 'ad_1',
+					renewal: {
+						subscriptionId: RENEWAL_SUBSCRIPTION,
+						customerId: '77',
+						paymentProvider: 'lemonsqueezy'
+					},
+					paymentId: '8801'
+				}
+			],
+			startedAs
+		);
+		const ad = ads.ad_1 as SponsorAdRecord & { customerId?: string; paymentProvider?: string };
+		assert.equal(ad.status, 'active');
+		assert.equal(
+			ad.subscriptionId,
+			RENEWAL_SUBSCRIPTION,
+			'the in-app cancel must stop the subscription that bills now'
+		);
+		assert.equal(ad.customerId, '77');
+		assert.equal(ad.paymentProvider, 'lemonsqueezy', 'the in-app cancel must ask LemonSqueezy');
+		assert.equal(sponsorAdRenewalCheckoutDecision(ad), 'renewed-by-subscription');
+		assert.deepEqual(planCalls, [], 'a sponsor-ad renewal is booked on the plan path');
+
+		// A redelivery of that invoice is the first invoice of a bound subscription: acknowledged.
+		assert.equal(await events.paymentSucceeded(renewalInvoice()), true);
+		assert.equal(renewals.length, 1, 'the redelivered first invoice renewed the ad again');
+
+		// Later invoices renew through the bound subscription.
+		assert.equal(await events.paymentSucceeded(renewalInvoice({ id: '8802', billingReason: 'renewal' })), true);
+		assert.deepEqual(renewals.at(-1), { id: 'ad_1', renewal: undefined, paymentId: '8802' });
+
+		// And cancelling the renewal subscription in LemonSqueezy ends the ad.
+		assert.equal(await events.cancelled(renewalSubscription()), true);
+		assert.deepEqual(sponsorCalls.at(-1), ['cancelSponsorAd', 'ad_1', 'LemonSqueezy subscription cancelled']);
+		assert.deepEqual(planCalls, []);
+	}
+});
+
+test('a LemonSqueezy renewal for another user, another interval or an email the owner has not verified writes nothing', async () => {
+	const cases: Array<{ name: string; options?: HarnessOptions; paid: ReturnType<typeof renewalInvoice> }> = [
+		{
+			name: 'custom data naming another user',
+			paid: renewalInvoice({ custom: renewalCustomData({ userId: 'user_2' }) })
+		},
+		{
+			name: 'custom data naming no user',
+			paid: renewalInvoice({ custom: renewalCustomData({ userId: undefined }) })
+		},
+		{
+			name: 'the monthly variant paid for a weekly ad',
+			options: { subscriptionVariants: { [RENEWAL_SUBSCRIPTION]: SPONSOR_MONTHLY_VARIANT } },
+			paid: renewalInvoice()
+		},
+		// Custom data forged to name the owner (T-2970): the owner's id is no secret; the paying email is checked.
+		{ name: 'an email nobody verified', paid: renewalInvoice({ email: 'stranger@example.com' }) },
+		{ name: 'the verified email of another user', paid: renewalInvoice({ email: 'user2@example.com' }) }
+	];
+	for (const { name, options, paid } of cases) {
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
+		const { events, sponsorCalls, planCalls, logLines } = harness(ads, options ?? weeklyRenewal);
+
+		assert.equal(
+			await events.paymentSucceeded(paid),
+			true,
+			`${name}: a redelivery cannot change it, so it is acknowledged`
+		);
+		// Not bound, so its cancellation leaves the ad alone too.
+		assert.equal(await events.cancelled(renewalSubscription()), true);
+
+		assert.deepEqual(sponsorCalls, [], name);
+		assert.deepEqual(planCalls, [], `${name}: a sponsor-ad renewal is booked on the plan path`);
+		assert.equal(ads.ad_1.status, 'expired', name);
+		assert.equal(ads.ad_1.subscriptionId, 'sub_old', name);
+		assert.ok(
+			logLines.some(
+				(line) => line.includes(RENEWAL_SUBSCRIPTION) && line.includes('ad_1') && line.includes('not renewed')
+			),
+			`${name}: the refusal does not name the subscription and the ad:\n${logLines.join('\n')}`
+		);
+	}
+});
+
+test('a LemonSqueezy renewal of a cancelled or rejected ad is acknowledged; one of an ad still pending is retried', async () => {
+	for (const [status, handled] of [
+		['cancelled', true],
+		['rejected', true],
+		['pending', false],
+		['pending_payment', false]
+	] as const) {
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd({ status }) };
+		const { events, sponsorCalls, planCalls, logLines } = harness(ads, weeklyRenewal);
+
+		assert.equal(await events.paymentSucceeded(renewalInvoice()), handled, `a renewal of a ${status} ad`);
+
+		assert.deepEqual(sponsorCalls, [], status);
+		assert.deepEqual(planCalls, [], `${status}: a sponsor-ad renewal is booked on the plan path`);
+		assert.equal(ads.ad_1.status, status);
+		assert.ok(
+			logLines.some(
+				(line) => line.includes('ad_1') && line.includes(RENEWAL_SUBSCRIPTION) && line.includes(status)
+			),
+			`${status}: not logged with the ad and the subscription:\n${logLines.join('\n')}`
+		);
+	}
+});
+
+test('a LemonSqueezy renewal never replaces the subscription an active ad keeps', async () => {
+	// The renew route refuses that checkout (409). Forged custom data with the owner's address typed into
+	// the checkout (LemonSqueezy does not verify it) still reaches the webhook: bound, it would replace the
+	// owner's subscription, which would keep billing without renewing the ad, out of the in-app cancel's reach.
+	const live = expiredAd({
+		status: 'active',
+		subscriptionId: '111',
+		customerId: '5',
+		paymentProvider: 'lemonsqueezy'
+	});
+	const ads: Record<string, SponsorAdRecord> = { ad_1: live };
+	const { events, sponsorCalls, planCalls, logLines } = harness(ads, weeklyRenewal);
+
+	assert.equal(await events.paymentSucceeded(renewalInvoice()), true, 'a redelivery meets the same ad: acknowledged');
+	assert.deepEqual(sponsorCalls, []);
+	assert.deepEqual(planCalls, [], 'a sponsor-ad renewal is booked on the plan path');
+	assert.equal(ads.ad_1.subscriptionId, '111', "the owner's subscription was replaced");
+	assert.ok(
+		logLines.some(
+			(line) =>
+				line.includes(RENEWAL_SUBSCRIPTION) &&
+				line.includes('ad_1') &&
+				line.includes('111') &&
+				line.includes('not renewed')
+		),
+		`the refusal does not name both subscriptions and the ad:\n${logLines.join('\n')}`
+	);
+
+	// The owner paid two renewal checkouts opened while the ad was expired: the first binds, the second
+	// is refused, so the first is not left billing outside the ad.
+	const second = '4343';
+	const owned: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
+	const run = harness(owned, {
+		subscriptionVariants: { [RENEWAL_SUBSCRIPTION]: SPONSOR_WEEKLY_VARIANT, [second]: SPONSOR_WEEKLY_VARIANT }
+	});
+	assert.equal(await run.events.paymentSucceeded(renewalInvoice()), true);
+	const secondInvoice = renewalInvoice({ id: '8901' });
+	assert.equal(
+		await run.events.paymentSucceeded({
+			...secondInvoice,
+			attributes: { ...secondInvoice.attributes, subscription_id: Number(second) }
+		}),
+		true
+	);
+	assert.equal(run.renewals.length, 1, 'the second paid renewal replaced the first');
+	assert.equal(owned.ad_1.subscriptionId, RENEWAL_SUBSCRIPTION);
+});
+
+test('a LemonSqueezy renewal whose subscription variant cannot be read is retried', async () => {
+	const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
+	const succeeded = async () => ({ success: true });
+	const events = createLemonSqueezySubscriptionEvents({
+		// The plan path succeeds, so only the failed read can make the event retry.
+		plans: {
+			handleSubscriptionCreated: succeeded,
+			handleSubscriptionUpdated: succeeded,
+			handleSubscriptionCancelled: succeeded,
+			handleSubscriptionPaymentSucceeded: succeeded,
+			handleSubscriptionPaymentFailed: succeeded,
+			handleSubscriptionTrialEnding: succeeded
+		},
+		sponsorAds: {
+			getSponsorAdById: async (id: string) => ads[id] ?? null,
+			confirmPayment: async () => null,
+			cancelSponsorAd: async () => null,
+			renewSponsorAd: async () => null
+		},
+		loadVariantCatalog: async () => catalog,
+		findUserIdByVerifiedEmail: async () => 'user_1',
+		loadSubscriptionVariantId: async () => {
+			throw new Error('LemonSqueezy unavailable');
+		},
+		logger: { log() {}, warn() {}, error() {} }
+	});
+	assert.equal(await events.paymentSucceeded(renewalInvoice()), false);
+	assert.equal(ads.ad_1.status, 'expired');
+});
+
+test('renewal custom data on a plan subscription, or on one LemonSqueezy does not know, stays on the plan path', async () => {
+	for (const subscriptionVariants of [{ [RENEWAL_SUBSCRIPTION]: STANDARD_VARIANT }, {}]) {
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
+		const { events, sponsorCalls, planCalls } = harness(ads, { subscriptionVariants });
+
+		assert.equal(await events.paymentSucceeded(renewalInvoice()), true);
+
+		assert.deepEqual(sponsorCalls, []);
+		assert.equal(planCalls.length, 1);
+		assert.equal(planCalls[0].method, 'paymentSucceeded');
+		assert.equal(planCalls[0].options?.createIfMissing, false, 'an invoice never creates a plan row');
+	}
+});
+
+test('the webhook route reads the variant of a renewal invoice off its subscription', () => {
+	// The route and the provider cannot be loaded under `tsx --test`, so the wiring is checked in the source.
+	const source = (path: string) => readFileSync(join(__dirname, path), 'utf8').replace(/\s+/g, ' ');
+	assert.ok(
+		source('../../../app/api/lemonsqueezy/webhook/route.ts').includes(
+			'loadSubscriptionVariantId: (subscriptionId) => getOrCreateLemonsqueezyProvider().getSubscriptionVariantId(subscriptionId)'
+		),
+		'the webhook route does not read the variant of a renewal subscription'
+	);
+	const provider = source('../lib/providers/lemonsqueezy-provider.ts');
+	const start = provider.indexOf('async getSubscriptionVariantId(');
+	assert.ok(start >= 0, 'the provider cannot read the variant of a subscription');
+	const method = provider.slice(start, provider.indexOf(' async ', start + 1));
+	assert.ok(
+		method.includes('getLemonSqueezySubscription(subscriptionId)'),
+		'the variant is not read from LemonSqueezy'
+	);
+	const storeCheck = method.indexOf('store_id !== Number(this.storeId)');
+	assert.ok(
+		storeCheck >= 0 && storeCheck < method.indexOf('variant_id'),
+		'a subscription of another store must not count'
+	);
 });
