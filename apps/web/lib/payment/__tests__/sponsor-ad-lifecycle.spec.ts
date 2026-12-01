@@ -291,6 +291,12 @@ test('the service stores the renewal subscription with the renewed period and lo
 	assert.ok(service.includes('renewalBillingUpdate(sponsorAd.subscriptionId, renewal)'));
 	assert.ok(service.includes('...billing.fields'), 'the renewal subscription is not written');
 	assert.ok(service.includes('if (billing.replacedSubscriptionId)'), 'a replaced subscription is not logged');
+	// T-2962: the renewal overwrites the ad's provider, so the log is the only place left that says
+	// which provider still holds the replaced subscription.
+	assert.ok(
+		service.includes('replaces ${sponsorAd.paymentProvider} subscription ${billing.replacedSubscriptionId}'),
+		"the log does not name the replaced subscription's provider"
+	);
 });
 
 test('the service renews and cancels by the same tables and never renews into the past', () => {
