@@ -482,3 +482,21 @@ export async function handleOrderPaid(data: PolarWebhookData): Promise<void> {
 
 	logger.info('Order paid is not a sponsor-ad order; acknowledged without changes', { orderId: data.id });
 }
+
+/**
+ * Handles `subscription.revoked`, the event Polar sends when a subscription ends: at the end of a
+ * period it was set to cancel at, at once, or unpaid (T-2992). A sponsor-ad subscription ends its ad
+ * when it is the ad's current one. Any other subscription is acknowledged without changes, as when
+ * the router dropped the event: plan subscriptions are booked from `subscription.canceled`.
+ */
+export async function handleSubscriptionRevoked(data: PolarWebhookData): Promise<void> {
+	logger.info('Processing subscription revoked', { subscriptionId: data.id });
+
+	if (await polarSponsorAds.subscriptionRevoked(data)) {
+		return;
+	}
+
+	logger.info('Subscription revoked is not a sponsor-ad subscription; acknowledged without changes', {
+		subscriptionId: data.id
+	});
+}
