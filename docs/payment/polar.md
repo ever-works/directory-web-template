@@ -96,12 +96,12 @@ Select these events in your webhook configuration. They are the events the webho
 - ✅ `order.paid` - A paid order: a sponsor ad's renewal payment extends the ad by one period; any other order is acknowledged without changes
 - ✅ `subscription.created` - New subscription: records the plan subscription and sends the new-subscription email; for a sponsor ad's first purchase, confirms its payment
 - ✅ `subscription.updated` - Subscription changes: updates the plan subscription and sends the update email; a sponsor-ad subscription's update is acknowledged without changes
-- ✅ `subscription.canceled` - Cancellation (one "l", as Polar spells it): cancels the plan subscription and sends the cancellation email; a sponsor ad whose subscription is set to cancel at period end keeps running to its end date, any other cancellation of the ad's subscription cancels the ad
-- ✅ `subscription.revoked` - The subscription has ended (at the end of its period, at once, or unpaid): ends the sponsor ad it pays for; any other subscription is acknowledged without changes
+- ✅ `subscription.canceled` - Cancellation (one "l", as Polar spells it): cancels the plan subscription and sends the cancellation email; a sponsor ad whose subscription is set to cancel at period end keeps running to its end date, any other cancellation of the ad's current subscription cancels the ad (a subscription a renewal replaced changes nothing)
+- ✅ `subscription.revoked` - The subscription has ended (at the end of its period, at once, or unpaid): ends the sponsor ad when it is the ad's current subscription; any other subscription is acknowledged without changes
 
 Without `order.paid`, a paid sponsor-ad renewal never extends the ad. Without `subscription.revoked`, an ad whose subscription has ended is not ended by the webhook.
 
-Polar offers more events (`checkout.*`, `order.created`, `refund.*`, `customer.*`, ...). The route does not act on them and acknowledges them without changes. The exception is `subscription.past_due`: the Polar SDK the app ships (`@polar-sh/sdk` 0.42) cannot parse it, so the route answers it with `400`. Leave it unselected.
+Leave every other event unselected. The route does not act on any other event. It acknowledges, without changes, an event the Polar SDK the app ships (`@polar-sh/sdk` 0.42) can parse, such as `order.created`, `refund.created` or `customer.updated`. It answers `400` to an event that SDK cannot parse: `subscription.past_due`, and the events Polar now offers that the SDK does not list, such as `checkout.expired`, `subscription.cycled`, `subscription.paused`, `member.*`, `dispute.*` and `discount.*`.
 
 ## Payment System Architecture
 
