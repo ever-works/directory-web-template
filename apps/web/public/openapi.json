@@ -7712,6 +7712,26 @@
 							}
 						}
 					},
+					"400": {
+						"description": "Bad request - dateFrom or dateTo is not YYYY-MM-DD or an ISO 8601 date-time with a time zone. A YYYY-MM-DD dateTo includes its whole UTC day.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Invalid dateFrom: use YYYY-MM-DD or an ISO 8601 date-time with a time zone, such as 2026-11-30T15:00:00Z"
+										}
+									}
+								}
+							}
+						}
+					},
 					"401": {
 						"description": "Unauthorized - Authentication required",
 						"content": {
