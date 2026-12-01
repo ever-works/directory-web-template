@@ -13,8 +13,8 @@ import { test, expect } from '@playwright/test';
  *                gets 1, and a bigger-than-100 value gets 100.
  *   - `locale` — defaults to `'en'`. The route asks
  *                `getCachedItems({ lang })` for items in that locale;
- *                missing or unknown locales return an empty list, not
- *                an error.
+ *                a missing locale or one outside `LOCALES` reads
+ *                `'en'` (T-3050), not an error.
  *
  * The single happy-path entry (`/api/items/popularity-scores`) is
  * already smoked by `discovery.spec.ts`. This spec adds the
@@ -48,8 +48,8 @@ const POPULARITY_SCORES_QUERIES = [
 	'/api/items/popularity-scores?limit=-5',
 	'/api/items/popularity-scores?limit=0',
 
-	// `locale` — known + unknown values; the route falls back to an
-	// empty items list when the locale has no cached items.
+	// `locale` — known + unknown values; an unknown locale reads the
+	// default locale (`'en'`).
 	'/api/items/popularity-scores?locale=en',
 	'/api/items/popularity-scores?locale=fr',
 	'/api/items/popularity-scores?locale=zh',
