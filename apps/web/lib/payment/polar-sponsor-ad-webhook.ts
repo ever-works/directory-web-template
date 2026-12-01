@@ -33,6 +33,14 @@
  * way the Stripe handler reads an invoice's (`sponsorAdInvoiceAction`), and a renewal on an ad that
  * can no longer be renewed (cancelled, rejected) is acknowledged, not retried, as on Stripe. So is
  * the cancellation of an ad that is already over (`sponsorAdCancellationDecision`).
+ *
+ * Polar sends `subscription.canceled` as soon as a subscription is set to cancel at the end of its
+ * period (the customer portal, the Polar dashboard), while it stays active and paid until then
+ * (T-2992). Such a cancellation is acknowledged: the ad runs to its end date and the expiry sweep
+ * (`expireEndedSponsorAds`) closes it, as on Stripe, which deletes the subscription only at period
+ * end. `subscription.revoked`, sent when the subscription ends (at that period end, at once, or
+ * unpaid), cancels the ad under the same rules as a cancellation; the provider does not map it, so
+ * `app/api/polar/webhook/router.ts` routes it by its Polar name, as it does `order.paid`.
  */
 
 import { PaymentProvider } from '@/lib/constants/payment';
@@ -65,6 +73,10 @@ export interface PolarSponsorAdEvent extends PolarSubscriptionEventLike {
 	subscription_id?: string;
 	/** An order (`order.paid`): `subscription_create`, `subscription_cycle`, `subscription_update` or `purchase`. */
 	billing_reason?: string | null;
+	/** A subscription event: Polar's status of the subscription (`active`, `trialing`, `past_due`, `canceled`, `unpaid`, ...). */
+	status?: string | null;
+	/** A subscription event: true once the subscription is set to end at the end of its current period. */
+	cancel_at_period_end?: boolean | null;
 	subscription?:
 		| (NonNullable<PolarSubscriptionEventLike['subscription']> & {
 				id?: string;
@@ -76,6 +88,18 @@ export interface PolarSponsorAdEvent extends PolarSubscriptionEventLike {
 
 function refOf(value: string | null | undefined): string | null {
 	return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/** Polar subscription statuses that still serve and bill: a cancellation at period end keeps one until the period ends. */
+const POLAR_RUNNING_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set(['active', 'trialing']);
+
+/**
+ * A `subscription.canceled` that only schedules the end (T-2992): the subscription is set to cancel
+ * at the end of its period and is still active (or trialing) until then. Any other cancellation
+ * (an ended status, or no period-end flag) has ended the subscription.
+ */
+function cancelsAtPeriodEnd(data: PolarSponsorAdEvent): boolean {
+	return data.cancel_at_period_end === true && POLAR_RUNNING_SUBSCRIPTION_STATUSES.has(data.status ?? '');
 }
 
 /** The sponsor ad named in the event's metadata, or in its subscription's. */
@@ -208,10 +232,14 @@ export function createPolarSponsorAdWebhookHandlers(
 	}
 
 	/**
-	 * Handle sponsor ad subscription cancelled. Only the ad's current subscription, or any one when
-	 * the ad stores none, may cancel it (T-2924 rule, applied to Polar in T-2961).
+	 * Handle sponsor ad subscription cancelled (or revoked, T-2992). Only the ad's current
+	 * subscription, or any one when the ad stores none, may cancel it (T-2924 rule, applied to Polar
+	 * in T-2961).
 	 */
-	async function handleSponsorAdCancellation(data: PolarSponsorAdEvent): Promise<void> {
+	async function handleSponsorAdCancellation(
+		data: PolarSponsorAdEvent,
+		cancelReason = 'Polar subscription cancelled'
+	): Promise<void> {
 		const sponsorAdId = sponsorAdIdOf(data);
 
 		if (!sponsorAdId) {
@@ -243,7 +271,7 @@ export function createPolarSponsorAdWebhookHandlers(
 			logger.info('Cancelling sponsor ad via Polar', { sponsorAdId });
 
 			// Cancel only while the ad still stores the subscription this decision read (T-2972).
-			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Polar subscription cancelled', {
+			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, cancelReason, {
 				expectedSubscriptionId: existing?.subscriptionId ?? null
 			});
 
@@ -346,12 +374,40 @@ export function createPolarSponsorAdWebhookHandlers(
 		return true;
 	}
 
-	/** `subscription.canceled`: cancels the ad when the subscription is the ad's own. */
+	/**
+	 * `subscription.canceled`: cancels the ad when the subscription is the ad's own and has ended. A
+	 * subscription set to cancel at the end of its period is still paid until then (T-2992): the ad
+	 * runs to its end date, the expiry sweep closes it, and `subscription.revoked` follows when the
+	 * subscription ends.
+	 */
 	async function subscriptionCancelled(data: PolarSponsorAdEvent): Promise<boolean> {
-		if (!kindOf(data)) return false;
+		const kind = kindOf(data);
+		if (!kind) return false;
+
+		if (cancelsAtPeriodEnd(data)) {
+			acknowledge(
+				`cancellation at period end (subscription ${refOf(data.id) ?? 'unknown'} is ${data.status} until then; the ad runs to its end date)`,
+				kind,
+				data
+			);
+			return true;
+		}
 
 		logger.info('📢 Polar sponsor ad subscription cancellation detected', { subscriptionId: data.id });
 		await handleSponsorAdCancellation(data);
+		return true;
+	}
+
+	/**
+	 * `subscription.revoked` (T-2992): the subscription has ended, at the end of a period it was set
+	 * to cancel at, at once, or unpaid. It ends the ad under the same rules as a cancellation. The
+	 * provider does not map it: `router.ts` routes it by its Polar name.
+	 */
+	async function subscriptionRevoked(data: PolarSponsorAdEvent): Promise<boolean> {
+		if (!kindOf(data)) return false;
+
+		logger.info('📢 Polar sponsor ad subscription revoked', { subscriptionId: data.id });
+		await handleSponsorAdCancellation(data, 'Polar subscription revoked');
 		return true;
 	}
 
@@ -403,6 +459,7 @@ export function createPolarSponsorAdWebhookHandlers(
 		subscriptionCreated,
 		subscriptionUpdated,
 		subscriptionCancelled,
+		subscriptionRevoked,
 		subscriptionPaymentSucceeded,
 		subscriptionPaymentFailed,
 		orderPaid

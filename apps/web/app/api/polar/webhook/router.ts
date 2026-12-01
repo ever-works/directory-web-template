@@ -13,7 +13,8 @@ import {
 	handleSubscriptionCancelled,
 	handleSubscriptionPaymentSucceeded,
 	handleSubscriptionPaymentFailed,
-	handleOrderPaid
+	handleOrderPaid,
+	handleSubscriptionRevoked
 } from './handlers';
 
 const logger = Logger.create('PolarWebhookRouter');
@@ -23,6 +24,13 @@ const logger = Logger.create('PolarWebhookRouter');
  * only sponsor-ad orders are acted on (`handleOrderPaid`), so the plan path never sees an order.
  */
 const POLAR_ORDER_PAID = 'order.paid';
+
+/**
+ * Polar's end of a subscription: at the end of a period it was set to cancel at, at once, or unpaid
+ * (T-2992). The provider does not map it either; only a sponsor-ad subscription is acted on
+ * (`handleSubscriptionRevoked` ends its ad), every other one is acknowledged without changes.
+ */
+const POLAR_SUBSCRIPTION_REVOKED = 'subscription.revoked';
 
 /**
  * Validates that the event type is a known, safe webhook event type
@@ -52,6 +60,11 @@ export async function routeWebhookEvent(
 ): Promise<void> {
 	if (eventType === POLAR_ORDER_PAID) {
 		await handleOrderPaid(data);
+		return;
+	}
+
+	if (eventType === POLAR_SUBSCRIPTION_REVOKED) {
+		await handleSubscriptionRevoked(data);
 		return;
 	}
 
