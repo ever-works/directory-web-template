@@ -111,7 +111,9 @@ processed my payment.
       stores that subscription and its customer on the active ad, on Stripe, LemonSqueezy and
       Polar. The ad keeps its status and dates. It then renews through that subscription: the
       renew route refuses a second one (409, AC-12), the in-app cancel stops it, and on
-      LemonSqueezy its invoices and its cancellation reach the ad. An active ad that already
+      LemonSqueezy its invoices and its cancellation reach the ad. On LemonSqueezy, whose custom
+      data the buyer can write, only a checkout whose custom data names the ad's owner
+      (`userId`) is bound; any other is logged and acknowledged. An active ad that already
       stores another subscription keeps it, and both ids are logged; a duplicate delivery
       changes nothing and is acknowledged (on Polar too, where `confirmPayment` used to throw
       on every retry). Rules: `sponsorAdFirstPurchaseDecision` and

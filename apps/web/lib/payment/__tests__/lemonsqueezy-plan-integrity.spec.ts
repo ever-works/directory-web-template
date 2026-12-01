@@ -434,13 +434,13 @@ test('a sponsor-ad renewal or cancellation that writes nothing is retried', asyn
 // invoices never reached the ad, LemonSqueezy's cancellation could not end it, Renew stayed on offer
 // (a second subscription), and the in-app cancel stopped nothing.
 
-const firstPurchase = (id = '42') =>
-	subscription(SPONSOR_WEEKLY_VARIANT, { type: 'sponsor_ad', sponsorAdId: 'ad_1' }, id);
+const firstPurchase = (id = '42', userId = 'user_1') =>
+	subscription(SPONSOR_WEEKLY_VARIANT, { type: 'sponsor_ad', sponsorAdId: 'ad_1', userId }, id);
 
 test('a first purchase paid after the admin approved the ad without payment is bound to the ad', async () => {
 	for (const blank of [null, '', '   ']) {
 		const ads: Record<string, SponsorAdRecord> = {
-			ad_1: { id: 'ad_1', status: 'active', interval: 'weekly', subscriptionId: blank }
+			ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: blank }
 		};
 		const { events, sponsorCalls, planCalls } = harness(ads);
 		assert.equal(sponsorAdRenewalCheckoutDecision(ads.ad_1), 'allow', 'precondition: Renew is offered');
@@ -465,7 +465,7 @@ test('a first purchase paid after the admin approved the ad without payment is b
 
 test('a duplicate delivery of that subscription changes nothing', async () => {
 	const ads: Record<string, SponsorAdRecord> = {
-		ad_1: { id: 'ad_1', status: 'active', interval: 'weekly', subscriptionId: null }
+		ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: null }
 	};
 	const { events, sponsorCalls } = harness(ads);
 
@@ -479,7 +479,7 @@ test('a duplicate delivery of that subscription changes nothing', async () => {
 
 test('an active ad bound to another subscription keeps it, and both ids are logged', async () => {
 	const ads: Record<string, SponsorAdRecord> = {
-		ad_1: { id: 'ad_1', status: 'active', interval: 'weekly', subscriptionId: '4100' }
+		ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: '4100' }
 	};
 	const { events, sponsorCalls, logLines } = harness(ads);
 
@@ -495,7 +495,7 @@ test('an active ad bound to another subscription keeps it, and both ids are logg
 
 test('a cheaper sponsor-ad interval is not bound to an active ad booked for a longer one', async () => {
 	const ads: Record<string, SponsorAdRecord> = {
-		ad_1: { id: 'ad_1', status: 'active', interval: 'monthly', subscriptionId: null }
+		ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'monthly', subscriptionId: null }
 	};
 	const { events, sponsorCalls } = harness(ads);
 
@@ -511,6 +511,7 @@ test('binding a subscription that writes nothing is retried, as a confirmation i
 		sponsorAds: {
 			getSponsorAdById: async (id: string) => ({
 				id,
+				userId: 'user_1',
 				status: 'active',
 				interval: 'weekly',
 				subscriptionId: null
@@ -524,4 +525,29 @@ test('binding a subscription that writes nothing is retried, as a confirmation i
 		logger: { log() {}, warn() {}, error() {} }
 	});
 	assert.equal(await failing.created(firstPurchase()), false);
+});
+
+test('a stranger naming an active ad in the custom data binds nothing, so cancelling cannot end the ad', async () => {
+	// The custom data is the buyer's to write (a checkout link accepts `checkout[custom][...]`), and an
+	// active ad's id is public (`GET /api/sponsor-ads`). Only the owner's own checkout is bound.
+	for (const userId of ['user_2', '', undefined]) {
+		const ads: Record<string, SponsorAdRecord> = {
+			ad_1: { id: 'ad_1', userId: 'user_1', status: 'active', interval: 'weekly', subscriptionId: null }
+		};
+		const { events, sponsorCalls, logLines } = harness(ads);
+		const custom: Record<string, unknown> = { type: 'sponsor_ad', sponsorAdId: 'ad_1' };
+		if (userId !== undefined) custom.userId = userId;
+		const forged = subscription(SPONSOR_WEEKLY_VARIANT, custom, '9001');
+
+		assert.equal(await events.created(forged), true, 'a forged subscription is retried');
+		assert.equal(await events.cancelled(forged), true);
+
+		assert.deepEqual(sponsorCalls, [], `custom data user ${String(userId)}`);
+		assert.equal(ads.ad_1.status, 'active');
+		assert.equal(ads.ad_1.subscriptionId, null);
+		assert.ok(
+			logLines.some((line) => line.includes('9001') && line.includes('ad_1') && line.includes('not bound')),
+			`the refusal is not logged:\n${logLines.join('\n')}`
+		);
+	}
 });
