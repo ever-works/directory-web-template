@@ -108,7 +108,12 @@ processed my payment.
       paid payment is `order.paid` (Q-004b): the router sends it to the sponsor-ad handlers
       only, a cycle order or a renewal subscription's first order renews the ad, a first
       purchase's first order confirms nothing, and a payment for a cancelled or rejected ad
-      is acknowledged, not retried, as is the cancellation of an ad that is already over. Rules: `polarSponsorAdKind` in
+      is acknowledged, not retried, as is the cancellation of an ad that is already over.
+      A cancellation at period end (`subscription.canceled` with `cancel_at_period_end` true
+      while the subscription is still `active` or `trialing`) is acknowledged: the ad runs to
+      its end date and the expiry sweep closes it. Polar's `subscription.revoked`, sent when the
+      subscription ends, is routed by its Polar name and cancels the ad under the same rules as
+      a cancellation; a revoked subscription of anything else changes nothing (T-2992). Rules: `polarSponsorAdKind` in
       `apps/web/lib/payment/polar-paid-product.ts` and the handlers in
       `apps/web/lib/payment/polar-sponsor-ad-webhook.ts`.
 - [x] AC-14: When an admin approves an ad without payment (`forceApprove`) and the owner
