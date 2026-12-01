@@ -392,10 +392,12 @@ export class SponsorAdService {
 	/**
 	 * Renew sponsor ad subscription
 	 *
-	 * `renewal`: the subscription whose paid invoice renews the ad, set by the Stripe webhook for a
-	 * renewal subscription (a renewal is bought as a NEW subscription). It becomes the ad's
-	 * subscription, so the in-app cancel stops the one that bills now. The subscription it
-	 * replaces is logged and left as it is: if it still bills, it must be cancelled by hand.
+	 * `renewal`: the subscription whose paid invoice renews the ad, set by the Stripe and Polar
+	 * webhooks for a renewal subscription (a renewal is bought as a NEW subscription). It becomes the
+	 * ad's subscription, and its provider the ad's provider (T-2962), so the in-app cancel stops the
+	 * one that bills now through the provider that bills it. The subscription it replaces is logged
+	 * with its own provider (the ad's provider before this write) and left as it is: if it still
+	 * bills, it must be cancelled by hand in that provider.
 	 */
 	async renewSponsorAd(
 		id: string,
@@ -423,7 +425,7 @@ export class SponsorAdService {
 		const billing = renewalBillingUpdate(sponsorAd.subscriptionId, renewal);
 		if (billing.replacedSubscriptionId) {
 			console.error(
-				`❌ Sponsor ad ${id}: renewal subscription ${billing.fields.subscriptionId} replaces subscription ${billing.replacedSubscriptionId}, which is NOT cancelled. If ${billing.replacedSubscriptionId} still bills, cancel it in the payment provider.`
+				`❌ Sponsor ad ${id}: renewal subscription ${billing.fields.subscriptionId} replaces ${sponsorAd.paymentProvider} subscription ${billing.replacedSubscriptionId}, which is NOT cancelled. If ${billing.replacedSubscriptionId} still bills, cancel it in ${sponsorAd.paymentProvider}.`
 			);
 		}
 

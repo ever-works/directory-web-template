@@ -18,8 +18,9 @@
  *
  * - a renewal subscription's creation confirms nothing (the ad is ACTIVE or EXPIRED, so
  *   `confirmPayment` would throw and Polar would retry); its paid payment renews the ad;
- * - that paid payment stores the renewal subscription and its customer on the ad
- *   (`renewalBillingUpdate` in the service), so the in-app cancel stops the subscription that bills now;
+ * - that paid payment stores the renewal subscription, its customer and Polar as its provider on the ad
+ *   (`renewalBillingUpdate` in the service; the provider since T-2962), so the in-app cancel stops the
+ *   subscription that bills now, through Polar, even when the ad was first bought through another provider;
  * - a cancelled subscription ends the ad only when it is the ad's current one, or the ad stores none
  *   (`sponsorAdSubscriptionDeletionDecision`), so cancelling the subscription a renewal replaced
  *   keeps the renewed ad;
@@ -34,6 +35,7 @@
  * the cancellation of an ad that is already over (`sponsorAdCancellationDecision`).
  */
 
+import { PaymentProvider } from '@/lib/constants/payment';
 import { Logger } from '@/lib/logger';
 import { polarSponsorAdKind, type PolarSubscriptionEventLike } from '@/lib/payment/polar-paid-product';
 import { sponsorAdInvoiceAction, type SponsorAdKind } from '@/lib/payment/sponsor-ad-event';
@@ -196,7 +198,8 @@ export function createPolarSponsorAdWebhookHandlers(
 
 	/**
 	 * Handle sponsor ad subscription renewal. A renewal subscription's payment also makes that
-	 * subscription (and its customer) the ad's; a first purchase's payment leaves billing as it is.
+	 * subscription (and its customer) the ad's, and Polar its provider (T-2962); a first purchase's
+	 * payment leaves billing as it is.
 	 */
 	async function handleSponsorAdRenewal(data: PolarSponsorAdEvent, kind: SponsorAdKind): Promise<void> {
 		const sponsorAdId = sponsorAdIdOf(data);
@@ -225,7 +228,11 @@ export function createPolarSponsorAdWebhookHandlers(
 
 			const renewal: SponsorAdRenewalBilling | undefined =
 				kind === 'renewal'
-					? { subscriptionId: paidSubscriptionIdOf(data), customerId: payingCustomerIdOf(data) }
+					? {
+							subscriptionId: paidSubscriptionIdOf(data),
+							customerId: payingCustomerIdOf(data),
+							paymentProvider: PaymentProvider.POLAR
+						}
 					: undefined;
 			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal);
 

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
+import { renewalBillingUpdate } from '../sponsor-ad-lifecycle';
+
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
@@ -19,8 +21,15 @@ import { test, type TestContext } from 'node:test';
  * sponsor-ad service. `handlers.ts` itself loads the database and cannot be loaded under `tsx --test`.
  */
 
-type Billing = { subscriptionId?: string | null; customerId?: string | null };
-type Ad = { id: string; status: string; subscriptionId: string | null; customerId: string | null };
+/** What a renewal hands the service: the real type, so the in-memory service writes what the real one does. */
+type Billing = Parameters<typeof renewalBillingUpdate>[1];
+type Ad = {
+	id: string;
+	status: string;
+	subscriptionId: string | null;
+	customerId: string | null;
+	paymentProvider?: string;
+};
 type Data = Record<string, unknown>;
 
 /** Each handler answers true when it took the event (a sponsor-ad subscription): the plan path must not run. */
@@ -53,7 +62,8 @@ const loadHandlers = async (service: Service): Promise<Handlers> => {
 
 /**
  * The sponsor-ad service methods the handlers call, on one in-memory ad. Like the real service,
- * a renewal that names a subscription stores it (and its customer) on the ad.
+ * a renewal writes the billing fields `renewalBillingUpdate` returns: the subscription it names,
+ * its customer and its provider (T-2962).
  */
 function memoryService(initial: Ad) {
 	const ad: Ad = { ...initial };
@@ -79,10 +89,7 @@ function memoryService(initial: Ad) {
 		async renewSponsorAd(id: string, billing?: Billing) {
 			calls.push(['renewSponsorAd', id, billing]);
 			ad.status = 'active';
-			if (billing?.subscriptionId) {
-				ad.subscriptionId = billing.subscriptionId;
-				ad.customerId = billing.customerId ?? ad.customerId;
-			}
+			Object.assign(ad, renewalBillingUpdate(ad.subscriptionId, billing).fields);
 			return { ...ad };
 		}
 	};
@@ -213,7 +220,13 @@ test("a renewal's paid payment extends the ad and stores the renewal subscriptio
 		assert.equal(handled, true, `${build.name}: the payment ran the plan path`);
 		assert.deepEqual(
 			calls,
-			[['renewSponsorAd', 'ad_1', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }]],
+			[
+				[
+					'renewSponsorAd',
+					'ad_1',
+					{ subscriptionId: 'sub_renewal', customerId: 'cus_renewal', paymentProvider: 'polar' }
+				]
+			],
 			build.name
 		);
 		assert.equal(ad.status, 'active', build.name);
@@ -336,7 +349,13 @@ test("Polar's paid order of a renewal subscription extends the ad and stores the
 		'order.paid of a renewal ran no sponsor-ad handler'
 	);
 
-	assert.deepEqual(calls, [['renewSponsorAd', 'ad_1', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }]]);
+	assert.deepEqual(calls, [
+		[
+			'renewSponsorAd',
+			'ad_1',
+			{ subscriptionId: 'sub_renewal', customerId: 'cus_renewal', paymentProvider: 'polar' }
+		]
+	]);
 	assert.equal(ad.status, 'active');
 	assert.equal(ad.subscriptionId, 'sub_renewal');
 	assert.equal(ad.customerId, 'cus_renewal');
@@ -344,6 +363,24 @@ test("Polar's paid order of a renewal subscription extends the ad and stores the
 	// Cancelling the subscription the renewal replaced keeps the renewed ad.
 	await handlers.subscriptionCancelled(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad'));
 	assert.equal(ad.status, 'active');
+});
+
+test("a Polar renewal of an ad bought through Stripe stores 'polar' as the ad's provider (T-2962)", async () => {
+	for (const pay of [
+		(h: Handlers) =>
+			h.orderPaid(orderEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create')),
+		(h: Handlers) =>
+			h.subscriptionPaymentSucceeded(paymentEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal'))
+	]) {
+		const { ad, service } = memoryService({ ...expiredAd(), paymentProvider: 'stripe' });
+		const handlers = await loadHandlers(service);
+
+		assert.equal(await pay(handlers), true);
+
+		// The in-app cancel asks the ad's stored provider: it must be Polar, which bills sub_renewal.
+		assert.equal(ad.subscriptionId, 'sub_renewal');
+		assert.equal(ad.paymentProvider, 'polar', 'the Polar subscription is stored under the old provider');
+	}
 });
 
 test("a first purchase's first order confirms nothing; its cycle orders renew the ad on the same subscription", async () => {
