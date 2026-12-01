@@ -245,7 +245,10 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
   act on the ad only when it is already bound to the same subscription id.
 - A renewal subscription (`type: 'sponsor_ad_renewal'`) is bound by its paid first invoice, which renews the
   ad, only when its variant (read from LemonSqueezy, an invoice carries none) has the ad's interval, the
-  custom `userId` is the owner and the customer email is a verified address of the owner (R18).
+  custom `userId` is the owner, the customer email is a verified address of the owner, the ad is expired or
+  active and does not keep another subscription while active. A renewal of an ad still pending payment or
+  review, or one whose variant LemonSqueezy cannot be asked about, answers 503 and is retried; any other
+  refusal (a cancelled or rejected ad included) is logged and acknowledged (R18).
 
 ## Customer Management
 

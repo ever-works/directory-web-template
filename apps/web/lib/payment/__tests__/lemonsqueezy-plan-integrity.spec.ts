@@ -738,6 +738,54 @@ test('a LemonSqueezy renewal of a cancelled or rejected ad is acknowledged; one 
 	}
 });
 
+test('a LemonSqueezy renewal never replaces the subscription an active ad keeps', async () => {
+	// The renew route refuses that checkout (409). Forged custom data with the owner's address typed into
+	// the checkout (LemonSqueezy does not verify it) still reaches the webhook: bound, it would replace the
+	// owner's subscription, which would keep billing without renewing the ad, out of the in-app cancel's reach.
+	const live = expiredAd({
+		status: 'active',
+		subscriptionId: '111',
+		customerId: '5',
+		paymentProvider: 'lemonsqueezy'
+	});
+	const ads: Record<string, SponsorAdRecord> = { ad_1: live };
+	const { events, sponsorCalls, planCalls, logLines } = harness(ads, weeklyRenewal);
+
+	assert.equal(await events.paymentSucceeded(renewalInvoice()), true, 'a redelivery meets the same ad: acknowledged');
+	assert.deepEqual(sponsorCalls, []);
+	assert.deepEqual(planCalls, [], 'a sponsor-ad renewal is booked on the plan path');
+	assert.equal(ads.ad_1.subscriptionId, '111', "the owner's subscription was replaced");
+	assert.ok(
+		logLines.some(
+			(line) =>
+				line.includes(RENEWAL_SUBSCRIPTION) &&
+				line.includes('ad_1') &&
+				line.includes('111') &&
+				line.includes('not renewed')
+		),
+		`the refusal does not name both subscriptions and the ad:\n${logLines.join('\n')}`
+	);
+
+	// The owner paid two renewal checkouts opened while the ad was expired: the first binds, the second
+	// is refused, so the first is not left billing outside the ad.
+	const second = '4343';
+	const owned: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
+	const run = harness(owned, {
+		subscriptionVariants: { [RENEWAL_SUBSCRIPTION]: SPONSOR_WEEKLY_VARIANT, [second]: SPONSOR_WEEKLY_VARIANT }
+	});
+	assert.equal(await run.events.paymentSucceeded(renewalInvoice()), true);
+	const secondInvoice = renewalInvoice({ id: '8901' });
+	assert.equal(
+		await run.events.paymentSucceeded({
+			...secondInvoice,
+			attributes: { ...secondInvoice.attributes, subscription_id: Number(second) }
+		}),
+		true
+	);
+	assert.equal(run.renewals.length, 1, 'the second paid renewal replaced the first');
+	assert.equal(owned.ad_1.subscriptionId, RENEWAL_SUBSCRIPTION);
+});
+
 test('a LemonSqueezy renewal whose subscription variant cannot be read is retried', async () => {
 	const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
 	const succeeded = async () => ({ success: true });

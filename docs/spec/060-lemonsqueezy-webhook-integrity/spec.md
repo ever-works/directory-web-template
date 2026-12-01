@@ -65,8 +65,9 @@ subscription grants comes from the variant that was paid for, never from the che
   [subscription owner email verification spec](../../plugins/subscription-owner-email-verification-spec.md)).
 - **R8.** A sponsor-ad subscription never creates a plan row: its variant is not a plan variant (R9), so
   `subscription_updated` (and the events routed to it) can only update an existing plan row, and a payment
-  failure of a bound sponsor ad (R11) is acknowledged. Its first invoice (`billing_reason: 'initial'`) is
-  acknowledged, not counted as a renewal.
+  failure of a bound sponsor ad (R11) is acknowledged. The first invoice (`billing_reason: 'initial'`) of a
+  subscription already bound to the ad is acknowledged, not counted as a renewal; the paid first invoice of a
+  renewal subscription, which no ad stores yet, is the renewal payment (R18).
 - **R9.** The plan comes from the event's `variant_id`, looked up in a server-side catalog built from the
   configuration the pricing page checks out with: `LEMONSQUEEZY_CONFIG` monthly/yearly variant ids per
   currency (`NEXT_PUBLIC_LEMONSQUEEZY_{STANDARD,PREMIUM}_{MONTHLY,YEARLY}_PRICE_ID_{USD,EUR,GBP,CAD}`), each
@@ -152,8 +153,11 @@ subscription grants comes from the variant that was paid for, never from the che
   sponsor-ad variant the invoice renews the ad when all of these hold: the ad named by `sponsorAdId` exists,
   the custom `userId` is its owner, the variant's interval is the ad's, the customer email is a verified address
   of the owner (`findUserIdByVerifiedEmail`, the R14 / management-route rule: the custom data is the buyer's to
-  write, T-2970), and `sponsorAdRenewalDecision` answers `act`. `renewSponsorAd` then gets the subscription id,
-  the customer id and `lemonsqueezy` as its renewal billing and the invoice id as its payment (T-2972), so the
+  write, T-2970), the ad is not active with another stored subscription (`sponsorAdRenewalCheckoutDecision`, the
+  rule the renew route sells a renewal by: a second paid renewal checkout, or forged custom data, must not replace
+  a subscription that keeps billing), and `sponsorAdRenewalDecision` answers `act`. `renewSponsorAd` then gets
+  the subscription id, the customer id and `lemonsqueezy` as its renewal billing and the invoice id as its
+  payment (T-2972), so the
   subscription is bound: its later invoices renew the ad, its cancellation ends it, and the in-app cancel
   stops it through LemonSqueezy. Any other case is logged with the subscription and the ad and acknowledged
   (Q-060f); a renewal of an ad still pending payment or review answers 503. Renewal custom data on a plan
@@ -169,9 +173,14 @@ subscription grants comes from the variant that was paid for, never from the che
 - `update-plan` still forwards the client's `disableProrations` / `invoiceImmediately`, so an upgrade can be
   billed only from the next renewal.
 - A LemonSqueezy sponsor-ad renewal paid under an address that is not the owner's verified one is not applied
-  (R18, Q-060f); it bills until it is cancelled in LemonSqueezy. A renewal of an active ad that already stores
-  a subscription replaces it, as on Stripe and Polar; the renew route refuses that checkout (409), but a
-  checkout link with forged custom data can still reach it, at the owner's own cost.
+  (R18, Q-060f); it bills until it is cancelled in LemonSqueezy. The checkout email is typed by the buyer and
+  LemonSqueezy does not verify it, so the email check proves only that the buyer knows the owner's address: a
+  stranger who knows the owner's user id and address, and pays, can still bind their subscription to an expired
+  ad or to an active ad that stores none, and if that subscription is cancelled the ad ends. Signing the custom
+  data on the server (Q-060f) would close this. A renewal of an active ad that already stores another
+  subscription is refused and logged (R18), unlike on Stripe and Polar, so neither a second paid renewal checkout nor forged custom data
+  replaces a subscription that keeps billing. Two first invoices processed at the same moment for one expired ad
+  can both pass that check; the second then replaces the first, and the service logs the replaced subscription.
 
 ## 5. Verification
 
@@ -200,5 +209,6 @@ R18: `lemonsqueezy-plan-integrity.spec.ts` (a paid renewal of an expired ad, and
 subscription, renews it and stores the subscription, its customer and `lemonsqueezy`, its redelivered first
 invoice does not renew again, its next invoice renews and its cancellation ends the ad; a foreign or missing
 `userId`, the other interval's variant, an unverified email or another user's verified email write nothing and
-are logged; a cancelled or rejected ad is acknowledged and a pending one retried; an unreadable variant retries;
-renewal custom data on a plan or unknown subscription stays on the plan path; the route and provider wiring).
+are logged; an active ad that keeps another subscription, and a second paid renewal of one ad, are refused and
+the ad keeps its subscription; a cancelled or rejected ad is acknowledged and a pending one retried; an
+unreadable variant retries; renewal custom data on a plan or unknown subscription stays on the plan path; the route and provider wiring).

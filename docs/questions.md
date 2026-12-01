@@ -230,7 +230,10 @@ confirm, override, or refine.
   it is cancelled, or replace the owner's); sign the custom data on the server and check the signature (needs a
   secret and a change to the renew route).
 - **Default.** **Refuse and log.** The LemonSqueezy management routes already decide whose subscription it is by
-  the same verified address, and the renew route prefills the owner's address.
+  the same verified address, and the renew route prefills the owner's address. That address is typed by the
+  buyer and LemonSqueezy does not verify it, so it narrows who can bind a renewal (they must know the owner's
+  user id and address, and pay) but does not prove the checkout is the owner's; only the signature would. Until
+  then an active ad that keeps another subscription is never rebound (spec 060 R18).
 - **Owner.** Template maintainers.
 - **Status.** `open`.
 
