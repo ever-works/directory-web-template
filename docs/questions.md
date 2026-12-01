@@ -27,6 +27,24 @@ confirm, override, or refine.
 
 ---
 
+## Spec 027 — Client notifications
+
+### Q-027a Notification date filter: UTC days or the viewer's days
+
+- **Context.** The notification filters send `dateFrom` / `dateTo` as `YYYY-MM-DD` from an
+  `<input type="date">`. Since T-3049 the list routes read a day as a UTC day, and a day-only
+  `dateTo` includes that whole UTC day. A viewer far from UTC sees the day cut at 00:00 UTC, not at
+  their own midnight: in New York, To = 30 November leaves out what arrived after 19:00 local time.
+- **Options.**
+  - UTC days (no client change).
+  - The client sends its time zone (or the day's bounds as ISO date-times with an offset, which the
+    routes already accept), and the routes cut days at the viewer's midnight.
+- **Default.** **UTC days** in T-3049; sending the viewer's day bounds is a follow-up.
+- **Owner.** Maintainers.
+- **Status.** open
+
+---
+
 ## Spec 063 — Location index visibility
 
 ### Q-063a Filter the public location routes by status at query time too

@@ -72,6 +72,7 @@ Retrieves the latest 50 notifications for the authenticated admin user, sorted b
 - Results are ordered by `createdAt` descending (newest first)
 - `unreadCount` is calculated separately by counting notifications where `isRead = false`
 - Notifications are scoped to the authenticated user's ID
+- `dateFrom` / `dateTo` take `YYYY-MM-DD` (a UTC day) or an ISO 8601 date-time with a time zone. A day-only `dateTo` includes its whole UTC day (`createdAt` before the next day's 00:00 UTC); any other value answers 400 (T-3049). `GET /api/client/notifications` reads them the same way.
 
 ### POST `/api/admin/notifications`
 
@@ -189,6 +190,7 @@ Marks all unread notifications for the authenticated user as read in a single bu
 |--------|-------|-------|
 | `400` | Missing required fields | POST missing type, title, message, or userId |
 | `400` | Notification ID is required | PATCH with empty ID parameter |
+| `400` | Invalid dateFrom / Invalid dateTo | GET list with a `dateFrom` or `dateTo` that is not `YYYY-MM-DD` or an ISO 8601 date-time with a time zone |
 | `401` | Unauthorized | No active session |
 | `403` | Forbidden | Non-admin user on GET list endpoint |
 | `404` | Notification not found | Invalid ID or notification belongs to another user |
