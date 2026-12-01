@@ -260,8 +260,10 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
   no signature and never expire: a payment of one is refused, logged and acknowledged like any other refusal,
   and its subscription has to be cancelled in LemonSqueezy. Rotating the auth secret does the same to renewal
   checkouts not yet paid. The key has no capital letters because the LemonSqueezy SDK sends every camelCase key
-  in snake_case, custom-data keys included; the `userId` and `sponsorAdId` keys still arrive as `user_id` and
-  `sponsor_ad_id`, which the webhook does not read yet (spec 060 section 4).
+  in snake_case, custom-data keys included. The `userId` and `sponsorAdId` keys arrive as `user_id` and
+  `sponsor_ad_id`, which the webhook does not read yet, so until T-3037 ships every renewal opened from the app
+  is refused and a sponsor-ad first purchase is not confirmed; the `userId`/`sponsorAdId` rules above hold in
+  production only once the webhook reads those spellings (spec 060 section 4).
 
 ## Customer Management
 

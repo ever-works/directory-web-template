@@ -280,6 +280,10 @@ describe('POST /api/sponsor-ads/user/{id}/renew on LemonSqueezy (T-3035)', () =>
 			// the signature must be there under the key the webhook reads, not a renamed one.
 			const custom = checkout.attributes.checkout_data?.custom ?? {};
 			assert.equal(custom.type, 'sponsor_ad_renewal');
+			// The ad and owner ids the webhook needs reach LemonSqueezy too. The SDK renames camelCase keys to
+			// snake_case, so they arrive as `sponsor_ad_id` and `user_id`; the webhook reads them from T-3037 on.
+			assert.equal(custom.sponsor_ad_id, ad.id, `${interval}: the ad id LemonSqueezy receives`);
+			assert.equal(custom.user_id, OWNER, `${interval}: the owner id LemonSqueezy receives`);
 			const signature = custom[SPONSOR_AD_RENEWAL_SIGNATURE_FIELD];
 			assert.equal(
 				verifySponsorAdRenewal(signature, { sponsorAdId: ad.id, userId: OWNER, interval }),
