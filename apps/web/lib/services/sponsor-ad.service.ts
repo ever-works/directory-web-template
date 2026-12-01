@@ -41,7 +41,7 @@ import type {
  * How many times a renewal or an in-app cancel reads the ad again when its conditional write
  * changed no row because another write landed first (T-2972). Contention on one ad is rare (two
  * payments, or a payment and a cancel, at once), so a few attempts are enough; after them the
- * caller gets null, and a webhook answers 5xx so the provider redelivers the payment.
+ * caller gets null, and a webhook answers non-2xx so the provider redelivers the payment.
  */
 const SPONSOR_AD_WRITE_ATTEMPTS = 3;
 
@@ -386,7 +386,7 @@ export class SponsorAdService {
 	 * store another subscription between the read and the write. The in-app cancel then reads the
 	 * ad again and stops the subscription it stores now, a bounded number of times. A webhook cancel
 	 * answers null: only its handler knows which subscription was deleted, so the handler answers
-	 * 5xx and the redelivery compares that one with the subscription the ad stores now
+	 * non-2xx and the redelivery compares that one with the subscription the ad stores now
 	 * (`sponsorAdSubscriptionDeletionDecision`).
 	 *
 	 * `expectedSubscriptionId`: the subscription a webhook handler read when it decided to cancel.
@@ -430,7 +430,7 @@ export class SponsorAdService {
 				);
 				if (!cancelled) {
 					console.warn(
-						`📢 Sponsor ad ${id} not cancelled: since the cancellation was decided, it stopped storing subscription ${decidedSubscriptionId ?? "(none)"} or was deleted. The webhook answers 5xx where its route allows it; its redelivery decides again.`
+						`📢 Sponsor ad ${id} not cancelled: since the cancellation was decided, it stopped storing subscription ${decidedSubscriptionId ?? "(none)"} or was deleted. The webhook answers non-2xx where its route allows it; its redelivery decides again.`
 					);
 				}
 				return cancelled;

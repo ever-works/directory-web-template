@@ -15,9 +15,9 @@ import { PgDialect } from 'drizzle-orm/pg-core';
  *
  * Both writes are now one conditional UPDATE:
  *
- * - `renewSponsorAdIfUnchanged` changes the row only while it still has the status and the end
- *   date the renewal read (`end_date IS NULL` when it read none), and writes the renewal payment
- *   with the period;
+ * - `renewSponsorAdIfUnchanged` changes the row only while it still has the status, the end date
+ *   and the subscription the renewal read (`end_date IS NULL` / `subscription_id IS NULL` when it
+ *   read none), and writes the renewal payment with the period;
  * - `cancelSponsorAdIfSubscriptionUnchanged` changes the row only while it stores the subscription
  *   the cancel read (`subscription_id IS NULL` when it read none).
  *
