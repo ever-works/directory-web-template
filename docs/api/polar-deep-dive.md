@@ -200,7 +200,8 @@ const webhookResult = await polarProvider.handleWebhook(
 | `checkout.failed` | Payment failed |
 | `subscription.created` | Subscription created |
 | `subscription.updated` | Subscription updated |
-| `subscription.canceled` | Subscription cancelled |
+| `subscription.canceled` | Subscription cancelled (a sponsor-ad subscription set to cancel at period end keeps its ad until its end date) |
+| `subscription.revoked` | Not mapped: routed by name; ends a sponsor ad whose current subscription it is, changes nothing for any other subscription (T-2992) |
 | `invoice.paid` | Subscription payment succeeded |
 | `invoice.payment_failed` | Subscription payment failed |
 

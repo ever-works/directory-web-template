@@ -40,6 +40,7 @@ interface Handlers {
 	subscriptionPaymentSucceeded(data: Data): Promise<boolean>;
 	subscriptionPaymentFailed(data: Data): Promise<boolean>;
 	orderPaid(data: Data): Promise<boolean>;
+	subscriptionRevoked(data: Data): Promise<boolean>;
 }
 type Service = ReturnType<typeof memoryService>['service'];
 type CreateHandlers = (service: Service, sponsorAdProductIds: () => ReadonlyArray<string>) => Handlers;
@@ -68,6 +69,8 @@ const loadHandlers = async (service: Service): Promise<Handlers> => {
 function memoryService(initial: Ad) {
 	const ad: Ad = { ...initial };
 	const calls: unknown[][] = [];
+	/** The options of each cancelSponsorAd call, in order: the subscription the handler decided on (T-2972). */
+	const cancelOptions: unknown[] = [];
 	const service = {
 		async getSponsorAdById(id: string) {
 			return id === ad.id ? { ...ad } : null;
@@ -97,8 +100,9 @@ function memoryService(initial: Ad) {
 			ad.paymentProvider = paymentProvider;
 			return { ...ad };
 		},
-		async cancelSponsorAd(id: string, cancelReason?: string) {
+		async cancelSponsorAd(id: string, cancelReason?: string, options?: { expectedSubscriptionId?: string | null }) {
 			calls.push(['cancelSponsorAd', id, cancelReason]);
+			cancelOptions.push(options);
 			ad.status = 'cancelled';
 			return { ...ad };
 		},
@@ -109,7 +113,7 @@ function memoryService(initial: Ad) {
 			return { ...ad };
 		}
 	};
-	return { ad, calls, service };
+	return { ad, calls, cancelOptions, service };
 }
 
 /** Every console line a test writes, so an acknowledgement can be checked for both ids. */
@@ -606,6 +610,148 @@ test('an attach that changes no row while the re-read ad still takes it is retri
 	assert.equal(ad.subscriptionId, null);
 });
 
+// T-2992: Polar sends subscription.canceled as soon as a subscription is set to cancel at the end of
+// its period (the customer portal, the Polar dashboard). The subscription stays active and paid until
+// then, but the handler cancelled the ad at once: the owner lost the rest of the period they paid for.
+// Polar sends subscription.revoked when the subscription really ends (at that period end, at once, or
+// unpaid), and the router dropped it as an unhandled event type.
+
+/** A Polar subscription event in the given state, as Polar sends it (the subscription object). */
+const cancellationEvent = (
+	subscriptionId: string,
+	customerId: string,
+	type: string,
+	status: string,
+	cancelAtPeriodEnd: boolean,
+	product = SPONSOR_PRODUCT
+): Data => ({
+	...subscriptionEvent(subscriptionId, customerId, type, product),
+	status,
+	cancel_at_period_end: cancelAtPeriodEnd
+});
+
+test('a cancellation at period end keeps the paid ad active and does not cancel it (T-2992)', async () => {
+	for (const status of ['active', 'trialing']) {
+		for (const [subscriptionId, customerId, type] of [
+			['sub_renewal', 'cus_renewal', 'sponsor_ad_renewal'],
+			['sub_first', 'cus_first', 'sponsor_ad']
+		]) {
+			const { ad, calls, service } = memoryService({ ...renewedAd(), subscriptionId, customerId });
+			const handlers = await loadHandlers(service);
+
+			assert.equal(
+				await handlers.subscriptionCancelled(cancellationEvent(subscriptionId, customerId, type, status, true)),
+				true,
+				`${status} ${type}: the cancellation ran the plan path`
+			);
+
+			// The ad runs to its end date; the expiry sweep (expireEndedSponsorAds) closes it then.
+			assert.deepEqual(calls, [], `${status} ${type}: the ad was cancelled while its subscription is still paid`);
+			assert.equal(ad.status, 'active', `${status} ${type}`);
+			assert.equal(ad.subscriptionId, subscriptionId, `${status} ${type}`);
+		}
+	}
+});
+
+test('an immediate cancel still cancels the ad, also after a cancellation at period end (T-2992)', async () => {
+	// A canceled event whose subscription has already ended: cancelled at once, or the end has come.
+	for (const [status, cancelAtPeriodEnd] of [
+		['canceled', false],
+		['canceled', true],
+		['unpaid', false]
+	] as const) {
+		const { ad, calls, cancelOptions, service } = memoryService(renewedAd());
+		const handlers = await loadHandlers(service);
+
+		assert.equal(
+			await handlers.subscriptionCancelled(
+				cancellationEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', status, cancelAtPeriodEnd)
+			),
+			true
+		);
+
+		assert.deepEqual(calls, [['cancelSponsorAd', 'ad_1', 'Polar subscription cancelled']], status);
+		assert.deepEqual(cancelOptions, [{ expectedSubscriptionId: 'sub_renewal' }], status);
+		assert.equal(ad.status, 'cancelled', status);
+	}
+
+	// The owner set the subscription to cancel at period end; the merchant then revokes it at once.
+	const { ad, calls, service } = memoryService(renewedAd());
+	const handlers = await loadHandlers(service);
+	await handlers.subscriptionCancelled(
+		cancellationEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'active', true)
+	);
+	assert.deepEqual(calls, [], 'the scheduled cancellation already cancelled the ad');
+	assert.equal(ad.status, 'active');
+
+	await handlers.subscriptionCancelled(
+		cancellationEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'canceled', false)
+	);
+	assert.deepEqual(calls, [['cancelSponsorAd', 'ad_1', 'Polar subscription cancelled']]);
+	assert.equal(ad.status, 'cancelled');
+});
+
+test('a revoked ad subscription cancels its ad (T-2992)', async () => {
+	// The subscription set to cancel at period end ends: Polar revokes it.
+	const { ad, calls, cancelOptions, service } = memoryService(renewedAd());
+	const handlers = await loadHandlers(service);
+
+	await handlers.subscriptionCancelled(
+		cancellationEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'active', true)
+	);
+	assert.equal(ad.status, 'active');
+
+	assert.equal(
+		await handlers.subscriptionRevoked(
+			cancellationEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'canceled', true)
+		),
+		true,
+		'subscription.revoked of an ad subscription ran no sponsor-ad handler'
+	);
+	assert.deepEqual(calls, [['cancelSponsorAd', 'ad_1', 'Polar subscription revoked']]);
+	// Written only while the ad still stores the subscription the handler read (T-2972).
+	assert.deepEqual(cancelOptions, [{ expectedSubscriptionId: 'sub_renewal' }]);
+	assert.equal(ad.status, 'cancelled');
+
+	// The same rules as a cancellation: the subscription a renewal replaced keeps the renewed ad,
+	for (const revoked of [
+		cancellationEvent('sub_first', 'cus_first', 'sponsor_ad', 'canceled', false),
+		cancellationEvent('sub_first', 'cus_first', 'sponsor_ad', 'canceled', true)
+	]) {
+		const renewed = memoryService(renewedAd());
+		assert.equal(await (await loadHandlers(renewed.service)).subscriptionRevoked(revoked), true);
+		assert.deepEqual(renewed.calls, [], 'the subscription a renewal replaced cancelled the renewed ad');
+		assert.equal(renewed.ad.status, 'active');
+	}
+
+	// and an ad the expiry sweep already closed is acknowledged, not cancelled again and not retried.
+	const expired = memoryService({ ...renewedAd(), status: 'expired' });
+	assert.equal(
+		await (
+			await loadHandlers(expired.service)
+		).subscriptionRevoked(cancellationEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'canceled', true)),
+		true
+	);
+	assert.deepEqual(expired.calls, []);
+	assert.equal(expired.ad.status, 'expired');
+});
+
+test('a revoked subscription that is not a sponsor ad changes nothing (T-2992)', async () => {
+	const { ad, calls, service } = memoryService(renewedAd());
+	const handlers = await loadHandlers(service);
+
+	for (const revoked of [
+		// A plan subscription, even one carrying a sponsor-ad marker (spec 065).
+		cancellationEvent('sub_plan', 'cus_plan', 'sponsor_ad', 'canceled', false, PLAN_PRODUCT),
+		cancellationEvent('sub_plan', 'cus_plan', 'sponsor_ad_renewal', 'canceled', true, PLAN_PRODUCT),
+		{ id: 'sub_plan', status: 'canceled', product_id: PLAN_PRODUCT, metadata: { planId: 'standard' } }
+	]) {
+		assert.equal(await handlers.subscriptionRevoked(revoked), false);
+	}
+	assert.deepEqual(calls, []);
+	assert.equal(ad.status, 'active');
+});
+
 /** `router.ts` and `handlers.ts` load the database and the Polar SDK, so their wiring is checked on their source. */
 const ROUTER = readFileSync(join(__dirname, '../../../app/api/polar/webhook/router.ts'), 'utf8')
 	.split('\r\n')
@@ -625,6 +771,38 @@ test('the Polar router sends order.paid (the payment event Polar sends) to the s
 		'handleOrderPaid skips the sponsor-ad handlers'
 	);
 	assert.ok(!orderPaid.includes('webhookSubscriptionService.'), 'handleOrderPaid runs the plan path');
+});
+
+test('the Polar router sends subscription.revoked to the sponsor-ad handlers by its Polar name, never to the plan path (T-2992)', () => {
+	// The provider maps only the event types it knows; any other arrives under its Polar name.
+	const provider = readFileSync(join(__dirname, '../lib/providers/polar-provider.ts'), 'utf8');
+	assert.ok(
+		provider.includes('eventTypeMap[event.type] || event.type'),
+		'the provider no longer passes unmapped events'
+	);
+	assert.ok(!provider.includes("'subscription.revoked':"), 'the provider maps subscription.revoked to another name');
+
+	const revokedAt = ROUTER.indexOf('if (eventType === POLAR_SUBSCRIPTION_REVOKED) {');
+	assert.ok(
+		ROUTER.includes("const POLAR_SUBSCRIPTION_REVOKED = 'subscription.revoked';"),
+		'router.ts does not name subscription.revoked'
+	);
+	assert.ok(revokedAt >= 0, 'router.ts does not route subscription.revoked');
+	assert.ok(
+		revokedAt < ROUTER.indexOf('if (!isValidWebhookEventType(eventType))'),
+		'subscription.revoked is dropped first'
+	);
+	assert.ok(ROUTER.slice(revokedAt).includes('await handleSubscriptionRevoked(data);'));
+
+	const handlers = readFileSync(join(__dirname, '../../../app/api/polar/webhook/handlers.ts'), 'utf8');
+	const revoked = handlers.slice(handlers.indexOf('export async function handleSubscriptionRevoked('));
+	assert.ok(
+		revoked.includes('if (await polarSponsorAds.subscriptionRevoked(data)) {'),
+		'handleSubscriptionRevoked skips the sponsor-ad handlers'
+	);
+	const nextHandler = revoked.indexOf('export async function', 1);
+	const body = nextHandler > 0 ? revoked.slice(0, nextHandler) : revoked;
+	assert.ok(!body.includes('webhookSubscriptionService.'), 'handleSubscriptionRevoked runs the plan path');
 });
 
 /** `handlers.ts` loads the database and the Polar SDK, so its wiring is checked on its source. */
