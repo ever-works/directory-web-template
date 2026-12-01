@@ -72,7 +72,7 @@ Retrieves the latest 50 notifications for the authenticated admin user, sorted b
 - Results are ordered by `createdAt` descending (newest first)
 - `unreadCount` is calculated separately by counting notifications where `isRead = false`
 - Notifications are scoped to the authenticated user's ID
-- `dateFrom` / `dateTo` take `YYYY-MM-DD` (a UTC day) or an ISO 8601 date-time with a time zone. A day-only `dateTo` includes its whole UTC day (`createdAt` before the next day's 00:00 UTC); any other value answers 400 (T-3049). `GET /api/client/notifications` reads them the same way.
+- `dateFrom` / `dateTo` take `YYYY-MM-DD` (a UTC day) or an ISO 8601 date-time with a time zone. A day-only `dateTo` includes its whole UTC day (`createdAt` before the next day's 00:00 UTC); an empty value sets no bound, and any other value (or one outside years 0001-9999 UTC) answers 400 (T-3049). `GET /api/client/notifications` reads them the same way.
 
 ### POST `/api/admin/notifications`
 

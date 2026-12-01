@@ -162,7 +162,10 @@ describe('parseNotificationDateRange (T-3049)', () => {
 			'275760-09-13',
 			'2026-11-30T25:00:00Z',
 			// No time zone: the server's own zone would decide which instant it is.
-			'2026-11-30T15:00:00'
+			'2026-11-30T15:00:00',
+			// The offset moves these into year 0 and year 10000 in UTC, which the database refuses.
+			'0001-01-01T00:00:00+01:00',
+			'9999-12-31T23:00:00-05:00'
 		];
 		for (const value of bad) {
 			const asFrom = parseNotificationDateRange(value, null);
@@ -195,6 +198,13 @@ for (const [name, route, path] of [
 			const response = await get('?dateTo=2026-02-30');
 			assert.equal(response.status, 400);
 			assert.match(((await response.json()) as { error: string }).error, /^Invalid dateTo/);
+		});
+
+		it('answers 400 to a date-time whose offset leaves years 0001-9999 and sends no query', async () => {
+			const response = await get('?dateFrom=9999-12-31T23:00:00-05:00');
+			assert.equal(response.status, 400);
+			assert.match(((await response.json()) as { error: string }).error, /^Invalid dateFrom/);
+			assert.equal(sent.length, 0, 'a year-10000 bound was sent to the database');
 		});
 
 		it('keeps the whole To day: From = To = 2026-11-30 filters >= 2026-11-30 and < 2026-12-01', async () => {
