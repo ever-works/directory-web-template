@@ -214,6 +214,8 @@ serverClient.clearCache();             // Clear all cached responses
 apiUtils.clearCache();                 // Same via utility
 ```
 
+A GET that is in flight while the cache is cleared still returns its response, but does not store it: a clear bumps a cache generation, and a GET stores its response only when the generation it read before fetching is still current. So a response fetched before a write cannot overwrite the one a refetch got after it.
+
 ### Utility Functions
 
 ```typescript
