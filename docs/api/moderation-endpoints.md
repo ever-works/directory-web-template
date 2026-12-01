@@ -206,7 +206,7 @@ Two helper functions check user status across the application:
 - **`isUserBlocked(status)`** -- Returns `true` if status is `"suspended"` or `"banned"`
 - **`getBlockReasonMessage(status)`** -- Returns a user-facing message explaining why the action is restricted
 
-These checks are used by the comments, votes, and reports endpoints to prevent blocked users from creating content. The comment edit (`PUT /api/items/{slug}/comments/{commentId}`) and rating (`PATCH /api/items/{slug}/comments/rating/{commentId}`) routes and the client item submit (`POST /api/client/items`), edit (`PUT /api/client/items/{id}`) and import (`POST /api/client/items/import`) routes run them through `blockedProfileResponse` / `blockedAccountResponse` (`template/lib/utils/blocked-account.ts`) and answer 403 before any write. A blocked user can still read and delete their own content. See [Spec 068](../spec/068-blocked-account-writes/spec.md).
+These checks are used by the comments, votes, and reports endpoints to prevent blocked users from creating content. The comment edit (`PUT /api/items/{slug}/comments/{commentId}`) and rating (`PATCH /api/items/{slug}/comments/rating/{commentId}`) routes and the client item submit (`POST /api/client/items`), edit (`PUT /api/client/items/{id}`) and import (`POST /api/client/items/import`) routes run them through `blockedProfileResponse` / `blockedAccountResponse` (`template/lib/utils/blocked-account.ts`) and answer 403 before any write. A blocked user can still read and delete their own content. See [Spec 068](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/068-blocked-account-writes/spec.md).
 
 **Source:** `template/lib/db/queries/moderation.queries.ts`
 
