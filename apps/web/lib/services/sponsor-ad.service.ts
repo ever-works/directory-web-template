@@ -41,7 +41,9 @@ import type {
  * How many times a renewal or an in-app cancel reads the ad again when its conditional write
  * changed no row because another write landed first (T-2972). Contention on one ad is rare (two
  * payments, or a payment and a cancel, at once), so a few attempts are enough; after them the
- * caller gets null, and a webhook answers non-2xx so the provider redelivers the payment.
+ * caller gets null. A webhook then answers non-2xx where its route does so for a failed handler
+ * (the Stripe relay route, Polar, LemonSqueezy), and the provider redelivers the payment; the
+ * direct /api/stripe/webhook route acknowledges every verified event and only logs the failure.
  */
 const SPONSOR_AD_WRITE_ATTEMPTS = 3;
 
