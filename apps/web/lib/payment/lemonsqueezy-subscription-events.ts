@@ -1,7 +1,8 @@
 import { SPONSOR_AD_TYPE } from './sponsor-ad-event';
 import {
-	sponsorAdActivationDecision,
 	sponsorAdCancellationDecision,
+	sponsorAdConflictingSubscription,
+	sponsorAdFirstPurchaseDecision,
 	sponsorAdRenewalDecision
 } from './sponsor-ad-lifecycle';
 import {
@@ -32,9 +33,13 @@ import { mergeLemonSqueezyBillingDetails, type LemonSqueezyBillingDetails } from
  *   (`first_subscription_item.price_id`, LemonSqueezy Prices API), or, when that cannot be read, the
  *   period the variant catalog names for the variant. Subscription payloads carry neither.
  * - **Sponsor ads** are activated only by a sponsor-ad variant whose interval matches the ad named in
- *   the custom data, and `confirmPayment` binds the ad to that subscription. Every later event acts
- *   on the ad only when the custom data names an ad already bound to the same subscription, so a
- *   plan subscription carrying someone's `sponsorAdId` cannot renew or cancel that ad.
+ *   the custom data, and `confirmPayment` binds the ad to that subscription. An ad an admin approved
+ *   without payment is already active when it is paid, and its subscription is NOT bound (T-2970):
+ *   the custom data that names the ad (and the user) is the buyer's to write, so it cannot prove the
+ *   checkout is the owner's, and a bound stranger's subscription could cancel the ad. It is logged with
+ *   the ad and acknowledged. Every later event acts on the ad only when the custom data names an ad
+ *   already bound to the same subscription, so a plan subscription carrying someone's `sponsorAdId`
+ *   cannot renew or cancel that ad.
  *
  * The dependencies are injected so the decisions can be unit-tested without a database.
  */
@@ -247,7 +252,31 @@ export function createLemonSqueezySubscriptionEvents(
 			);
 			return true;
 		}
-		if (sponsorAdActivationDecision(ad.status) !== 'act') {
+		const decision = sponsorAdFirstPurchaseDecision(ad);
+		if (decision === 'attach') {
+			// T-2970: an admin approved the ad without payment, and a checkout naming it was paid. On
+			// Stripe and Polar the server writes the metadata that names the ad, so the subscription is
+			// stored on it. Here the custom data, `sponsorAdId` and `userId` alike, is the buyer's to
+			// write (a checkout link accepts `checkout[custom][...]`) and an active ad's id is public
+			// (`GET /api/sponsor-ads`): bound, a stranger's subscription could end the ad when it is
+			// cancelled. So nothing is bound; both ids are logged for an operator to reconcile.
+			log.error(
+				`❌ LemonSqueezy subscription ${resource.id} names active sponsor ad ${ad.id}, which an admin approved ` +
+					`without payment; not bound, because LemonSqueezy custom data cannot prove the checkout is the ` +
+					`owner's. Acknowledged; it bills without renewing the ad and the in-app cancel cannot stop it, so ` +
+					`cancel it in LemonSqueezy.`
+			);
+			return true;
+		}
+		if (decision !== 'act') {
+			const kept = sponsorAdConflictingSubscription(ad, resource.id);
+			if (kept) {
+				log.error(
+					`❌ Sponsor ad ${ad.id} is active and keeps its LemonSqueezy subscription ${kept}; subscription ` +
+						`${resource.id} was not bound to it. Acknowledged; if LemonSqueezy bills ${resource.id} as well, cancel it there.`
+				);
+				return true;
+			}
 			// Already confirmed (a redelivery) or moved on: confirmPayment would throw, and no retry
 			// can change that, so acknowledge it (lib/payment/sponsor-ad-lifecycle.ts).
 			log.warn(`⚠️ Sponsor ad ${ad.id} is ${ad.status}; LemonSqueezy subscription ${resource.id} acknowledged`);

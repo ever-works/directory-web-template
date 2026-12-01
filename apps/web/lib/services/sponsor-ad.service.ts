@@ -25,6 +25,7 @@ import {
 } from "@/lib/payment/sponsor-ad-lifecycle";
 import { stopSubscriptionThenWrite } from "@/lib/payment/sponsor-ad-subscription";
 import { getOrCreateProvider } from "@/lib/payment/config/payment-provider-manager";
+import type { PaymentProvider } from "@/lib/constants/payment";
 import type {
 	SponsorAdListOptions,
 	SponsorAdStats,
@@ -46,6 +47,8 @@ import type {
  *             │                              ├─ APPROVE → ACTIVE
  *             │                              └─ REJECT  → REJECTED
  *             ├─ APPROVE (forceApprove=true) → ACTIVE  ← financial-risk path
+ *             │     └─ a checkout opened before that is paid (webhook) →
+ *             │        attachFirstPurchaseSubscription: stays ACTIVE, stores the subscription
  *             ├─ REJECT  → REJECTED
  *             └─ CANCEL  → CANCELLED
  *           ACTIVE → CANCEL → CANCELLED
@@ -288,6 +291,41 @@ export class SponsorAdService {
 			status: SponsorAdStatus.PENDING,
 			subscriptionId: subscriptionId || undefined,
 			customerId: customerId || undefined,
+		});
+	}
+
+	/**
+	 * Store a first-purchase subscription on an ad that is already active (called by payment webhook)
+	 *
+	 * T-2970: an admin can approve an ad that awaits payment without payment (`forceApprove`), and
+	 * a checkout the owner opened before that can still be paid. That subscription bills every
+	 * cycle and its invoices renew the ad, so it must be the ad's: the in-app cancel then stops it,
+	 * and no second (renewal) subscription can be bought for the ad.
+	 *
+	 * Writes the subscription, its customer and the provider that bills it (`paymentProvider`: the
+	 * checkout ran through the site's provider at that time, which may not be the one the ad was
+	 * created with, and the in-app cancel asks the stored one). It writes them only while the ad is
+	 * active and stores no subscription (`sponsorAdFirstPurchaseDecision`), in the same conditional
+	 * UPDATE (`attachSubscriptionToActiveSponsorAd`): the status and the dates stay as they are, and
+	 * a stored subscription is never replaced, even by a delivery that read the ad before another
+	 * one wrote. Returns null when no row changed; the webhook then re-reads the ad and
+	 * acknowledges what it stores (`sponsorAdAttachMissDecision`).
+	 */
+	async attachFirstPurchaseSubscription(
+		id: string,
+		subscriptionId: string,
+		customerId: string | undefined,
+		paymentProvider: `${PaymentProvider}`
+	): Promise<SponsorAd | null> {
+		const subscription = subscriptionId?.trim();
+		if (!subscription) {
+			throw new Error(`Cannot attach a blank subscription to sponsor ad ${id}`);
+		}
+
+		return await sponsorAdRepo.attachSubscriptionToActiveSponsorAd(id, {
+			subscriptionId: subscription,
+			customerId: customerId?.trim() || undefined,
+			paymentProvider,
 		});
 	}
 

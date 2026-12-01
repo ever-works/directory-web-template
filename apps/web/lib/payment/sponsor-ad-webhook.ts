@@ -12,8 +12,10 @@ import { PaymentProvider } from '@/lib/constants/payment';
 import { assertRelayFulfilment } from '@/lib/payment/relay-fulfilment';
 import { readSponsorAdMarker } from '@/lib/payment/sponsor-ad-event';
 import {
-	sponsorAdActivationDecision,
+	sponsorAdAttachMissDecision,
 	sponsorAdCancellationDecision,
+	sponsorAdConflictingSubscription,
+	sponsorAdFirstPurchaseDecision,
 	sponsorAdRenewalDecision,
 	sponsorAdSubscriptionDeletionDecision,
 	type SponsorAdRenewalBilling
@@ -30,6 +32,16 @@ export interface SponsorAdWebhookRecord {
 export interface SponsorAdWebhookService {
 	getSponsorAdById(id: string): Promise<SponsorAdWebhookRecord | null>;
 	confirmPayment(id: string, subscriptionId?: string, customerId?: string): Promise<unknown>;
+	/**
+	 * Stores the subscription, its customer and the provider that bills it on an active ad that stores
+	 * no subscription, in one conditional write; resolves null when no row changed (T-2970).
+	 */
+	attachFirstPurchaseSubscription(
+		id: string,
+		subscriptionId: string,
+		customerId: string | undefined,
+		paymentProvider: `${PaymentProvider}`
+	): Promise<unknown>;
 	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
 	renewSponsorAd(id: string, renewal?: SponsorAdRenewalBilling): Promise<unknown>;
 }
@@ -72,6 +84,12 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 	/**
 	 * Handle sponsor ad subscription created/payment succeeded
 	 * Activates the sponsor ad after successful payment
+	 *
+	 * An ad an admin approved without payment is already active when a checkout opened before that
+	 * is paid (T-2970): the subscription, its customer and `stripe` as its provider are stored on the
+	 * ad, so the in-app cancel stops it and no second subscription can be bought. A subscription the
+	 * active ad already stores is kept, also when another delivery stored it after this one read the
+	 * ad (the write is conditional, and a write that changes nothing is acknowledged).
 	 */
 	async function handleSponsorAdActivation(data: Record<string, unknown>): Promise<void> {
 		const sponsorAdId = sponsorAdIdToActOn(data, 'activation');
@@ -81,11 +99,47 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 			const subscriptionId = data.id as string;
 			const customerId = data.customer as string;
 
-			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
-			if (sponsorAdActivationDecision(existing?.status) !== 'act') {
+			/** The ad cannot take this subscription: keep what it stores and log both ids. */
+			const acknowledgeUnattached = (ad: SponsorAdWebhookRecord | null) => {
+				const kept = sponsorAdConflictingSubscription(ad, subscriptionId);
+				if (kept) {
+					console.error(
+						`❌ Sponsor ad activation not applied: ad ${sponsorAdId} is active and keeps its subscription ${kept}; subscription ${subscriptionId} was not stored. Acknowledged without changes — if Stripe bills ${subscriptionId} as well, cancel it in Stripe.`
+					);
+					return;
+				}
 				// Already confirmed (a duplicate delivery), moved on, or gone: confirmPayment would
 				// throw, and no retry can change that.
-				acknowledgeSponsorAdStatus('activation', sponsorAdId, existing?.status, data);
+				acknowledgeSponsorAdStatus('activation', sponsorAdId, ad?.status, data);
+			};
+
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			const decision = sponsorAdFirstPurchaseDecision(existing);
+			if (decision === 'attach') {
+				console.log(
+					`🔄 Storing subscription ${subscriptionId} on sponsor ad ${sponsorAdId}, approved without payment`
+				);
+				const attachedAd = await sponsorAds.attachFirstPurchaseSubscription(
+					sponsorAdId,
+					subscriptionId,
+					customerId,
+					PaymentProvider.STRIPE
+				);
+				if (attachedAd) {
+					console.log(`✅ Subscription ${subscriptionId} stored on active sponsor ad ${sponsorAdId}`);
+					return;
+				}
+				// No row changed: another delivery stored a subscription, or the ad moved on, since the read.
+				const current = await sponsorAds.getSponsorAdById(sponsorAdId);
+				if (sponsorAdAttachMissDecision(current) === 'retry') {
+					console.error(`❌ Failed to store subscription ${subscriptionId} on sponsor ad ${sponsorAdId}`);
+					assertRelayFulfilment(false, 'sponsor ad subscription attach');
+				}
+				acknowledgeUnattached(current);
+				return;
+			}
+			if (decision !== 'act') {
+				acknowledgeUnattached(existing);
 				return;
 			}
 

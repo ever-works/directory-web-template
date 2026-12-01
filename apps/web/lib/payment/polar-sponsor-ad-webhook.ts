@@ -40,12 +40,15 @@ import { Logger } from '@/lib/logger';
 import { polarSponsorAdKind, type PolarSubscriptionEventLike } from '@/lib/payment/polar-paid-product';
 import { sponsorAdInvoiceAction, type SponsorAdKind } from '@/lib/payment/sponsor-ad-event';
 import {
+	sponsorAdAttachMissDecision,
 	sponsorAdCancellationDecision,
+	sponsorAdConflictingSubscription,
+	sponsorAdFirstPurchaseDecision,
 	sponsorAdRenewalDecision,
 	sponsorAdSubscriptionDeletionDecision,
 	type SponsorAdRenewalBilling
 } from '@/lib/payment/sponsor-ad-lifecycle';
-import type { SponsorAdWebhookService } from '@/lib/payment/sponsor-ad-webhook';
+import type { SponsorAdWebhookRecord, SponsorAdWebhookService } from '@/lib/payment/sponsor-ad-webhook';
 
 const logger = Logger.create('PolarWebhook');
 
@@ -112,6 +115,16 @@ export function createPolarSponsorAdWebhookHandlers(
 
 	/**
 	 * Handle sponsor ad subscription created (first purchase)
+	 *
+	 * An ad an admin approved without payment is already active when a checkout opened before that
+	 * is paid (T-2970): the subscription, its customer and `polar` as its provider are stored on the
+	 * ad, so the in-app cancel stops it and no second subscription can be bought. The metadata naming
+	 * the ad is written by the server when it creates the checkout (`checkouts.create` with the
+	 * organization token, `app/api/sponsor-ads/checkout/route.ts`), not by the buyer, unlike
+	 * LemonSqueezy's custom data (`lemonsqueezy-subscription-events.ts`). As on Stripe, an ad that cannot be
+	 * confirmed any more (a duplicate delivery, an ad that moved on or is gone, an active ad that keeps
+	 * its subscription, also when another delivery stored it after this one read the ad) is
+	 * acknowledged: confirmPayment would throw on every retry.
 	 */
 	async function handleSponsorAdActivation(data: PolarSponsorAdEvent): Promise<void> {
 		const sponsorAdId = sponsorAdIdOf(data);
@@ -124,9 +137,59 @@ export function createPolarSponsorAdWebhookHandlers(
 		const subscriptionId = data.id || '';
 		const customerId = data.customer_id || data.customer?.id || '';
 
-		logger.info('Confirming payment for sponsor ad via Polar', { sponsorAdId });
+		/** The ad cannot take this subscription: keep what it stores and log both ids. */
+		const acknowledgeUnattached = (ad: SponsorAdWebhookRecord | null) => {
+			const kept = sponsorAdConflictingSubscription(ad, subscriptionId);
+			if (kept) {
+				logger.error(
+					`Sponsor ad ${sponsorAdId} is active and keeps its subscription ${kept}; Polar subscription ${subscriptionId} was not stored. Acknowledged without changes; if Polar bills ${subscriptionId} as well, cancel it in Polar.`
+				);
+			} else {
+				logger.warn(
+					`Sponsor ad ${sponsorAdId} is ${ad?.status ?? 'not found'}; Polar subscription ${subscriptionId} acknowledged without changes`
+				);
+			}
+		};
 
 		try {
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			const decision = sponsorAdFirstPurchaseDecision(existing);
+			if (decision === 'attach') {
+				logger.info('Storing the Polar subscription on a sponsor ad approved without payment', {
+					sponsorAdId,
+					subscriptionId
+				});
+				const attachedAd = await sponsorAds.attachFirstPurchaseSubscription(
+					sponsorAdId,
+					subscriptionId,
+					customerId,
+					PaymentProvider.POLAR
+				);
+				if (attachedAd) {
+					logger.info('Polar subscription stored on the active sponsor ad', { sponsorAdId, subscriptionId });
+					return;
+				}
+				// No row changed: another delivery stored a subscription, or the ad moved on, since the read.
+				const current = await sponsorAds.getSponsorAdById(sponsorAdId);
+				if (sponsorAdAttachMissDecision(current) === 'retry') {
+					logger.error('Failed to store the Polar subscription on the sponsor ad', {
+						sponsorAdId,
+						subscriptionId
+					});
+					throw new Error(
+						`Failed to store Polar subscription ${subscriptionId} on sponsor ad ${sponsorAdId}`
+					);
+				}
+				acknowledgeUnattached(current);
+				return;
+			}
+			if (decision !== 'act') {
+				acknowledgeUnattached(existing);
+				return;
+			}
+
+			logger.info('Confirming payment for sponsor ad via Polar', { sponsorAdId });
+
 			const confirmedAd = await sponsorAds.confirmPayment(sponsorAdId, subscriptionId, customerId);
 
 			if (confirmedAd) {
