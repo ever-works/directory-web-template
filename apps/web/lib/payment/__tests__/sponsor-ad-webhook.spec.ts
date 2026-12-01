@@ -86,6 +86,8 @@ function memoryService(initial: Ad) {
 			paymentProvider: string
 		) {
 			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId, paymentProvider]);
+			// Like SponsorAdService: a blank subscription id is refused (thrown) before any write.
+			if (!subscriptionId?.trim()) throw new Error(`Cannot attach a blank subscription to sponsor ad ${id}`);
 			if (id !== ad.id || ad.status !== 'active' || ad.subscriptionId?.trim()) return null;
 			ad.subscriptionId = subscriptionId;
 			ad.customerId = customerId ?? ad.customerId;

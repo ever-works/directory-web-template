@@ -514,7 +514,11 @@ test('custom data forged to name the owner binds nothing, so its invoices and it
 		const forged = subscription(SPONSOR_WEEKLY_VARIANT, custom, '9001');
 
 		assert.equal(await events.created(forged), true, 'a forged subscription is retried');
-		await events.paymentSucceeded(invoice('9001', 'renewal', custom));
+		assert.equal(
+			await events.paymentSucceeded(invoice('9001', 'renewal', custom)),
+			true,
+			'the unbound invoice is retried'
+		);
 		assert.equal(await events.cancelled(forged), true);
 
 		assert.deepEqual(sponsorCalls, [], `custom data user ${String(userId)}`);

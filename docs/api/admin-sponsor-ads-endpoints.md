@@ -139,7 +139,7 @@ POST /api/admin/sponsor-ads/{id}/approve
 
 Approves and activates a sponsor ad. Ads in `pending` status can be approved directly. For ads in `pending_payment` status, set `forceApprove` to `true` to approve without payment confirmation.
 
-If the owner then pays a checkout opened before the approval, the payment webhook stores that subscription, its customer and its provider on the active ad, without changing its status or dates (T-2970; Stripe and Polar, whose checkout metadata the server writes. On LemonSqueezy the buyer can write the checkout's custom data, so the subscription is logged with the ad and not stored). The ad then renews through it and the owner's cancel stops it. Renew refuses new checkouts once that subscription is stored; a Renew checkout opened before that can still complete and create a second subscription.
+If the owner then pays, through Stripe or Polar, a checkout opened before the approval, the payment webhook stores that subscription, its customer and its provider on the active ad, without changing its status or dates (T-2970; both providers carry checkout metadata the server writes). The ad then renews through that subscription and the owner's cancel stops it. Renew refuses new checkouts once that subscription is stored; a Renew checkout opened before that can still complete and create a second subscription. On LemonSqueezy the buyer can write the checkout's custom data, so such a subscription is only logged with the ad and is not stored: its invoices do not renew the ad, the owner's in-app cancel does not stop it (cancel it in LemonSqueezy), and Renew stays offered because the ad still stores no subscription.
 
 **Request Body (optional):**
 
