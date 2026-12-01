@@ -202,8 +202,11 @@ const webhookResult = await polarProvider.handleWebhook(
 | `subscription.updated` | Subscription updated |
 | `subscription.canceled` | Subscription cancelled (a sponsor-ad subscription set to cancel at period end keeps its ad until its end date) |
 | `subscription.revoked` | Not mapped: routed by name; ends a sponsor ad whose current subscription it is, changes nothing for any other subscription (T-2992) |
+| `order.paid` | Not mapped: routed by name to `handleOrderPaid`; renews a sponsor ad for a sponsor-ad order (by its `billing_reason`), acknowledges every other order (Q-004b) |
 | `invoice.paid` | Subscription payment succeeded |
 | `invoice.payment_failed` | Subscription payment failed |
+
+`checkout.succeeded`, `checkout.failed`, `invoice.paid` and `invoice.payment_failed` are in the provider's map, but the Polar SDK the app ships (`@polar-sh/sdk` 0.42) lists none of them as a webhook event, so Polar does not send them. The events to select in the Polar dashboard are listed under [Required Events](../payment/polar.md#required-events) (T-3033).
 
 ### Webhook Router
 

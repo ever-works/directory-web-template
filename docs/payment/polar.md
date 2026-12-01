@@ -84,22 +84,24 @@ Polar provides separate keys for development and production. Use test keys durin
 2. Click **Create Webhook**
 3. Configure the webhook:
    - **URL**: `https://yourdomain.com/api/polar/webhook`
-   - **Events**: Select all payment and subscription events
+   - **Events**: Select the events listed under [Required Events](#required-events)
    - **Secret**: Generate a secret key
 
 4. Copy the **Webhook Secret** and add it to your `.env.local`
 
-#### Recommended Events
+#### Required Events
 
-Select these events in your webhook configuration:
+Select these events in your webhook configuration. They are the events the webhook route acts on, spelled as Polar sends them (`app/api/polar/webhook/router.ts` and the event map in `lib/payment/lib/providers/polar-provider.ts`):
 
-- ✅ `payment.succeeded` - Successful payment
-- ✅ `payment.failed` - Failed payment
-- ✅ `subscription.created` - New subscription
-- ✅ `subscription.updated` - Subscription changes
-- ✅ `subscription.cancelled` - Cancellation
-- ✅ `subscription.trial_will_end` - Trial ending
-- ✅ `refund.created` - Refund processed
+- ✅ `order.paid` - A paid order: a sponsor ad's renewal payment extends the ad by one period; any other order is acknowledged without changes
+- ✅ `subscription.created` - New subscription: records the plan subscription and sends the new-subscription email; for a sponsor ad's first purchase, confirms its payment
+- ✅ `subscription.updated` - Subscription changes: updates the plan subscription and sends the update email; a sponsor-ad subscription's update is acknowledged without changes
+- ✅ `subscription.canceled` - Cancellation (one "l", as Polar spells it): cancels the plan subscription and sends the cancellation email; a sponsor ad whose subscription is set to cancel at period end keeps running to its end date, any other cancellation of the ad's subscription cancels the ad
+- ✅ `subscription.revoked` - The subscription has ended (at the end of its period, at once, or unpaid): ends the sponsor ad it pays for; any other subscription is acknowledged without changes
+
+Without `order.paid`, a paid sponsor-ad renewal never extends the ad. Without `subscription.revoked`, an ad whose subscription has ended is not ended by the webhook.
+
+Polar offers more events (`checkout.*`, `order.created`, `refund.*`, `customer.*`, ...). The route does not act on them and acknowledges them without changes. The exception is `subscription.past_due`: the Polar SDK the app ships (`@polar-sh/sdk` 0.42) cannot parse it, so the route answers it with `400`. Leave it unselected.
 
 ## Payment System Architecture
 
