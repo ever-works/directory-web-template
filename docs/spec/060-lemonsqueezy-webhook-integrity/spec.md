@@ -6,7 +6,7 @@ sidebar_label: 060 LemonSqueezy webhook integrity
 
 # Feature spec — `060-lemonsqueezy-webhook-integrity`
 
-> **Status:** in-progress · **Code:** `apps/web/lib/payment/lemonsqueezy-webhook.ts`, `apps/web/lib/payment/lemonsqueezy-subscription-events.ts`, `apps/web/lib/payment/lemonsqueezy-variant-{plan,catalog}.ts`, `apps/web/lib/payment/lemonsqueezy-checkout-params.ts`, `apps/web/lib/payment/lemonsqueezy-list-access.ts`, `apps/web/lib/payment/lemonsqueezy-price.ts`, `apps/web/lib/auth/oauth-link-email.ts`, `apps/web/app/api/lemonsqueezy/{webhook,list,checkout}/route.ts`
+> **Status:** in-progress · **Code:** `apps/web/lib/payment/lemonsqueezy-webhook.ts`, `apps/web/lib/payment/lemonsqueezy-subscription-events.ts`, `apps/web/lib/payment/lemonsqueezy-variant-{plan,catalog}.ts`, `apps/web/lib/payment/lemonsqueezy-checkout-params.ts`, `apps/web/lib/payment/lemonsqueezy-list-access.ts`, `apps/web/lib/payment/lemonsqueezy-price.ts`, `apps/web/lib/auth/oauth-link-email.ts`, `apps/web/lib/payment/lib/providers/lemonsqueezy-provider.ts` (`getSubscriptionVariantId`), `apps/web/app/api/lemonsqueezy/{webhook,list,checkout}/route.ts`
 
 ## 1. Summary
 
@@ -65,8 +65,9 @@ subscription grants comes from the variant that was paid for, never from the che
   [subscription owner email verification spec](../../plugins/subscription-owner-email-verification-spec.md)).
 - **R8.** A sponsor-ad subscription never creates a plan row: its variant is not a plan variant (R9), so
   `subscription_updated` (and the events routed to it) can only update an existing plan row, and a payment
-  failure of a bound sponsor ad (R11) is acknowledged. Its first invoice (`billing_reason: 'initial'`) is
-  acknowledged, not counted as a renewal.
+  failure of a bound sponsor ad (R11) is acknowledged. The first invoice (`billing_reason: 'initial'`) of a
+  subscription already bound to the ad is acknowledged, not counted as a renewal; the paid first invoice of a
+  renewal subscription, which no ad stores yet, is the renewal payment (R18).
 - **R9.** The plan comes from the event's `variant_id`, looked up in a server-side catalog built from the
   configuration the pricing page checks out with: `LEMONSQUEEZY_CONFIG` monthly/yearly variant ids per
   currency (`NEXT_PUBLIC_LEMONSQUEEZY_{STANDARD,PREMIUM}_{MONTHLY,YEARLY}_PRICE_ID_{USD,EUR,GBP,CAD}`), each
@@ -88,7 +89,8 @@ subscription grants comes from the variant that was paid for, never from the che
 - **R11.** A sponsor ad is activated only by a sponsor-ad variant whose interval (`weekly` / `monthly`) matches
   the ad named in the custom data (`type: 'sponsor_ad'`), and only while the ad awaits payment;
   `confirmPayment` binds the ad to that subscription. Renewal, cancellation and payment-failure events act on
-  a sponsor ad only when the custom data names an ad already bound to the same subscription id. A plan
+  a sponsor ad only when the custom data names an ad already bound to the same subscription id (the one
+  exception is a renewal subscription's paid first invoice, which binds it under the R18 checks). A plan
   subscription carrying someone's `sponsorAdId` therefore cannot activate, renew or cancel that ad. An ad
   already past the state an event applies to (a redelivered activation, a cancellation of an ended ad, a
   renewal of a cancelled or rejected ad) is acknowledged, not retried, using the Stripe path's
@@ -143,6 +145,23 @@ subscription grants comes from the variant that was paid for, never from the che
   the event is handled as before (no retry for a missing price). Before, every row got `amount: null`,
   `interval: 'month'`, a yearly plan included (Greptile on #1151 / #1153). Currency and what the amount
   means: Q-060e.
+- **R18.** A sponsor-ad renewal (T-2991): `POST /api/sponsor-ads/user/{id}/renew` buys a NEW subscription whose
+  custom data says `type: 'sponsor_ad_renewal'`, `sponsorAdId` and `userId`. Its `subscription_created` confirms
+  nothing and is acknowledged. Its paid first invoice (`billing_reason: 'initial'`), which no ad stores yet, is
+  the renewal payment. An invoice carries no variant, so the webhook reads the subscription's variant from
+  LemonSqueezy (`getSubscriptionVariantId`, this store's subscriptions only; a failed read answers 503). On a
+  sponsor-ad variant the invoice renews the ad when all of these hold: the ad named by `sponsorAdId` exists,
+  the custom `userId` is its owner, the variant's interval is the ad's, the customer email is a verified address
+  of the owner (`findUserIdByVerifiedEmail`, the R14 / management-route rule: the custom data is the buyer's to
+  write, T-2970), the ad is not active with another stored subscription (`sponsorAdRenewalCheckoutDecision`, the
+  rule the renew route sells a renewal by: a second paid renewal checkout, or forged custom data, must not replace
+  a subscription that keeps billing), and `sponsorAdRenewalDecision` answers `act`. `renewSponsorAd` then gets
+  the subscription id, the customer id and `lemonsqueezy` as its renewal billing and the invoice id as its
+  payment (T-2972), so the
+  subscription is bound: its later invoices renew the ad, its cancellation ends it, and the in-app cancel
+  stops it through LemonSqueezy. Any other case is logged with the subscription and the ad and acknowledged
+  (Q-060f); a renewal of an ad still pending payment or review answers 503. Renewal custom data on a plan
+  variant, or on a subscription LemonSqueezy does not know, stays on the plan path.
 
 ## 4. Out of scope / open
 
@@ -153,8 +172,15 @@ subscription grants comes from the variant that was paid for, never from the che
   LemonSqueezy dashboard still can. The owner check on `update-plan` and `update` is #1114's.
 - `update-plan` still forwards the client's `disableProrations` / `invoiceImmediately`, so an upgrade can be
   billed only from the next renewal.
-- LemonSqueezy sponsor-ad renewal subscriptions (`type: 'sponsor_ad_renewal'`) are acknowledged without
-  extending the ad (before this change they were booked as a Standard plan row).
+- A LemonSqueezy sponsor-ad renewal paid under an address that is not the owner's verified one is not applied
+  (R18, Q-060f); it bills until it is cancelled in LemonSqueezy. The checkout email is typed by the buyer and
+  LemonSqueezy does not verify it, so the email check proves only that the buyer knows the owner's address: a
+  stranger who knows the owner's user id and address, and pays, can still bind their subscription to an expired
+  ad or to an active ad that stores none, and if that subscription is cancelled the ad ends. Signing the custom
+  data on the server (Q-060f) would close this. A renewal of an active ad that already stores another
+  subscription is refused and logged (R18), unlike on Stripe and Polar, so neither a second paid renewal checkout nor forged custom data
+  replaces a subscription that keeps billing. Two first invoices processed at the same moment for one expired ad
+  can both pass that check; the second then replaces the first, and the service logs the replaced subscription.
 
 ## 5. Verification
 
@@ -179,3 +205,10 @@ R17: `lemonsqueezy-price.spec.ts` (Prices API attributes to amount and period, u
 amount, the cached loader, the mapper layout `formatData` reads, created and plan-change events store the price,
 an unreadable price falls back to the catalog's monthly / yearly period, events that cannot set a plan read no
 price).
+R18: `lemonsqueezy-plan-integrity.spec.ts` (a paid renewal of an expired ad, and of an active ad with no
+subscription, renews it and stores the subscription, its customer and `lemonsqueezy`, its redelivered first
+invoice does not renew again, its next invoice renews and its cancellation ends the ad; a foreign or missing
+`userId`, the other interval's variant, an unverified email or another user's verified email write nothing and
+are logged; an active ad that keeps another subscription, and a second paid renewal of one ad, are refused and
+the ad keeps its subscription; a cancelled or rejected ad is acknowledged and a pending one retried; an
+unreadable variant retries; renewal custom data on a plan or unknown subscription stays on the plan path; the route and provider wiring).
