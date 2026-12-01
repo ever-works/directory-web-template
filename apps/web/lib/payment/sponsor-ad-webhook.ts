@@ -8,6 +8,7 @@
  * (`__tests__/sponsor-ad-webhook.spec.ts`). Kept free of DB / email imports.
  */
 
+import { PaymentProvider } from '@/lib/constants/payment';
 import { assertRelayFulfilment } from '@/lib/payment/relay-fulfilment';
 import { readSponsorAdMarker } from '@/lib/payment/sponsor-ad-event';
 import {
@@ -189,8 +190,10 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 	 * An ad still pending payment or review stays retryable: that status can still change.
 	 *
 	 * A renewal subscription's invoice also makes that subscription (and its customer) the ad's
-	 * (T-2924), so the in-app cancel stops the subscription that bills now. A first purchase's
-	 * cycle invoice leaves the stored subscription as it is.
+	 * (T-2924), and Stripe its provider (T-2962): the ad may have been bought through another
+	 * provider, and the in-app cancel asks the ad's stored provider. So the in-app cancel stops the
+	 * subscription that bills now, through Stripe. A first purchase's cycle invoice leaves the
+	 * stored subscription and provider as they are.
 	 */
 	async function handleSponsorAdRenewal(data: Record<string, unknown>): Promise<void> {
 		const sponsorAdId = sponsorAdIdToActOn(data, 'renewal');
@@ -213,7 +216,8 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 				readSponsorAdMarker(data)?.kind === 'renewal'
 					? {
 							subscriptionId: extractProviderSubscriptionId(data),
-							customerId: readReferenceId(data.customer)
+							customerId: readReferenceId(data.customer),
+							paymentProvider: PaymentProvider.STRIPE
 						}
 					: undefined;
 			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal);
