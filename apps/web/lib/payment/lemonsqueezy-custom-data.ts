@@ -5,9 +5,10 @@
  * `@lemonsqueezy/lemonsqueezy.js` sends every camelCase key of a checkout in snake_case, the custom-data keys
  * included: a `userId` the server writes reaches LemonSqueezy, and comes back, as `user_id`. So the server
  * writes these keys with no capital letters (`user_id`, `sponsor_ad_id`, `item_slug`, `is_renewal`, and the
- * T-3035 `renewal_signature`), and what it writes is what the webhook reads. A buy link
- * (`checkout[custom][...]`) is not renamed, so every reader goes through `lemonSqueezyCustomField`, which
- * takes the snake_case key first and then its camelCase spelling.
+ * T-3035 `renewal_signature`), and what it writes is what arrives. A buy link (`checkout[custom][...]`) is
+ * not renamed, so every reader of `type`, `sponsor_ad_id` and `user_id` goes through `lemonSqueezyCustomField`,
+ * which takes the snake_case key first and then its camelCase spelling. `renewal_signature` has one key and is
+ * read under it alone; nothing reads `item_slug` or `is_renewal`.
  *
  * Kept free of app imports, like `lemonsqueezy-webhook.ts`.
  */

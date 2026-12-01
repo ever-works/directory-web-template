@@ -375,8 +375,8 @@ async function createStripeRenewalCheckout(
  *
  * The LemonSqueezy SDK sends every camelCase key in snake_case, the custom-data keys included, so the keys
  * the webhook reads back from `meta.custom_data` are written with no capital letters (T-3037,
- * `lib/payment/lemonsqueezy-custom-data.ts`). `successUrl`, `cancelUrl`, `name` and `description` set the
- * checkout page; the webhook reads none of them.
+ * `lib/payment/lemonsqueezy-custom-data.ts`). `successUrl` (the redirect), `name` and `description` set the
+ * checkout page, and the provider does not use `cancelUrl`; the webhook reads none of them.
  */
 async function createLemonSqueezyRenewalCheckout(
 	user: { id?: string; email?: string | null; name?: string | null },

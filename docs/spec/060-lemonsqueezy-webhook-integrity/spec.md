@@ -179,8 +179,9 @@ subscription grants comes from the variant that was paid for, never from the che
   unchanged in each webhook's `meta.custom_data`. So every writer puts the keys the webhook reads with no capital
   letters: the sponsor-ad checkout route (`user_id`, `sponsor_ad_id`, `item_slug`, `type: 'sponsor_ad'`), the renew
   route (the same with `type: 'sponsor_ad_renewal'`, plus `is_renewal` and `renewal_signature`) and the plan checkout
-  parameters (`user_id`, `email`, `name`). `successUrl`, `cancelUrl`, `name` and `description` in the same metadata
-  set the checkout page and are not read back. Every reader goes through one helper, `lemonSqueezyCustomField`
+  parameters (`user_id`, `email`, `name`). `successUrl` (the redirect), `name` and `description` in the same
+  metadata set the checkout page; the LemonSqueezy provider does not use `cancelUrl`; the webhook reads none of
+  them. Every reader of `type`, `sponsor_ad_id` and `user_id` goes through one helper, `lemonSqueezyCustomField`
   (`lemonsqueezy-custom-data.ts`): the snake_case key first, then its camelCase spelling (a buy link's
   `checkout[custom][...]` is not renamed); a missing or `null` value counts as absent. It reads `type`,
   `sponsor_ad_id` and `user_id` in `lemonsqueezy-subscription-events.ts` and `user_id` in
@@ -221,8 +222,9 @@ subscription grants comes from the variant that was paid for, never from the che
   first purchase was acknowledged without confirming the ad. Found in the review of #1264; fixed by T-3037 (R19).
   Checkouts opened before that fix already carry the snake_case keys, so their later events are read. Events
   acknowledged before it are not redelivered: a sponsor ad paid then stays pending payment, and a renewal paid then
-  stays unapplied while its subscription bills; the log lines carry the subscription and ad ids for an operator to
-  reconcile them.
+  stays unapplied while its subscription bills. Those log lines carry the subscription id but not the ad id (the
+  old code read none): to reconcile them, an operator takes the ad id from the `sponsor_ad_id` of that event's
+  `meta.custom_data` in LemonSqueezy.
 
 ## 5. Verification
 

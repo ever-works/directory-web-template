@@ -94,7 +94,7 @@ const { data, error } = await createCheckout(Number(this.storeId), Number(params
     "email": "user@example.com",
     "variantId": "123456",
     "metadata": {
-      "userId": "user_123abc",
+      "user_id": "user_123abc",
       "email": "user@example.com",
       "name": "John Doe"
     }
