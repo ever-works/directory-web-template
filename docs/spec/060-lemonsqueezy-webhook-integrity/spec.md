@@ -146,10 +146,12 @@ subscription grants comes from the variant that was paid for, never from the che
   `interval: 'month'`, a yearly plan included (Greptile on #1151 / #1153). Currency and what the amount
   means: Q-060e.
 - **R18.** A sponsor-ad renewal (T-2991): `POST /api/sponsor-ads/user/{id}/renew` buys a NEW subscription whose
-  custom data says `type: 'sponsor_ad_renewal'`, `sponsorAdId`, `userId` and `renewalSignature` (T-3035): an
+  custom data says `type: 'sponsor_ad_renewal'`, `sponsorAdId`, `userId` and `renewal_signature` (T-3035): an
   HMAC-SHA256 of the renewal marker, the ad id, the owner's user id and the ad's interval, keyed from the auth
   secret (`getRuntimeAuthSecret`: `AUTH_SECRET`, else the legacy `COOKIE_SECRET`) under a fixed purpose label
-  (`lib/payment/sponsor-ad-renewal-signature.ts`; no new env var). A LemonSqueezy buy link accepts
+  (`lib/payment/sponsor-ad-renewal-signature.ts`; no new env var). The signature key has no capital letters
+  because `@lemonsqueezy/lemonsqueezy.js` sends every camelCase key in snake_case, the custom-data keys
+  included, so a camelCase key would reach the webhook under another name (section 4). A LemonSqueezy buy link accepts
   `checkout[custom][...]`, so anyone can write the rest of the custom data, but only the server can sign it. The
   route opens no checkout it cannot sign (no auth secret: `500`), and the checkout expires 24 hours after it is
   opened (LemonSqueezy `expires_at`), so an old link cannot be paid much later. Its `subscription_created`
@@ -194,6 +196,13 @@ subscription grants comes from the variant that was paid for, never from the che
   a second paid renewal checkout does not replace a subscription that keeps billing. Two first invoices
   processed at the same moment for one expired ad can both pass that check; the second then replaces the first,
   and the service logs the replaced subscription.
+- The LemonSqueezy SDK (`@lemonsqueezy/lemonsqueezy.js` 4) sends every camelCase key in snake_case, the keys of
+  `checkout_data.custom` included. So the `userId` and `sponsorAdId` the sponsor-ad checkout and renew routes
+  write reach LemonSqueezy, and come back in `meta.custom_data`, as `user_id` and `sponsor_ad_id`, while the
+  webhook reads `userId` and `sponsorAdId`: a renewal opened from the app is refused as naming no ad, and a
+  first purchase is acknowledged without confirming the ad. Found in the review of #1264; it needs its own task
+  (read both spellings, or write keys with no capital letters, on the first-purchase, renewal and plan paths).
+  The renewal signature already uses a key with no capital letters (`renewal_signature`), so it arrives as written.
 
 ## 5. Verification
 
@@ -232,5 +241,6 @@ binds nothing; a renewal signed as the route signs it renews weekly and monthly 
 `sponsor-ad-renewal-signature.spec.ts` (T-3035): the helper verifies its own signature, case-insensitively, and
 refuses another ad, user, interval or secret, fields shifted into each other, missing or malformed signatures,
 blank claims and a missing auth secret, and its key is not the raw auth secret; the real renew route on a
-LemonSqueezy site (real provider, SDK stubbed) signs the custom data for the ad, its owner and its interval,
-gives the checkout a 24-hour `expiresAt`, and opens no checkout (`500`) without an auth secret.
+LemonSqueezy site (real provider and real SDK, only `fetch` stubbed) signs the custom data for the ad, its owner
+and its interval under the key the webhook reads in the body LemonSqueezy receives, gives the checkout a
+24-hour `expires_at`, and opens no checkout (`500`) without an auth secret.

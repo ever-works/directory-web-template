@@ -370,7 +370,7 @@ async function createStripeRenewalCheckout(
  *
  * A LemonSqueezy buy link accepts `checkout[custom][...]`, so anyone can write custom data naming an ad and
  * its owner. The custom data is therefore signed for the ad, its owner and its interval
- * (`renewalSignature`), and the webhook binds a renewal subscription to the ad only when that signature
+ * (`renewal_signature`), and the webhook binds a renewal subscription to the ad only when that signature
  * matches (T-3035, spec 060 R18). The checkout expires, so an old link cannot be paid much later.
  */
 async function createLemonSqueezyRenewalCheckout(

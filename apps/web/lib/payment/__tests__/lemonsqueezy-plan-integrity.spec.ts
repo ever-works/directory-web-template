@@ -16,7 +16,7 @@ import {
 	matchLemonSqueezyVariant
 } from '../lemonsqueezy-variant-plan';
 import type { SubscriptionServiceInput } from '../lemonsqueezy-webhook';
-import { signSponsorAdRenewal } from '../sponsor-ad-renewal-signature';
+import { SPONSOR_AD_RENEWAL_SIGNATURE_FIELD, signSponsorAdRenewal } from '../sponsor-ad-renewal-signature';
 
 // The renewal signature (T-3035) is keyed from the auth secret; a test-only value, read at call time.
 const TEST_AUTH_SECRET = 'test-only-auth-secret-for-renewal-signatures';
@@ -591,24 +591,27 @@ const expiredAd = (overrides: Record<string, unknown> = {}): SponsorAdRecord => 
 
 /**
  * The custom data the renew route writes, signed (T-3035) for the ad and the user it names and `interval`.
- * Pass `renewalSignature` in the overrides to replace (or, as `undefined`, drop) the signature.
+ * Pass `renewalSignature` in the overrides to replace (or, as `undefined`, drop) the signature; it is written
+ * under `SPONSOR_AD_RENEWAL_SIGNATURE_FIELD`, the key the webhook reads.
  */
 const renewalCustomData = (overrides: Record<string, unknown> = {}, interval = 'weekly') => {
+	const { renewalSignature, ...rest } = overrides;
 	const custom: Record<string, unknown> = {
 		userId: 'user_1',
 		sponsorAdId: 'ad_1',
 		itemSlug: 'acme',
 		type: 'sponsor_ad_renewal',
 		isRenewal: 'true',
-		...overrides
+		...rest
 	};
-	if (!('renewalSignature' in overrides)) {
-		custom.renewalSignature = signSponsorAdRenewal({
-			sponsorAdId: custom.sponsorAdId as string,
-			userId: custom.userId as string,
-			interval
-		});
-	}
+	custom[SPONSOR_AD_RENEWAL_SIGNATURE_FIELD] =
+		'renewalSignature' in overrides
+			? renewalSignature
+			: signSponsorAdRenewal({
+					sponsorAdId: custom.sponsorAdId as string,
+					userId: custom.userId as string,
+					interval
+				});
 	return custom;
 };
 
@@ -736,7 +739,7 @@ test('a LemonSqueezy renewal for another user, another interval or an email the 
 // T-3035: a LemonSqueezy buy link accepts `checkout[custom][...]`, so a stranger who knows an owner's user id
 // and email could open a renewal checkout for the owner's ad, type the owner's email (LemonSqueezy does not
 // verify it) and pay: the webhook bound the stranger's subscription to the ad, and cancelling it ended the ad.
-// The renew route now signs the custom data (`renewalSignature`, an HMAC of the renewal marker, the ad, the
+// The renew route now signs the custom data (`renewal_signature`, an HMAC of the renewal marker, the ad, the
 // owner and the interval keyed from the auth secret), and the webhook binds only a renewal it signed.
 
 /** A renewal paid under the owner's verified email, then its cancellation; everything but the signature holds. */

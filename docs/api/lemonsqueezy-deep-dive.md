@@ -245,8 +245,8 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
   act on the ad only when it is already bound to the same subscription id; the one exception is the paid
   first invoice of a renewal subscription, which may bind an unbound ad (next rule).
 - A renewal subscription (`type: 'sponsor_ad_renewal'`) is bound by its paid first invoice, which renews the
-  ad, only when the custom data carries the server's `renewalSignature` for the ad and the user it names and the
-  variant's interval, its variant (read from LemonSqueezy, an invoice carries none) has the ad's interval, the
+  ad, only when the custom data carries the server's `renewal_signature` (signed for the ad, the user it names
+  and the paid variant's interval), its variant (read from LemonSqueezy, an invoice carries none) has the ad's interval, the
   custom `userId` is the owner, the customer email is a verified address of the owner, the ad is expired or
   active and does not keep another subscription while active. A renewal of an ad still pending payment or
   review, or one whose variant LemonSqueezy cannot be asked about, answers 503 and is retried; any other
@@ -259,7 +259,9 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
   auth secret) and gives the checkout a 24-hour `expires_at`. Renewal checkouts opened before this shipped carry
   no signature and never expire: a payment of one is refused, logged and acknowledged like any other refusal,
   and its subscription has to be cancelled in LemonSqueezy. Rotating the auth secret does the same to renewal
-  checkouts not yet paid.
+  checkouts not yet paid. The key has no capital letters because the LemonSqueezy SDK sends every camelCase key
+  in snake_case, custom-data keys included; the `userId` and `sponsorAdId` keys still arrive as `user_id` and
+  `sponsor_ad_id`, which the webhook does not read yet (spec 060 section 4).
 
 ## Customer Management
 

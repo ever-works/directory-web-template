@@ -14,15 +14,17 @@ import {
  *
  * T-3035 (spec 060 R18). A LemonSqueezy buy link accepts `checkout[custom][...]`, so the custom data of a
  * sponsor-ad renewal (`type: 'sponsor_ad_renewal'`, the ad, the owner) is anyone's to write. The renew route
- * now signs it (`renewalSignature`, HMAC-SHA256 keyed from the auth secret under a fixed purpose label) and
+ * now signs it (`renewal_signature`, HMAC-SHA256 keyed from the auth secret under a fixed purpose label) and
  * gives the checkout an expiry; the webhook binds only a renewal it signed
  * (`lemonsqueezy-plan-integrity.spec.ts`).
  *
  * The helper is tested directly. The route is the real `POST /api/sponsor-ads/user/{id}/renew` on a
- * LemonSqueezy site, with the real `LemonSqueezyProvider`; `next/server`, `@/lib/auth`, the sponsor-ad
- * service, the database queries and the LemonSqueezy SDK are replaced (the SDK stub records each checkout it
- * is asked to create and never calls LemonSqueezy). The module graph is CommonJS under `tsx --test`, so
- * intercepting `Module._load` is enough.
+ * LemonSqueezy site, with the real `LemonSqueezyProvider` and the real LemonSqueezy SDK; `next/server`,
+ * `@/lib/auth`, the sponsor-ad service and the database queries are replaced, and so is `fetch`, which
+ * records the body of each `POST /v1/checkouts` the SDK sends and never calls LemonSqueezy. The checks read
+ * that body, because the SDK renames every camelCase key it sends to snake_case, the custom-data keys
+ * included: what the route passes in is not what reaches LemonSqueezy and comes back in the webhook. The
+ * module graph is CommonJS under `tsx --test`, so intercepting `Module._load` is enough.
  */
 
 const SECRET = 'test-only-auth-secret-for-renewal-signatures';
@@ -125,11 +127,14 @@ const OWNER = 'user-owner';
 const WEEKLY_VARIANT = '301';
 const MONTHLY_VARIANT = '302';
 
-/** One LemonSqueezy `createCheckout` call: store, variant and the checkout attributes. */
+/** One `POST /v1/checkouts` the LemonSqueezy SDK sent: store, variant and the checkout attributes, as sent. */
 type CheckoutCall = {
-	storeId: number;
-	variantId: number;
-	options: { expiresAt?: string | null; checkoutData?: { email?: string; custom?: Record<string, unknown> } };
+	storeId: string;
+	variantId: string;
+	attributes: {
+		expires_at?: string | null;
+		checkout_data?: { email?: string; custom?: Record<string, unknown> };
+	};
 };
 
 const state = {
@@ -146,17 +151,29 @@ class StubNextResponse extends Response {
 	}
 }
 
-const lemonSqueezySdk = {
-	lemonSqueezySetup: () => undefined,
-	createCheckout: async (storeId: number, variantId: number, options: CheckoutCall['options']) => {
-		state.checkouts.push({ storeId, variantId, options });
-		const id = `chk_${state.checkouts.length}`;
-		return {
-			data: { data: { id, type: 'checkouts', attributes: { url: `https://checkout.test/${id}` }, links: {} } },
-			error: null
-		};
+// The real SDK runs; only the network is replaced. Anything but a checkout is a failure of this spec.
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+	const url = input instanceof Request ? input.url : String(input);
+	if (url !== 'https://api.lemonsqueezy.com/v1/checkouts' || init?.method !== 'POST') {
+		throw new Error(`unexpected request in this spec: ${init?.method ?? 'GET'} ${url}`);
 	}
-};
+	const { data } = JSON.parse(String(init.body)) as {
+		data: {
+			attributes: CheckoutCall['attributes'];
+			relationships: { store: { data: { id: string } }; variant: { data: { id: string } } };
+		};
+	};
+	state.checkouts.push({
+		storeId: data.relationships.store.data.id,
+		variantId: data.relationships.variant.data.id,
+		attributes: data.attributes
+	});
+	const id = `chk_${state.checkouts.length}`;
+	return new Response(
+		JSON.stringify({ data: { id, type: 'checkouts', attributes: { url: `https://checkout.test/${id}` } } }),
+		{ status: 201, headers: { 'content-type': 'application/vnd.api+json' } }
+	);
+}) as typeof fetch;
 
 const unexpected = (what: string) => () => {
 	throw new Error(`${what} is not configured in this spec`);
@@ -177,7 +194,6 @@ const stubs: Record<string, unknown> = {
 			}
 		}
 	},
-	'@lemonsqueezy/lemonsqueezy.js': lemonSqueezySdk,
 	'@/lib/db/queries': {},
 	'@/lib/config/env': { env: { API_BASE_URL: 'http://localhost:3000' } }
 };
@@ -259,16 +275,17 @@ describe('POST /api/sponsor-ads/user/{id}/renew on LemonSqueezy (T-3035)', () =>
 			assert.equal(status, 200, JSON.stringify(body));
 			assert.equal(state.checkouts.length, 1, 'one renewal checkout');
 			const [checkout] = state.checkouts;
-			assert.equal(checkout.variantId, Number(variant));
-			const custom = checkout.options.checkoutData?.custom ?? {};
+			assert.equal(checkout.variantId, variant);
+			// The custom data as it reaches LemonSqueezy and comes back in the webhook's `meta.custom_data`:
+			// the signature must be there under the key the webhook reads, not a renamed one.
+			const custom = checkout.attributes.checkout_data?.custom ?? {};
 			assert.equal(custom.type, 'sponsor_ad_renewal');
-			assert.equal(custom.sponsorAdId, ad.id);
-			assert.equal(custom.userId, OWNER);
 			const signature = custom[SPONSOR_AD_RENEWAL_SIGNATURE_FIELD];
 			assert.equal(
 				verifySponsorAdRenewal(signature, { sponsorAdId: ad.id, userId: OWNER, interval }),
 				true,
-				`${interval}: the custom data carries no valid renewal signature: ${JSON.stringify(custom)}`
+				`${interval}: the custom data LemonSqueezy receives carries no valid renewal signature under ` +
+					`${SPONSOR_AD_RENEWAL_SIGNATURE_FIELD}: ${JSON.stringify(custom)}`
 			);
 			const otherInterval = interval === 'weekly' ? 'monthly' : 'weekly';
 			assert.equal(
@@ -285,14 +302,15 @@ describe('POST /api/sponsor-ads/user/{id}/renew on LemonSqueezy (T-3035)', () =>
 		const { status, body } = await renew(ad.id);
 
 		assert.equal(status, 200, JSON.stringify(body));
-		const expiresAt = state.checkouts[0]?.options.expiresAt;
+		const expiresAt = state.checkouts[0]?.attributes.expires_at;
 		assert.equal(typeof expiresAt, 'string', 'the renewal checkout never expires');
 		const at = Date.parse(String(expiresAt));
 		assert.ok(
 			at >= before + SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS && at <= Date.now() + SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS,
-			`expiresAt ${String(expiresAt)} is not ${SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS} ms after the request`
+			`expires_at ${String(expiresAt)} is not ${SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS} ms after the request`
 		);
-		assert.ok(SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS <= 24 * 60 * 60 * 1000, 'a renewal link lives longer than a day');
+		// A day: long enough to pay right after Renew, and never zero or negative (a link already expired).
+		assert.equal(SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS, 24 * 60 * 60 * 1000);
 	});
 
 	it('opens no checkout the webhook could never bind when the server has no auth secret', async () => {

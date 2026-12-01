@@ -15,7 +15,7 @@ import { SPONSOR_AD_RENEWAL_TYPE } from './sponsor-ad-event';
  *
  * The renew route (`app/api/sponsor-ads/user/[id]/renew/route.ts`) now writes an HMAC-SHA256 of the renewal
  * marker, the ad id, the owner's user id and the ad's interval into the custom data
- * (`renewalSignature`), and the webhook (`renewalSubscriptionPayment` in
+ * (`renewal_signature`), and the webhook (`renewalSubscriptionPayment` in
  * `lemonsqueezy-subscription-events.ts`) binds nothing unless the signature matches the ad it names, the user
  * it names and the interval of the variant that was paid. Only the server can make one: the key is derived
  * from the auth secret (`AUTH_SECRET`, or the legacy `COOKIE_SECRET`, `getRuntimeAuthSecret`) under a fixed
@@ -26,8 +26,13 @@ import { SPONSOR_AD_RENEWAL_TYPE } from './sponsor-ad-event';
  * refused and logged like any other refusal.
  */
 
-/** The custom-data key the renew route writes the signature under. */
-export const SPONSOR_AD_RENEWAL_SIGNATURE_FIELD = 'renewalSignature';
+/**
+ * The custom-data key the renew route writes the signature under, and the key the webhook reads it from.
+ * Lowercase on purpose: `@lemonsqueezy/lemonsqueezy.js` sends every camelCase key in snake_case, the keys of
+ * `checkout_data.custom` included, so a `renewalSignature` key would reach LemonSqueezy (and come back in
+ * `meta.custom_data`) as `renewal_signature`. A key with no capital letters arrives unchanged.
+ */
+export const SPONSOR_AD_RENEWAL_SIGNATURE_FIELD = 'renewal_signature';
 
 /**
  * How long a LemonSqueezy renewal checkout can be paid (LemonSqueezy `expires_at`). The owner pays it

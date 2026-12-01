@@ -49,11 +49,12 @@ import { SPONSOR_AD_RENEWAL_SIGNATURE_FIELD, verifySponsorAdRenewal } from './sp
  *   customer and `lemonsqueezy` to it (`renewSponsorAd`), so its later invoices renew the ad and its
  *   cancellation (in LemonSqueezy or in the app) ends it. An invoice carries no variant, so the
  *   subscription's variant is read from LemonSqueezy. The renew route signs the custom data for the
- *   ad, its owner and its interval (`renewalSignature`, T-3035), and nothing is bound unless that
+ *   ad, its owner and its interval (`renewal_signature`, T-3035), and nothing is bound unless that
  *   signature matches: a buy link can write the rest of the custom data, but only the server can sign
  *   it. The customer's email must also be a verified address of the ad's owner (the rule the
- *   LemonSqueezy management routes decide a subscription's owner by), and an active ad that keeps
- *   another subscription is never rebound.
+ *   LemonSqueezy management routes decide a subscription's owner by; the buyer types that address, so
+ *   it narrows who can bind a renewal without proving it), and an active ad that keeps another
+ *   subscription is never rebound.
  *
  * The dependencies are injected so the decisions can be unit-tested without a database.
  */
