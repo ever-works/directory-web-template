@@ -220,6 +220,20 @@ confirm, override, or refine.
 - **Owner.** Template maintainers.
 - **Status.** `open`.
 
+### Q-060f A LemonSqueezy sponsor-ad renewal paid under another email
+
+- **Context.** A renewal subscription's paid first invoice renews the ad only when the customer email is a
+  verified address of the ad's owner (spec 060 R18): the custom data that names the owner and the ad is the
+  buyer's to write (T-2970). An owner who types another address into the checkout, or whose account address is
+  not verified, pays and is not renewed; the refusal is logged with the subscription and the ad.
+- **Options.** Refuse and log (now); trust the custom data (a stranger's subscription could then end the ad when
+  it is cancelled, or replace the owner's); sign the custom data on the server and check the signature (needs a
+  secret and a change to the renew route).
+- **Default.** **Refuse and log.** The LemonSqueezy management routes already decide whose subscription it is by
+  the same verified address, and the renew route prefills the owner's address.
+- **Owner.** Template maintainers.
+- **Status.** `open`.
+
 ---
 
 ## Spec 009 — Admin dashboard

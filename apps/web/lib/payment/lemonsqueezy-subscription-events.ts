@@ -1,9 +1,11 @@
-import { SPONSOR_AD_TYPE } from './sponsor-ad-event';
+import { PaymentProvider } from '@/lib/constants/payment';
+import { SPONSOR_AD_RENEWAL_TYPE, SPONSOR_AD_TYPE } from './sponsor-ad-event';
 import {
 	sponsorAdCancellationDecision,
 	sponsorAdConflictingSubscription,
 	sponsorAdFirstPurchaseDecision,
-	sponsorAdRenewalDecision
+	sponsorAdRenewalDecision,
+	type SponsorAdRenewalBilling
 } from './sponsor-ad-lifecycle';
 import {
 	isInitialSubscriptionInvoice,
@@ -40,6 +42,13 @@ import { mergeLemonSqueezyBillingDetails, type LemonSqueezyBillingDetails } from
  *   the ad and acknowledged. Every later event acts on the ad only when the custom data names an ad
  *   already bound to the same subscription, so a plan subscription carrying someone's `sponsorAdId`
  *   cannot renew or cancel that ad.
+ * - **Sponsor-ad renewals** (T-2991): the renewal checkout buys a NEW subscription marked
+ *   `sponsor_ad_renewal`. Its paid first invoice renews the ad and binds that subscription, its
+ *   customer and `lemonsqueezy` to it (`renewSponsorAd`), so its later invoices renew the ad and its
+ *   cancellation (in LemonSqueezy or in the app) ends it. An invoice carries no variant, so the
+ *   subscription's variant is read from LemonSqueezy. The custom data cannot prove whose checkout it
+ *   was, so the customer's email must also be a verified address of the ad's owner: the rule the
+ *   LemonSqueezy management routes decide a subscription's owner by.
  *
  * The dependencies are injected so the decisions can be unit-tested without a database.
  */
@@ -66,6 +75,8 @@ export interface PlanSubscriptionWriter {
 /** The fields of a sponsor ad these decisions read. */
 export interface SponsorAdRecord {
 	id: string;
+	/** The owner: a renewal subscription renews only an ad of the user whose verified email paid it. */
+	userId?: string | null;
 	status: string;
 	interval: string;
 	subscriptionId?: string | null;
@@ -86,10 +97,11 @@ export interface SponsorAdWriter {
 	): Promise<unknown>;
 	/**
 	 * `paymentId`: the subscription invoice that renews the ad. The ad stores the last one it applied,
-	 * so a redelivery of it does not extend the ad again (T-2972). LemonSqueezy names no renewal
-	 * subscription here, so billing stays as it is.
+	 * so a redelivery of it does not extend the ad again (T-2972). `renewal`: set only by the first
+	 * invoice of a renewal subscription, which becomes the ad's subscription (T-2991); a cycle invoice
+	 * of the bound subscription leaves billing as it is.
 	 */
-	renewSponsorAd(id: string, renewal?: undefined, paymentId?: string | null): Promise<unknown>;
+	renewSponsorAd(id: string, renewal?: SponsorAdRenewalBilling, paymentId?: string | null): Promise<unknown>;
 }
 
 export interface LemonSqueezySubscriptionEventDeps {
@@ -101,6 +113,13 @@ export interface LemonSqueezySubscriptionEventDeps {
 	 * an event without a user id is handled as before.
 	 */
 	findUserIdByVerifiedEmail?: (email: string) => Promise<string | null>;
+	/**
+	 * The variant LemonSqueezy bills a subscription on (`getSubscriptionVariantId`), read for the first
+	 * invoice of a sponsor-ad renewal subscription, since an invoice carries none; `null` when LemonSqueezy
+	 * has no such subscription in this store. A thrown error makes the event retry. Left out, such an
+	 * invoice is handled on the plan path as before and the ad is not renewed.
+	 */
+	loadSubscriptionVariantId?: (subscriptionId: string) => Promise<string | number | null>;
 	/**
 	 * Amount and billing period of a LemonSqueezy price id (`createLemonSqueezyPriceLoader`); `null`
 	 * when LemonSqueezy has no such price. A thrown error falls back to the catalog's period. Left
@@ -245,10 +264,17 @@ export function createLemonSqueezySubscriptionEvents(
 
 	async function activateSponsorAd(resource: LemonSqueezySubscriptionResource, interval: string): Promise<boolean> {
 		const sponsorAdId = sponsorAdIdOf(resource);
+		if (customData(resource).type === SPONSOR_AD_RENEWAL_TYPE) {
+			// Created for an ad that is expired or active: there is no payment to confirm. Its paid first
+			// invoice renews the ad (`renewalSubscriptionPayment`).
+			log.log(
+				`📢 LemonSqueezy sponsor-ad renewal subscription ${resource.id} created; its paid first invoice renews the ad`
+			);
+			return true;
+		}
 		if (customData(resource).type !== SPONSOR_AD_TYPE || !sponsorAdId) {
-			// Renewal subscriptions (`sponsor_ad_renewal`) are not handled for LemonSqueezy yet.
 			log.warn(
-				`⚠️ LemonSqueezy sponsor-ad subscription ${resource.id} is not a first purchase of a named ad; acknowledged`
+				`⚠️ LemonSqueezy sponsor-ad subscription ${resource.id} is not a first purchase or a renewal of a named ad; acknowledged`
 			);
 			return true;
 		}
@@ -304,6 +330,96 @@ export function createLemonSqueezySubscriptionEvents(
 			return false;
 		}
 		log.log(`✅ Sponsor ad payment confirmed, now pending admin review: ${ad.id}`);
+		return true;
+	}
+
+	/**
+	 * The paid first invoice of a sponsor-ad renewal subscription (T-2991), which no ad stores yet.
+	 * Resolves null when the invoice is not one (another invoice, or the subscription is not billed on a
+	 * sponsor-ad variant): the plan path takes it, as before.
+	 *
+	 * The renewal checkout (`app/api/sponsor-ads/user/[id]/renew/route.ts`) writes the owner and the ad
+	 * into the custom data, but a checkout link accepts `checkout[custom][...]`, so a stranger can write
+	 * them too (T-2970). Bound, a stranger's subscription would end the ad when it is cancelled, and a
+	 * cheaper variant would buy a longer period. So the ad is renewed only when the custom data names its
+	 * owner, the subscription's variant has the ad's interval, and the customer's email is a verified
+	 * address of the owner (`findUserIdByVerifiedEmail`, the rule the LemonSqueezy management routes use
+	 * to decide whose subscription it is). Anything else is logged with both ids and acknowledged.
+	 */
+	async function renewalSubscriptionPayment(resource: LemonSqueezySubscriptionResource): Promise<boolean | null> {
+		const isRenewal = customData(resource).type === SPONSOR_AD_RENEWAL_TYPE;
+		const subscriptionId = toId(resource.attributes?.subscription_id);
+		if (!isRenewal || !isInitialSubscriptionInvoice(resource) || !subscriptionId) return null;
+		if (!deps.loadSubscriptionVariantId) {
+			log.warn(
+				`⚠️ LemonSqueezy renewal subscription ${subscriptionId}: its variant cannot be read, so the ad is not renewed`
+			);
+			return null;
+		}
+		const variantId = await deps.loadSubscriptionVariantId(subscriptionId);
+		const variant = matchLemonSqueezyVariant(await deps.loadVariantCatalog(), variantId);
+		if (variant.kind !== 'sponsor_ad') {
+			log.warn(
+				`⚠️ LemonSqueezy subscription ${subscriptionId} carries sponsor-ad renewal custom data, but variant ` +
+					`${String(variantId)} is not a sponsor-ad variant; handled as a plan invoice`
+			);
+			return null;
+		}
+
+		const sponsorAdId = sponsorAdIdOf(resource);
+		const refuse = (why: string): boolean => {
+			log.error(
+				`❌ LemonSqueezy renewal subscription ${subscriptionId} (invoice ${resource.id}) for sponsor ad ` +
+					`${sponsorAdId ?? '(none)'} not renewed: ${why}. The subscription is not bound to the ad. ` +
+					`Acknowledged; it bills without renewing the ad, so cancel it in LemonSqueezy.`
+			);
+			return true; // a redelivery carries the same invoice and meets the same ad
+		};
+		if (!sponsorAdId) return refuse('the custom data names no ad');
+		const ad = await sponsorAds.getSponsorAdById(sponsorAdId);
+		if (!ad) return refuse('the ad does not exist');
+		const owner = typeof ad.userId === 'string' && ad.userId ? ad.userId : null;
+		if (!owner || toId(customData(resource).userId) !== owner) {
+			return refuse("the custom data does not name the ad's owner");
+		}
+		if (ad.interval !== variant.interval) {
+			return refuse(`the subscription pays the ${variant.interval} variant and the ad is ${ad.interval}`);
+		}
+		const email = resource.attributes?.user_email;
+		const payer =
+			deps.findUserIdByVerifiedEmail && typeof email === 'string' && email.trim()
+				? await deps.findUserIdByVerifiedEmail(email)
+				: null;
+		if (payer !== owner) return refuse("the customer email is not a verified address of the ad's owner");
+
+		const decision = sponsorAdRenewalDecision(ad.status);
+		if (decision !== 'act') {
+			// `retry`: still pending payment or admin review, which may change; otherwise the ad was
+			// cancelled or rejected and a redelivery cannot renew it.
+			log.warn(
+				`⚠️ Sponsor ad ${ad.id} is ${ad.status}; LemonSqueezy renewal subscription ${subscriptionId} not renewed (${decision})`
+			);
+			return decision === 'acknowledge';
+		}
+
+		log.log(`🔄 Renewing sponsor ad via LemonSqueezy renewal subscription ${subscriptionId}: ${ad.id}`);
+		// As on Stripe and Polar: the renewal subscription, its customer and the provider become the ad's,
+		// so its later invoices renew the ad and the in-app cancel stops it. The invoice is the payment.
+		const renewedAd = await sponsorAds.renewSponsorAd(
+			ad.id,
+			{
+				subscriptionId,
+				customerId: toId(resource.attributes?.customer_id) ?? null,
+				paymentProvider: PaymentProvider.LEMONSQUEEZY
+			},
+			toId(resource.id)
+		);
+		if (!renewedAd) {
+			// Nothing was written: answer 503 so a paid renewal is not lost.
+			log.error(`❌ Failed to renew sponsor ad: ${ad.id}`);
+			return false;
+		}
+		log.log(`✅ Sponsor ad renewed and bound to LemonSqueezy subscription ${subscriptionId}: ${ad.id}`);
 		return true;
 	}
 
@@ -373,7 +489,8 @@ export function createLemonSqueezySubscriptionEvents(
 		paymentSucceeded: guarded('subscription payment succeeded', async (resource) => {
 			const ad = await boundSponsorAd(resource, toId(resource.attributes?.subscription_id));
 			if (ad) {
-				// The first invoice pays for the period subscription_created already confirmed;
+				// The first invoice pays for the period subscription_created already confirmed, or (a
+				// renewal subscription, redelivered) the renewal it applied when it bound the subscription;
 				// only later invoices extend the ad.
 				if (isInitialSubscriptionInvoice(resource)) {
 					log.log('📢 LemonSqueezy sponsor ad initial payment acknowledged');
@@ -399,6 +516,10 @@ export function createLemonSqueezySubscriptionEvents(
 				log.log(`✅ Sponsor ad renewed successfully: ${ad.id}`);
 				return true;
 			}
+
+			// A renewal subscription's first invoice renews the ad no subscription is bound to yet.
+			const renewal = await renewalSubscriptionPayment(resource);
+			if (renewal !== null) return renewal;
 
 			// An invoice has no variant, so it cannot say which plan was bought: it only updates a
 			// plan row that subscription_created (or an update on a plan variant) already wrote.

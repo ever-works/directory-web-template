@@ -243,6 +243,9 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
 - A sponsor ad is activated only by a `LEMONSQUEEZY_SPONSOR_{WEEKLY,MONTHLY}_VARIANT_ID` subscription whose
   interval matches the ad named in `custom_data.sponsorAdId`. Renewals, cancellations and payment failures
   act on the ad only when it is already bound to the same subscription id.
+- A renewal subscription (`type: 'sponsor_ad_renewal'`) is bound by its paid first invoice, which renews the
+  ad, only when its variant (read from LemonSqueezy, an invoice carries none) has the ad's interval, the
+  custom `userId` is the owner and the customer email is a verified address of the owner (R18).
 
 ## Customer Management
 

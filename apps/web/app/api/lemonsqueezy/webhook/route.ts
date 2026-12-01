@@ -41,7 +41,10 @@ const subscriptionEvents = createLemonSqueezySubscriptionEvents({
 	// Subscription events carry no amount or interval: read them from the subscription's price.
 	loadBillingDetails: createLemonSqueezyPriceLoader((priceId) =>
 		getOrCreateLemonsqueezyProvider().getPriceAttributes(priceId)
-	)
+	),
+	// A sponsor-ad renewal's first invoice carries no variant: read it off its subscription (spec 060 R18).
+	loadSubscriptionVariantId: (subscriptionId) =>
+		getOrCreateLemonsqueezyProvider().getSubscriptionVariantId(subscriptionId)
 });
 
 // Per-pod burst de-duplication of redelivered events, bounded (the coordinator clears its keys

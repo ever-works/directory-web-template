@@ -545,6 +545,27 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 	}
 
 	/**
+	 * The variant a subscription of this store is billed on, for the webhook's sponsor-ad renewal
+	 * check (`lib/payment/lemonsqueezy-subscription-events.ts`): a subscription invoice carries none.
+	 * Returns `null` when LemonSqueezy has no such subscription or it belongs to another store, and
+	 * throws when LemonSqueezy cannot be asked, so the webhook retries instead of guessing.
+	 */
+	async getSubscriptionVariantId(subscriptionId: string): Promise<string | null> {
+		const { statusCode, data, error } = await getLemonSqueezySubscription(subscriptionId);
+		if (error) {
+			if (statusCode === 404) return null;
+			throw new Error(`Lemonsqueezy get subscription error: ${error.message || 'Unknown error'}`, {
+				cause: error
+			});
+		}
+		const attributes = data?.data?.attributes;
+		if (!attributes || attributes.store_id !== Number(this.storeId)) return null;
+		return attributes.variant_id === undefined || attributes.variant_id === null
+			? null
+			: String(attributes.variant_id);
+	}
+
+	/**
 	 * Reads one price (`GET /v1/prices/{id}`) for the webhook's subscription amount and billing
 	 * period (`lib/payment/lemonsqueezy-price.ts`). Returns its attributes, `null` when LemonSqueezy
 	 * has no such price, and throws when LemonSqueezy cannot be asked.
