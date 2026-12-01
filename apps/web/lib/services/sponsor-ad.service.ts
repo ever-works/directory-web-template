@@ -388,11 +388,16 @@ export class SponsorAdService {
 	 * answers null: only its handler knows which subscription was deleted, so the handler answers
 	 * 5xx and the redelivery compares that one with the subscription the ad stores now
 	 * (`sponsorAdSubscriptionDeletionDecision`).
+	 *
+	 * `expectedSubscriptionId`: the subscription a webhook handler read when it decided to cancel.
+	 * The webhook cancel's write then applies only while the ad still stores that one, so a
+	 * subscription stored between the handler's read and this one is never cancelled by a deletion
+	 * that was decided against the old one. Left out, the subscription this call reads is used.
 	 */
 	async cancelSponsorAd(
 		id: string,
 		cancelReason?: string,
-		options: { stopProviderSubscription?: boolean } = {}
+		options: { stopProviderSubscription?: boolean; expectedSubscriptionId?: string | null } = {}
 	): Promise<SponsorAd | null> {
 		for (let attempt = 1; attempt <= SPONSOR_AD_WRITE_ATTEMPTS; attempt++) {
 			const sponsorAd = await sponsorAdRepo.getSponsorAdById(id);
@@ -413,10 +418,19 @@ export class SponsorAdService {
 				sponsorAdRepo.cancelSponsorAdIfSubscriptionUnchanged(id, sponsorAd.subscriptionId, cancelReason);
 
 			if (!options.stopProviderSubscription) {
-				const cancelled = await cancelRow();
+				// The subscription the webhook handler decided on, when it names one.
+				const decidedSubscriptionId =
+					options.expectedSubscriptionId === undefined
+						? sponsorAd.subscriptionId
+						: options.expectedSubscriptionId;
+				const cancelled = await sponsorAdRepo.cancelSponsorAdIfSubscriptionUnchanged(
+					id,
+					decidedSubscriptionId,
+					cancelReason
+				);
 				if (!cancelled) {
 					console.warn(
-						`📢 Sponsor ad ${id} not cancelled: since the cancellation read it, it stopped storing subscription ${sponsorAd.subscriptionId ?? "(none)"} or was deleted. The webhook answers 5xx; its redelivery decides again.`
+						`📢 Sponsor ad ${id} not cancelled: since the cancellation was decided, it stopped storing subscription ${decidedSubscriptionId ?? "(none)"} or was deleted. The webhook answers 5xx where its route allows it; its redelivery decides again.`
 					);
 				}
 				return cancelled;
@@ -481,8 +495,10 @@ export class SponsorAdService {
 	 * answered with the ad, unchanged (`sponsorAdRenewalPaymentDecision`). Callers that name no
 	 * payment renew as before.
 	 *
-	 * The write applies only while the ad still has the status and end date that were read
-	 * (`renewSponsorAdIfUnchanged`). When another renewal or a cancel changed it first, the ad is
+	 * The write applies only while the ad still has the status, end date and subscription that were
+	 * read (`renewSponsorAdIfUnchanged`): a first-purchase attach (T-2970) that lands in between is
+	 * then read again and logged as replaced, not overwritten unseen. When another renewal, an attach
+	 * or a cancel changed it first, the ad is
 	 * read again and the renewal is decided again, a bounded number of times, so two payments
 	 * processed at once both extend the ad. Returns null when every attempt met a changed ad.
 	 */
@@ -524,7 +540,7 @@ export class SponsorAdService {
 
 			const renewed = await sponsorAdRepo.renewSponsorAdIfUnchanged(
 				id,
-				{ status: sponsorAd.status, endDate: sponsorAd.endDate },
+				{ status: sponsorAd.status, endDate: sponsorAd.endDate, subscriptionId: sponsorAd.subscriptionId },
 				{
 					startDate,
 					endDate,
@@ -543,7 +559,7 @@ export class SponsorAdService {
 			}
 
 			console.warn(
-				`📢 Sponsor ad ${id} changed after the renewal read it (another renewal or a cancel); reading it again (attempt ${attempt} of ${SPONSOR_AD_WRITE_ATTEMPTS})`
+				`📢 Sponsor ad ${id} changed after the renewal read it (another renewal, an attach or a cancel); reading it again (attempt ${attempt} of ${SPONSOR_AD_WRITE_ATTEMPTS})`
 			);
 		}
 

@@ -428,6 +428,11 @@ export async function expireEndedSponsorAds(now: Date = new Date()): Promise<Spo
 export interface SponsorAdRenewalExpectation {
 	status: SponsorAdStatusValues;
 	endDate: Date | null;
+	/**
+	 * The subscription the renewal read (null when none): a first-purchase attach (T-2970) that
+	 * lands in between makes the write miss, so the renewal reads it and logs it as replaced.
+	 */
+	subscriptionId: string | null;
 }
 
 /** What a renewal writes: the renewed period, the renewal's billing fields and the payment it applies. */
@@ -443,9 +448,10 @@ export interface SponsorAdRenewalFields {
 
 /**
  * Renew a sponsor ad (T-2972) in one conditional UPDATE: the row changes only while it still has
- * the status and the end date the renewal read (`end_date IS NULL` when it read none). Two
- * renewals that read the same end date can no longer both write the same next period, and a
- * cancel that landed after the read is not undone. Every renewal moves the end date forward, so
+ * the status, the end date and the subscription the renewal read (`IS NULL` when it read none).
+ * Two renewals that read the same end date can no longer both write the same next period, a
+ * cancel that landed after the read is not undone, and a subscription attached after the read is
+ * not replaced unseen. Every renewal moves the end date forward, so
  * the end date tells a renewed row from the one that was read. Returns null when no row changed;
  * the service then reads the ad again.
  */
@@ -465,7 +471,10 @@ export async function renewSponsorAdIfUnchanged(
 			and(
 				eq(sponsorAds.id, id),
 				eq(sponsorAds.status, expected.status),
-				expected.endDate ? eq(sponsorAds.endDate, expected.endDate) : isNull(sponsorAds.endDate)
+				expected.endDate ? eq(sponsorAds.endDate, expected.endDate) : isNull(sponsorAds.endDate),
+				expected.subscriptionId === null
+					? isNull(sponsorAds.subscriptionId)
+					: eq(sponsorAds.subscriptionId, expected.subscriptionId)
 			)
 		)
 		.returning();

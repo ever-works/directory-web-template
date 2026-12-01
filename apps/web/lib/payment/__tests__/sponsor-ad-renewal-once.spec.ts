@@ -63,6 +63,8 @@ const state = {
 	beforeWrite: null as null | ((row: Row) => void),
 	/** Runs before every write (a row that keeps changing). */
 	beforeEveryWrite: null as null | ((row: Row) => void),
+	/** Runs once, just after the next read: a write that lands between a handler's read and the service's. */
+	afterRead: null as null | ((row: Row) => void),
 	/** Every subscription the in-app cancel asked a provider to stop: [provider, subscription]. */
 	stopped: [] as string[][]
 };
@@ -83,6 +85,9 @@ function landConcurrentWrite(): void {
 const repository = {
 	async getSponsorAdById(id: string) {
 		const row = state.row?.id === id ? copy() : null;
+		const afterRead = state.afterRead;
+		state.afterRead = null;
+		if (state.row) afterRead?.(state.row);
 		await tick();
 		return row;
 	},
@@ -107,15 +112,21 @@ const repository = {
 		return row;
 	},
 	// UPDATE ... SET status = 'active', ... WHERE id = ? AND status = ? AND end_date = ? (or IS NULL)
+	//   AND subscription_id = ? (or IS NULL)
 	async renewSponsorAdIfUnchanged(
 		id: string,
-		expected: { status: string; endDate: Date | null },
+		expected: { status: string; endDate: Date | null; subscriptionId: string | null },
 		fields: Partial<Row>
 	) {
 		landConcurrentWrite();
 		state.writes.push('renewSponsorAdIfUnchanged');
 		const row = state.row;
-		if (row?.id !== id || row.status !== expected.status || !sameTime(row.endDate, expected.endDate)) {
+		if (
+			row?.id !== id ||
+			row.status !== expected.status ||
+			!sameTime(row.endDate, expected.endDate) ||
+			('subscriptionId' in expected && (row.subscriptionId ?? null) !== (expected.subscriptionId ?? null))
+		) {
 			await tick();
 			return null;
 		}
@@ -213,6 +224,7 @@ beforeEach(() => {
 	state.writes = [];
 	state.beforeWrite = null;
 	state.beforeEveryWrite = null;
+	state.afterRead = null;
 	state.stopped = [];
 });
 
@@ -357,6 +369,30 @@ describe('renewSponsorAd applies each paid renewal once', () => {
 		assert.equal(state.row.paymentProvider, 'polar');
 		assert.equal(state.row.endDate?.getTime(), firstEnd, 'the redelivered renewal order extended the ad again');
 	});
+
+	test('a first-purchase subscription attached between the read and the write is read again and logged as replaced', async (t) => {
+		const lines = captureConsole(t);
+		state.row = activeAd({ subscriptionId: null, customerId: null });
+		// T-2970: a checkout opened before a force-approve is paid, and the attach lands here.
+		state.beforeWrite = (row) => {
+			row.subscriptionId = 'sub_late';
+		};
+		const renewal = {
+			subscriptionId: 'sub_renewal',
+			customerId: 'cus_renewal',
+			paymentProvider: 'stripe' as const
+		};
+
+		const renewed = await service.renewSponsorAd('ad_1', renewal, 'in_renewal_1');
+
+		assert.equal(renewed?.subscriptionId, 'sub_renewal');
+		assert.equal(state.row.endDate?.toISOString(), week(END).toISOString());
+		assert.deepEqual(state.writes, ['renewSponsorAdIfUnchanged', 'renewSponsorAdIfUnchanged']);
+		assert.ok(
+			lines.some((line) => line.includes('sub_late') && line.includes('NOT cancelled')),
+			`the attached subscription was replaced without the log that says it still bills:\n${lines.join('\n')}`
+		);
+	});
 });
 
 describe('every renewal call site passes the payment, so a redelivery extends the ad once', () => {
@@ -500,5 +536,100 @@ describe('cancelSponsorAd cancels the subscription the ad stores when the row is
 
 		assert.equal(cancelled?.status, 'cancelled');
 		assert.deepEqual(state.stopped, []);
+	});
+
+	test('Stripe: a subscription attached between the handler read and the service read is not cancelled by an old deletion', async (t) => {
+		captureConsole(t);
+		// The ad stores no subscription, so the deletion of any subscription of it may cancel it...
+		state.row = activeAd({ subscriptionId: null, customerId: null });
+		// ...but a first-purchase attach lands right after the handler read the ad.
+		state.afterRead = (row) => {
+			row.subscriptionId = 'sub_late';
+		};
+		const handlers = createSponsorAdWebhookHandlers(asWebhookService());
+		const deleted = {
+			id: 'sub_abandoned',
+			object: 'subscription',
+			metadata: { type: 'sponsor_ad', sponsorAdId: 'ad_1' }
+		};
+
+		// No row changed, so the handler fails and the relay answers 5xx; the redelivery then sees sub_late.
+		await assert.rejects(handlers.handleSponsorAdCancellation(deleted));
+
+		assert.equal(
+			state.row.status,
+			'active',
+			'a deletion decided against no subscription cancelled the ad sub_late bills'
+		);
+		assert.deepEqual(state.stopped, []);
+	});
+
+	test('Polar: a subscription attached between the handler read and the service read is not cancelled by an old cancellation', async (t) => {
+		captureConsole(t);
+		state.row = activeAd({ paymentProvider: 'polar', subscriptionId: null, customerId: null });
+		state.afterRead = (row) => {
+			row.subscriptionId = 'sub_late';
+		};
+		const handlers = createPolarSponsorAdWebhookHandlers(asWebhookService(), () => ['polar_sponsor_weekly']);
+		const metadata = { userId: 'user_1', sponsorAdId: 'ad_1', itemSlug: 'featured-tool', type: 'sponsor_ad' };
+
+		await assert.rejects(
+			handlers.subscriptionCancelled({
+				id: 'sub_abandoned',
+				customer_id: 'cus_first',
+				product_id: 'polar_sponsor_weekly',
+				product: { id: 'polar_sponsor_weekly' },
+				metadata
+			})
+		);
+
+		assert.equal(
+			state.row.status,
+			'active',
+			'a cancellation decided against no subscription cancelled the ad sub_late bills'
+		);
+	});
+
+	test('LemonSqueezy: a renewal subscription stored between the handler read and the service read keeps the ad', async (t) => {
+		captureConsole(t);
+		state.row = activeAd({ paymentProvider: 'lemonsqueezy', subscriptionId: '42', customerId: '7' });
+		// A Stripe renewal subscription replaces the LemonSqueezy one right after the handler read the ad.
+		state.afterRead = (row) => {
+			row.subscriptionId = 'sub_renewal';
+			row.paymentProvider = 'stripe';
+		};
+		const quiet = () => undefined;
+		const events = createLemonSqueezySubscriptionEvents({
+			plans: {
+				handleSubscriptionCreated: async () => ({ success: true }),
+				handleSubscriptionUpdated: async () => ({ success: true }),
+				handleSubscriptionCancelled: async () => ({ success: true }),
+				handleSubscriptionPaymentSucceeded: async () => ({ success: true }),
+				handleSubscriptionPaymentFailed: async () => ({ success: true }),
+				handleSubscriptionTrialEnding: async () => ({ success: true })
+			},
+			sponsorAds: service as unknown as Parameters<typeof createLemonSqueezySubscriptionEvents>[0]['sponsorAds'],
+			loadVariantCatalog: async () =>
+				buildLemonSqueezyVariantCatalog({
+					plans: [],
+					sponsorAds: [{ interval: 'weekly', variantIds: ['301'] }]
+				}),
+			logger: { log: quiet, warn: quiet, error: quiet }
+		});
+
+		const answered = await events.cancelled({
+			id: '42',
+			type: 'subscriptions',
+			attributes: { customer_id: 7, variant_id: 301, status: 'cancelled', cancelled: true },
+			meta: { event_name: 'subscription_cancelled', custom_data: { type: 'sponsor_ad', sponsorAdId: 'ad_1' } }
+		});
+
+		// 503: the redelivery finds the ad no longer bound to subscription 42 and leaves it.
+		assert.equal(answered, false);
+		assert.equal(
+			state.row.status,
+			'active',
+			'the old LemonSqueezy subscription cancelled the ad the renewal pays for'
+		);
 	});
 });

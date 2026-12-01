@@ -87,10 +87,10 @@ beforeEach(() => {
 	state.changed = [];
 });
 
-test('a renewal changes the row only while it has the status and the end date that were read', async () => {
+test('a renewal changes the row only while it has the status, the end date and the subscription that were read', async () => {
 	await repo.renewSponsorAdIfUnchanged(
 		'ad_1',
-		{ status: 'active', endDate: END },
+		{ status: 'active', endDate: END, subscriptionId: 'sub_first' },
 		{ startDate: NEXT_START, endDate: NEXT_END, lastRenewalPaymentId: 'in_1' }
 	);
 
@@ -99,26 +99,31 @@ test('a renewal changes the row only while it has the status and the end date th
 	assert.ok(sql.includes('"sponsor_ads"."id" = $1'), sql);
 	assert.ok(sql.includes('"sponsor_ads"."status" = $2'), `a cancel between the read and the write is undone: ${sql}`);
 	assert.ok(sql.includes('"sponsor_ads"."end_date" = $3'), `two renewals can write the same period: ${sql}`);
+	assert.ok(
+		sql.includes('"sponsor_ads"."subscription_id" = $4'),
+		`a subscription attached between the read and the write is replaced unseen: ${sql}`
+	);
 	// Bound the way the column writes it, so the value read back compares equal.
-	assert.deepEqual(params, ['ad_1', 'active', END.toISOString()]);
+	assert.deepEqual(params, ['ad_1', 'active', END.toISOString(), 'sub_first']);
 });
 
-test('a renewal of an ad that read no end date requires the end date to be still empty', async () => {
+test('a renewal of an ad that read no end date and no subscription requires both to be still empty', async () => {
 	await repo.renewSponsorAdIfUnchanged(
 		'ad_1',
-		{ status: 'expired', endDate: null },
+		{ status: 'expired', endDate: null, subscriptionId: null },
 		{ startDate: NEXT_START, endDate: NEXT_END }
 	);
 
 	const { sql, params } = rendered(state.updates[0].where);
 	assert.ok(sql.includes('"sponsor_ads"."end_date" is null'), sql);
+	assert.ok(sql.includes('"sponsor_ads"."subscription_id" is null'), sql);
 	assert.deepEqual(params, ['ad_1', 'expired']);
 });
 
 test('a renewal writes the active status, the period, the billing fields and the payment it applies', async () => {
 	await repo.renewSponsorAdIfUnchanged(
 		'ad_1',
-		{ status: 'expired', endDate: END },
+		{ status: 'expired', endDate: END, subscriptionId: 'sub_first' },
 		{
 			startDate: NEXT_START,
 			endDate: NEXT_END,
@@ -143,7 +148,7 @@ test('a renewal writes the active status, the period, the billing fields and the
 test('a renewal that names no payment leaves the stored payment as it is', async () => {
 	await repo.renewSponsorAdIfUnchanged(
 		'ad_1',
-		{ status: 'active', endDate: END },
+		{ status: 'active', endDate: END, subscriptionId: 'sub_first' },
 		{ startDate: NEXT_START, endDate: NEXT_END }
 	);
 
@@ -155,7 +160,7 @@ test('a renewal whose condition matches no row answers null; one that matches an
 	assert.equal(
 		await repo.renewSponsorAdIfUnchanged(
 			'ad_1',
-			{ status: 'active', endDate: END },
+			{ status: 'active', endDate: END, subscriptionId: 'sub_first' },
 			{ startDate: NEXT_START, endDate: NEXT_END }
 		),
 		null
@@ -164,7 +169,7 @@ test('a renewal whose condition matches no row answers null; one that matches an
 	assert.deepEqual(
 		await repo.renewSponsorAdIfUnchanged(
 			'ad_1',
-			{ status: 'active', endDate: END },
+			{ status: 'active', endDate: END, subscriptionId: 'sub_first' },
 			{ startDate: NEXT_START, endDate: NEXT_END }
 		),
 		{ id: 'ad_1', status: 'active', endDate: NEXT_END }

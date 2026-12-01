@@ -42,7 +42,15 @@ export interface SponsorAdWebhookService {
 		customerId: string | undefined,
 		paymentProvider: `${PaymentProvider}`
 	): Promise<unknown>;
-	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
+	/**
+	 * `expectedSubscriptionId`: the subscription the handler read when it decided to cancel; the
+	 * write applies only while the ad still stores it, and resolves null otherwise (T-2972).
+	 */
+	cancelSponsorAd(
+		id: string,
+		cancelReason?: string,
+		options?: { expectedSubscriptionId?: string | null }
+	): Promise<unknown>;
 	/**
 	 * `paymentId`: the paid payment that renews the ad (Stripe invoice, Polar order). The ad stores
 	 * the last one it applied, so a redelivery of it does not extend the ad again (T-2972).
@@ -194,7 +202,10 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 
 			console.log(`🔄 Cancelling sponsor ad: ${sponsorAdId}`);
 
-			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Subscription cancelled');
+			// Cancel only while the ad still stores the subscription this decision read (T-2972).
+			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Subscription cancelled', {
+				expectedSubscriptionId: existing?.subscriptionId ?? null
+			});
 
 			if (cancelledAd) {
 				console.log(`✅ Sponsor ad cancelled successfully: ${sponsorAdId}`);

@@ -242,7 +242,10 @@ export function createPolarSponsorAdWebhookHandlers(
 
 			logger.info('Cancelling sponsor ad via Polar', { sponsorAdId });
 
-			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Polar subscription cancelled');
+			// Cancel only while the ad still stores the subscription this decision read (T-2972).
+			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Polar subscription cancelled', {
+				expectedSubscriptionId: existing?.subscriptionId ?? null
+			});
 
 			if (cancelledAd) {
 				logger.info('Sponsor ad cancelled successfully', { sponsorAdId });

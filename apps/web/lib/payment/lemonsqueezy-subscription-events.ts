@@ -75,7 +75,15 @@ export interface SponsorAdRecord {
 export interface SponsorAdWriter {
 	getSponsorAdById(id: string): Promise<SponsorAdRecord | null>;
 	confirmPayment(id: string, subscriptionId?: string, customerId?: string): Promise<unknown>;
-	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
+	/**
+	 * `expectedSubscriptionId`: the subscription the ad was bound to when the cancel was decided; the
+	 * write applies only while the ad still stores it (T-2972).
+	 */
+	cancelSponsorAd(
+		id: string,
+		cancelReason?: string,
+		options?: { expectedSubscriptionId?: string | null }
+	): Promise<unknown>;
 	/**
 	 * `paymentId`: the subscription invoice that renews the ad. The ad stores the last one it applied,
 	 * so a redelivery of it does not extend the ad again (T-2972). LemonSqueezy names no renewal
@@ -337,7 +345,10 @@ export function createLemonSqueezySubscriptionEvents(
 					return true;
 				}
 				log.log(`🔄 Cancelling sponsor ad via LemonSqueezy: ${ad.id}`);
-				const cancelledAd = await sponsorAds.cancelSponsorAd(ad.id, 'LemonSqueezy subscription cancelled');
+				// Cancel only while the ad still stores the subscription it was bound to here (T-2972).
+				const cancelledAd = await sponsorAds.cancelSponsorAd(ad.id, 'LemonSqueezy subscription cancelled', {
+					expectedSubscriptionId: ad.subscriptionId ?? null
+				});
 				if (!cancelledAd) {
 					// Nothing was written: answer 503 so LemonSqueezy redelivers it.
 					log.error(`❌ Failed to cancel sponsor ad: ${ad.id}`);
@@ -376,7 +387,9 @@ export function createLemonSqueezySubscriptionEvents(
 					return decision === 'acknowledge';
 				}
 				log.log(`🔄 Renewing sponsor ad via LemonSqueezy: ${ad.id}`);
-				// The subscription invoice is the renewal payment: a redelivery does not renew twice.
+				// The subscription invoice is the renewal payment. The ad stores only the latest one, so
+				// a redelivery of it does not renew twice; an older invoice redelivered after a newer
+				// renewal still does.
 				const renewedAd = await sponsorAds.renewSponsorAd(ad.id, undefined, toId(resource.id));
 				if (!renewedAd) {
 					// Nothing was written: answer 503 so a paid renewal is not lost.
