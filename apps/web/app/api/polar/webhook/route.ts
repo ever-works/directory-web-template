@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { getOrCreatePolarProvider } from '@/lib/auth';
 import { Logger } from '@/lib/logger';
 import { safeErrorResponse } from '@/lib/utils/api-error';
+import { processPolarWebhookDelivery } from '@/lib/payment/polar-webhook-delivery';
 import { validateWebhookPayload } from './utils';
 import { routeWebhookEvent } from './router';
 
@@ -39,6 +40,7 @@ const WEBHOOK_ID_HEADER = 'webhook-id';
  *                   "subscription.created",
  *                   "subscription.updated",
  *                   "subscription.canceled",
+ *                   "subscription.revoked",
  *                   "invoice.paid",
  *                   "invoice.payment_failed"
  *                 ]
@@ -122,13 +124,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 		// validateEvent expects the complete header value with format "v1,<signature>"
 		// Process webhook through provider
 		// Pass raw body text, signature header (full value), timestamp, and webhook-id for signature verification
+		// Then route the event to its handler. The webhook-id is done only after the handler succeeded; a
+		// failed handler releases it, so Polar's retry with the same webhook-id is processed (T-3032).
 		const polarProvider = getOrCreatePolarProvider();
-		const webhookResult = await polarProvider.handleWebhook(
-			body,
-			signatureHeader,
-			bodyText,
-			timestampHeader || undefined,
-			webhookIdHeader || undefined
+		const webhookResult = await processPolarWebhookDelivery(
+			polarProvider,
+			{
+				payload: body,
+				signature: signatureHeader,
+				rawBody: bodyText,
+				timestamp: timestampHeader || undefined,
+				webhookId: webhookIdHeader || undefined
+			},
+			(result) => routeWebhookEvent(result.type, result.data)
 		);
 
 		if (!webhookResult.received) {
@@ -136,9 +144,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 			logger.warn('Webhook not processed by provider', { eventId });
 			return NextResponse.json({ error: 'Webhook not processed' }, { status: 400 });
 		}
-
-		// Route event to appropriate handler
-		await routeWebhookEvent(webhookResult.type, webhookResult.data);
 
 		const eventId = (body as any).id || (body as any).data?.id || webhookResult.id || 'unknown';
 		logger.info('Webhook processed successfully', {

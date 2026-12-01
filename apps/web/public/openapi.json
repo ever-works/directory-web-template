@@ -26126,6 +26126,7 @@
 											"subscription.created",
 											"subscription.updated",
 											"subscription.canceled",
+											"subscription.revoked",
 											"invoice.paid",
 											"invoice.payment_failed"
 										],
