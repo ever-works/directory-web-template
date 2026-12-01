@@ -51,7 +51,7 @@ curl -X POST /api/lemonsqueezy/checkout \
 1. Authenticates the user via `auth()`
 2. Validates the request body using `validateCheckoutRequestBody()`
 3. Builds the parameters with `buildLemonSqueezyCheckoutParams()` (variant and dark mode from the body,
-   custom data `{ userId, email, name }` from the session) and calls `lemonsqueezyProvider.createCustomCheckout()`
+   custom data `{ user_id, email, name }` from the session) and calls `lemonsqueezyProvider.createCustomCheckout()`
 4. Returns the checkout URL
 
 ### Provider Implementation
@@ -94,7 +94,7 @@ const { data, error } = await createCheckout(Number(this.storeId), Number(params
     "email": "user@example.com",
     "variantId": "123456",
     "metadata": {
-      "userId": "user_123abc",
+      "user_id": "user_123abc",
       "email": "user@example.com",
       "name": "John Doe"
     }
@@ -241,13 +241,13 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
   writes no row; an update on one only changes the status and dates of a row that already exists, never its
   plan. `update-plan` and `update` only move a subscription to a plan variant (R12).
 - A sponsor ad is activated only by a `LEMONSQUEEZY_SPONSOR_{WEEKLY,MONTHLY}_VARIANT_ID` subscription whose
-  interval matches the ad named in `custom_data.sponsorAdId`. Renewals, cancellations and payment failures
+  interval matches the ad named in `custom_data.sponsor_ad_id`. Renewals, cancellations and payment failures
   act on the ad only when it is already bound to the same subscription id; the one exception is the paid
   first invoice of a renewal subscription, which may bind an unbound ad (next rule).
 - A renewal subscription (`type: 'sponsor_ad_renewal'`) is bound by its paid first invoice, which renews the
   ad, only when the custom data carries the server's `renewal_signature` (signed for the ad, the user it names
   and the paid variant's interval), its variant (read from LemonSqueezy, an invoice carries none) has the ad's interval, the
-  custom `userId` is the owner, the customer email is a verified address of the owner, the ad is expired or
+  custom `user_id` is the owner, the customer email is a verified address of the owner, the ad is expired or
   active and does not keep another subscription while active. A renewal of an ad still pending payment or
   review, or one whose variant LemonSqueezy cannot be asked about, answers 503 and is retried; any other
   refusal (a cancelled or rejected ad included) is logged and acknowledged (R18).
@@ -260,10 +260,15 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
   no signature and never expire: a payment of one is refused, logged and acknowledged like any other refusal,
   and its subscription has to be cancelled in LemonSqueezy. Rotating the auth secret does the same to renewal
   checkouts not yet paid. The key has no capital letters because the LemonSqueezy SDK sends every camelCase key
-  in snake_case, custom-data keys included. The `userId` and `sponsorAdId` keys arrive as `user_id` and
-  `sponsor_ad_id`, which the webhook does not read yet, so until T-3037 ships every renewal opened from the app
-  is refused and a sponsor-ad first purchase is not confirmed; the `userId`/`sponsorAdId` rules above hold in
-  production only once the webhook reads those spellings (spec 060 section 4).
+  in snake_case, custom-data keys included.
+- Custom-data keys (T-3037, spec 060 R19): for that same reason the checkout routes write every key the webhook
+  reads with no capital letters (`user_id`, `sponsor_ad_id`, `item_slug`, `is_renewal`, `type`,
+  `renewal_signature`), so what they write is what comes back in `meta.custom_data`. The webhook reads each field
+  through `lemonSqueezyCustomField` (`lib/payment/lemonsqueezy-custom-data.ts`): the snake_case key first, then
+  its camelCase spelling, which a buy link's `checkout[custom][...]` may use. Before T-3037 the routes wrote
+  `userId` and `sponsorAdId`, which arrived as `user_id` and `sponsor_ad_id` while the webhook read the camelCase
+  keys: a paid sponsor ad stayed pending payment, a renewal opened from the app was refused as naming no ad, and a
+  plan row got its owner only through the verified-email match.
 
 ## Customer Management
 

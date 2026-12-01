@@ -22,11 +22,14 @@ import {
 } from './lemonsqueezy-variant-plan';
 import { mergeLemonSqueezyBillingDetails, type LemonSqueezyBillingDetails } from './lemonsqueezy-price';
 import { SPONSOR_AD_RENEWAL_SIGNATURE_FIELD, verifySponsorAdRenewal } from './sponsor-ad-renewal-signature';
+import { lemonSqueezyCustomField, type LemonSqueezyCustomDataKey } from './lemonsqueezy-custom-data';
 
 /**
  * LemonSqueezy subscription events → plan rows and sponsor ads (spec 060 R8-R11).
  *
- * Nothing here trusts `meta.custom_data` to grant anything; the buyer controls it.
+ * Nothing here trusts `meta.custom_data` to grant anything; the buyer controls it. Its fields are read
+ * through `lemonSqueezyCustomField` (T-3037): the SDK delivers them in snake_case (`sponsor_ad_id`,
+ * `user_id`), and a buy link may write them in camelCase.
  *
  * - **Plans** come from the paid variant (`attributes.variant_id`) through the server's variant
  *   catalog. Only a plan variant can create a plan row or set its plan. Any other variant (a sponsor
@@ -42,7 +45,7 @@ import { SPONSOR_AD_RENEWAL_SIGNATURE_FIELD, verifySponsorAdRenewal } from './sp
  *   the custom data that names the ad (and the user) is the buyer's to write, so it cannot prove the
  *   checkout is the owner's, and a bound stranger's subscription could cancel the ad. It is logged with
  *   the ad and acknowledged. Every later event acts on the ad only when the custom data names an ad
- *   already bound to the same subscription, so a plan subscription carrying someone's `sponsorAdId`
+ *   already bound to the same subscription, so a plan subscription carrying someone's `sponsor_ad_id`
  *   cannot renew or cancel that ad.
  * - **Sponsor-ad renewals** (T-2991): the renewal checkout buys a NEW subscription marked
  *   `sponsor_ad_renewal`. Its paid first invoice renews the ad and binds that subscription, its
@@ -158,8 +161,13 @@ function customData(resource: LemonSqueezySubscriptionResource): Record<string, 
 	return custom && typeof custom === 'object' ? custom : {};
 }
 
+/** A field of the custom data, under the key the SDK delivers it or its camelCase spelling (T-3037). */
+function customField(resource: LemonSqueezySubscriptionResource, key: LemonSqueezyCustomDataKey): unknown {
+	return lemonSqueezyCustomField(customData(resource), key);
+}
+
 function sponsorAdIdOf(resource: LemonSqueezySubscriptionResource): string | null {
-	const id = customData(resource).sponsorAdId;
+	const id = customField(resource, 'sponsor_ad_id');
 	return typeof id === 'string' && id.trim() ? id.trim() : null;
 }
 
@@ -270,7 +278,7 @@ export function createLemonSqueezySubscriptionEvents(
 
 	async function activateSponsorAd(resource: LemonSqueezySubscriptionResource, interval: string): Promise<boolean> {
 		const sponsorAdId = sponsorAdIdOf(resource);
-		if (customData(resource).type === SPONSOR_AD_RENEWAL_TYPE) {
+		if (customField(resource, 'type') === SPONSOR_AD_RENEWAL_TYPE) {
 			// Created for an ad that is expired or active: there is no payment to confirm. Its paid first
 			// invoice renews the ad (`renewalSubscriptionPayment`).
 			log.log(
@@ -278,7 +286,7 @@ export function createLemonSqueezySubscriptionEvents(
 			);
 			return true;
 		}
-		if (customData(resource).type !== SPONSOR_AD_TYPE || !sponsorAdId) {
+		if (customField(resource, 'type') !== SPONSOR_AD_TYPE || !sponsorAdId) {
 			log.warn(
 				`⚠️ LemonSqueezy sponsor-ad subscription ${resource.id} is not a first purchase or a renewal of a named ad; acknowledged`
 			);
@@ -301,7 +309,7 @@ export function createLemonSqueezySubscriptionEvents(
 		if (decision === 'attach') {
 			// T-2970: an admin approved the ad without payment, and a checkout naming it was paid. On
 			// Stripe and Polar the server writes the metadata that names the ad, so the subscription is
-			// stored on it. Here the custom data, `sponsorAdId` and `userId` alike, is the buyer's to
+			// stored on it. Here the custom data, `sponsor_ad_id` and `user_id` alike, is the buyer's to
 			// write (a checkout link accepts `checkout[custom][...]`) and an active ad's id is public
 			// (`GET /api/sponsor-ads`): bound, a stranger's subscription could end the ad when it is
 			// cancelled. So nothing is bound; both ids are logged for an operator to reconcile.
@@ -356,7 +364,7 @@ export function createLemonSqueezySubscriptionEvents(
 	 * subscription while active. Anything else is logged with both ids and acknowledged.
 	 */
 	async function renewalSubscriptionPayment(resource: LemonSqueezySubscriptionResource): Promise<boolean | null> {
-		const isRenewal = customData(resource).type === SPONSOR_AD_RENEWAL_TYPE;
+		const isRenewal = customField(resource, 'type') === SPONSOR_AD_RENEWAL_TYPE;
 		const subscriptionId = toId(resource.attributes?.subscription_id);
 		if (!isRenewal || !isInitialSubscriptionInvoice(resource) || !subscriptionId) return null;
 		if (!deps.loadSubscriptionVariantId) {
@@ -387,10 +395,11 @@ export function createLemonSqueezySubscriptionEvents(
 		if (!sponsorAdId) return refuse('the custom data names no ad');
 		// T-3035: only the renew route can sign the custom data. A buy link that writes it (a stranger who
 		// knows the owner's id and email), and a checkout opened before the signature shipped, carry none,
-		// and a signature made for another ad, user or interval does not match.
+		// and a signature made for another ad, user or interval does not match. The signature has one key,
+		// `renewal_signature`, which the SDK delivers as written.
 		const signed = verifySponsorAdRenewal(customData(resource)[SPONSOR_AD_RENEWAL_SIGNATURE_FIELD], {
 			sponsorAdId,
-			userId: toId(customData(resource).userId),
+			userId: toId(customField(resource, 'user_id')),
 			interval: variant.interval
 		});
 		if (!signed) {
@@ -401,7 +410,7 @@ export function createLemonSqueezySubscriptionEvents(
 		const ad = await sponsorAds.getSponsorAdById(sponsorAdId);
 		if (!ad) return refuse('the ad does not exist');
 		const owner = typeof ad.userId === 'string' && ad.userId ? ad.userId : null;
-		if (!owner || toId(customData(resource).userId) !== owner) {
+		if (!owner || toId(customField(resource, 'user_id')) !== owner) {
 			return refuse("the custom data does not name the ad's owner");
 		}
 		if (ad.interval !== variant.interval) {

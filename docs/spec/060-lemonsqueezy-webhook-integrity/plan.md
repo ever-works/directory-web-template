@@ -18,7 +18,7 @@ sidebar_label: 060 Plan
   currency, the plan cards' `lemonVariantId` env ids, `works.yml` `pricing.plans`, the sponsor-ad
   variants). `lemonsqueezy-variant-plan.ts` maps an event's `variant_id` to a plan; an unknown or doubly
   configured variant maps to nothing. `custom_data.planId` is never read. The checkout route builds its
-  custom data on the server (`lemonsqueezy-checkout-params.ts`): `{ userId, email, name }` from the session,
+  custom data on the server (`lemonsqueezy-checkout-params.ts`): `{ user_id, email, name }` from the session,
   and only `variantId` and `dark` from the body; a client `customPrice` or metadata is never forwarded.
 - **Event handling (R3–R8, R11, R13).** `lemonsqueezy-subscription-events.ts` dispatches subscription and
   invoice events. Creation needs a plan variant (a plan-variant update with no row creates it); updates on
