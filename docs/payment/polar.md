@@ -298,7 +298,7 @@ Required packages (already included in Ever Works):
 
 ```json
 {
-  "@polar-sh/sdk": "^1.0.0"
+  "@polar-sh/sdk": "^0.42.1"
 }
 ```
 
