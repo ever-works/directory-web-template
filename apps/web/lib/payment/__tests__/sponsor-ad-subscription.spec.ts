@@ -153,9 +153,18 @@ test('the service routes the opt-in cancel and every reject through stopSubscrip
 	const squash = (text: string) => text.replace(/\s+/g, ' ');
 
 	const cancel = squash(body('cancelSponsorAd'));
-	const guarded =
-		'if (options.stopProviderSubscription) { return await stopSubscriptionThenWrite(sponsorAd, getOrCreateProvider, () => sponsorAdRepo.cancelSponsorAd(id, cancelReason) ); }';
-	assert.ok(cancel.includes(guarded), 'cancelSponsorAd does not stop the subscription before the row write');
+	// T-2972: the row is written only while it stores the subscription that was read (and stopped).
+	assert.ok(
+		cancel.includes(
+			'const cancelRow = () => sponsorAdRepo.cancelSponsorAdIfSubscriptionUnchanged(id, sponsorAd.subscriptionId, cancelReason);'
+		),
+		'cancelSponsorAd does not write the row conditionally on the subscription it read'
+	);
+	assert.ok(
+		cancel.includes('await stopSubscriptionThenWrite(sponsorAd, getOrCreateProvider, cancelRow);'),
+		'cancelSponsorAd does not stop the subscription before the row write'
+	);
+	assert.ok(!cancel.includes('sponsorAdRepo.cancelSponsorAd('), 'cancelSponsorAd writes the row by id alone');
 
 	const reject = squash(body('rejectSponsorAd'));
 	assert.ok(

@@ -224,6 +224,8 @@ Retrieves a single sponsor ad owned by the authenticated user. Returns 404 if th
 
 Cancels a sponsor ad. Only ads with status `pending_payment`, `pending`, or `active` can be cancelled.
 
+If the ad stores a provider subscription, it is stopped first; then the ad is marked cancelled, only while it still stores the subscription that was read. An ad that stores no subscription is marked cancelled without stopping anything. For LemonSqueezy this is the case when an admin force-approved the ad before its checkout was paid: a normal LemonSqueezy purchase stores its subscription when the payment is confirmed, but a checkout paid for an ad that is already active is left unbound (T-2970). Cancelling such an ad in the app does not stop that billing; the owner cancels the subscription in LemonSqueezy. When a paid checkout (T-2970) or a renewal stores another subscription on the ad in between, the ad is read again and that subscription is stopped too (up to 3 attempts; after that the route answers `500`). T-2972.
+
 ### Request Body
 
 | Field | Type | Required | Description |
@@ -247,6 +249,7 @@ Cancels a sponsor ad. Only ads with status `pending_payment`, `pending`, or `act
 | 400 | Cannot cancel ad with current status |
 | 403 | User does not own this sponsor ad |
 | 404 | Sponsor ad not found |
+| 500 | The ad was not cancelled (for example its subscription changed on each of 3 attempts); retry |
 
 ---
 
