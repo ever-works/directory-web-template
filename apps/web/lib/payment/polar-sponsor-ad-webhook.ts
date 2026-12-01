@@ -263,6 +263,9 @@ export function createPolarSponsorAdWebhookHandlers(
 	 * Handle sponsor ad subscription renewal. A renewal subscription's payment also makes that
 	 * subscription (and its customer) the ad's, and Polar its provider (T-2962); a first purchase's
 	 * payment leaves billing as it is.
+	 *
+	 * The event id (the order of `order.paid`) is the renewal payment (T-2972): a redelivered order
+	 * is acknowledged without extending the ad again.
 	 */
 	async function handleSponsorAdRenewal(data: PolarSponsorAdEvent, kind: SponsorAdKind): Promise<void> {
 		const sponsorAdId = sponsorAdIdOf(data);
@@ -297,7 +300,7 @@ export function createPolarSponsorAdWebhookHandlers(
 							paymentProvider: PaymentProvider.POLAR
 						}
 					: undefined;
-			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal);
+			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal, refOf(data.id));
 
 			if (renewedAd) {
 				logger.info('Sponsor ad renewed successfully', { sponsorAdId });

@@ -43,7 +43,11 @@ export interface SponsorAdWebhookService {
 		paymentProvider: `${PaymentProvider}`
 	): Promise<unknown>;
 	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
-	renewSponsorAd(id: string, renewal?: SponsorAdRenewalBilling): Promise<unknown>;
+	/**
+	 * `paymentId`: the paid payment that renews the ad (Stripe invoice, Polar order). The ad stores
+	 * the last one it applied, so a redelivery of it does not extend the ad again (T-2972).
+	 */
+	renewSponsorAd(id: string, renewal?: SponsorAdRenewalBilling, paymentId?: string | null): Promise<unknown>;
 }
 
 /**
@@ -217,6 +221,9 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 	 * provider, and the in-app cancel asks the ad's stored provider. So the in-app cancel stops the
 	 * subscription that bills now, through Stripe. A first purchase's cycle invoice leaves the
 	 * stored subscription and provider as they are.
+	 *
+	 * The invoice id is the renewal payment (T-2972): a redelivered invoice (its 200 was lost, or it
+	 * reached another instance) is acknowledged without extending the ad again.
 	 */
 	async function handleSponsorAdRenewal(data: Record<string, unknown>): Promise<void> {
 		const sponsorAdId = sponsorAdIdToActOn(data, 'renewal');
@@ -243,7 +250,7 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 							paymentProvider: PaymentProvider.STRIPE
 						}
 					: undefined;
-			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal);
+			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal, readReferenceId(data.id));
 
 			if (renewedAd) {
 				console.log(`✅ Sponsor ad renewed successfully: ${sponsorAdId}`);

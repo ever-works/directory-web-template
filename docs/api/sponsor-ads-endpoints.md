@@ -224,6 +224,8 @@ Retrieves a single sponsor ad owned by the authenticated user. Returns 404 if th
 
 Cancels a sponsor ad. Only ads with status `pending_payment`, `pending`, or `active` can be cancelled.
 
+The ad's provider subscription is stopped first, then the ad is marked cancelled, only while it still stores the subscription that was stopped. When a paid checkout (T-2970) or a renewal stores another subscription on the ad in between, the ad is read again and that subscription is stopped too (up to 3 attempts; after that the route answers `500`). T-2972.
+
 ### Request Body
 
 | Field | Type | Required | Description |

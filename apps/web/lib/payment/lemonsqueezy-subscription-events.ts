@@ -76,7 +76,12 @@ export interface SponsorAdWriter {
 	getSponsorAdById(id: string): Promise<SponsorAdRecord | null>;
 	confirmPayment(id: string, subscriptionId?: string, customerId?: string): Promise<unknown>;
 	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
-	renewSponsorAd(id: string): Promise<unknown>;
+	/**
+	 * `paymentId`: the subscription invoice that renews the ad. The ad stores the last one it applied,
+	 * so a redelivery of it does not extend the ad again (T-2972). LemonSqueezy names no renewal
+	 * subscription here, so billing stays as it is.
+	 */
+	renewSponsorAd(id: string, renewal?: undefined, paymentId?: string | null): Promise<unknown>;
 }
 
 export interface LemonSqueezySubscriptionEventDeps {
@@ -371,7 +376,8 @@ export function createLemonSqueezySubscriptionEvents(
 					return decision === 'acknowledge';
 				}
 				log.log(`🔄 Renewing sponsor ad via LemonSqueezy: ${ad.id}`);
-				const renewedAd = await sponsorAds.renewSponsorAd(ad.id);
+				// The subscription invoice is the renewal payment: a redelivery does not renew twice.
+				const renewedAd = await sponsorAds.renewSponsorAd(ad.id, undefined, toId(resource.id));
 				if (!renewedAd) {
 					// Nothing was written: answer 503 so a paid renewal is not lost.
 					log.error(`❌ Failed to renew sponsor ad: ${ad.id}`);

@@ -330,6 +330,13 @@
       "when": 1795910400000,
       "tag": "0046_item_submission_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796102912227,
+      "tag": "0047_sponsor_ad_last_renewal_payment",
+      "breakpoints": true
     }
   ]
 }

@@ -128,6 +128,24 @@ processed my payment.
       and `sponsorAdConflictingSubscription` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`,
       `attachFirstPurchaseSubscription` in `apps/web/lib/services/sponsor-ad.service.ts`,
       `attachSubscriptionToActiveSponsorAd` in `apps/web/lib/repositories/sponsor-ad.repository.ts`.
+- [x] AC-15: Each paid sponsor-ad renewal extends the ad once. The renewal webhooks pass the
+      payment that renews the ad (Stripe invoice id, Polar order id, LemonSqueezy subscription
+      invoice id), and the ad stores the last one it applied (`sponsor_ads.last_renewal_payment_id`,
+      migration `0047`): the same payment delivered again (a redelivery that reaches another
+      instance or comes after a restart, which the in-memory de-duplication misses) is logged
+      and acknowledged without extending the ad. The renewal write is one conditional UPDATE on
+      the status and end date that were read, so of two payments processed at once the second
+      reads the ad again and extends the new end date (no paid period is lost), and a cancel that
+      lands in between is not undone. The cancel write is conditional on the subscription that was
+      read: when a first-purchase attach (AC-14) or a renewal stores another subscription in
+      between, the in-app cancel reads the ad again and stops that one too, and a webhook cancel
+      writes nothing and answers 5xx, so its redelivery compares the deleted subscription with the
+      one the ad stores now. Both retry a bounded number of times (3). Only the LAST payment is
+      stored: a redelivery of an older payment that arrives after a newer one renewed the ad is
+      applied again. Rules: `sponsorAdRenewalPaymentDecision` in
+      `apps/web/lib/payment/sponsor-ad-lifecycle.ts`, `renewSponsorAd` and `cancelSponsorAd` in
+      `apps/web/lib/services/sponsor-ad.service.ts`, `renewSponsorAdIfUnchanged` and
+      `cancelSponsorAdIfSubscriptionUnchanged` in `apps/web/lib/repositories/sponsor-ad.repository.ts`.
 
 ## 7. Out-of-Scope Considerations
 
