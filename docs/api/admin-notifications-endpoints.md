@@ -190,7 +190,7 @@ Marks all unread notifications for the authenticated user as read in a single bu
 |--------|-------|-------|
 | `400` | Missing required fields | POST missing type, title, message, or userId |
 | `400` | Notification ID is required | PATCH with empty ID parameter |
-| `400` | Invalid dateFrom / Invalid dateTo | GET list with a `dateFrom` or `dateTo` that is not `YYYY-MM-DD` or an ISO 8601 date-time with a time zone |
+| `400` | Invalid dateFrom / Invalid dateTo | GET list with a non-empty `dateFrom` or `dateTo` that is not `YYYY-MM-DD` or an ISO 8601 date-time with a time zone, or whose day or UTC instant is outside years 0001-9999 (an empty value is no bound, not an error) |
 | `401` | Unauthorized | No active session |
 | `403` | Forbidden | Non-admin user on GET list endpoint |
 | `404` | Notification not found | Invalid ID or notification belongs to another user |
