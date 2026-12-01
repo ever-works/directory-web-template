@@ -162,6 +162,29 @@ export function renewalBillingUpdate(
 }
 
 /**
+ * Has the ad already applied this renewal payment (T-2972)?
+ *
+ * `paymentId` is the paid payment a renewal webhook carries: the Stripe invoice, the Polar order,
+ * the LemonSqueezy subscription invoice. The ad stores the last one it applied
+ * (`lastRenewalPaymentId`). Each provider redelivers a payment whose 200 it did not get, and the
+ * webhooks' de-duplication is an in-memory cache that another instance or a restart does not
+ * share, so the same payment can arrive again after it renewed the ad.
+ *
+ * - `already-applied`: the ad's last renewal came from this payment. Renewing again would add a
+ *   period nobody paid for; the service logs it and answers with the ad (the webhook acknowledges).
+ * - `renew`: another payment, or none named (a caller that passes no payment renews as before).
+ */
+export type SponsorAdRenewalPaymentDecision = 'renew' | 'already-applied';
+
+export function sponsorAdRenewalPaymentDecision(
+	lastRenewalPaymentId: string | null | undefined,
+	paymentId: string | null | undefined
+): SponsorAdRenewalPaymentDecision {
+	const payment = providerRef(paymentId);
+	return payment && providerRef(lastRenewalPaymentId) === payment ? 'already-applied' : 'renew';
+}
+
+/**
  * May the owner buy a renewal for this ad now (`POST /api/sponsor-ads/user/{id}/renew`, T-2960)?
  *
  * - `allow`: the ad has expired, or it is active with no stored subscription (an admin approved it

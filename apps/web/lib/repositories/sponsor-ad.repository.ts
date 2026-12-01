@@ -1,7 +1,14 @@
 import 'server-only';
 import { and, eq, desc, asc, count, gt, isNull, like, lte, or, sql, SQL } from 'drizzle-orm';
 import { db } from '@/lib/db/drizzle';
-import { sponsorAds, users, SponsorAdStatus, type SponsorAd, type NewSponsorAd } from '@/lib/db/schema';
+import {
+	sponsorAds,
+	users,
+	SponsorAdStatus,
+	type SponsorAd,
+	type NewSponsorAd,
+	type SponsorAdStatusValues
+} from '@/lib/db/schema';
 import type {
 	SponsorAdListOptions,
 	SponsorAdStats,
@@ -417,10 +424,76 @@ export async function expireEndedSponsorAds(now: Date = new Date()): Promise<Spo
 		.returning();
 }
 
+/** The ad as a renewal read it: its write applies only while the row still says the same. */
+export interface SponsorAdRenewalExpectation {
+	status: SponsorAdStatusValues;
+	endDate: Date | null;
+	/**
+	 * The subscription the renewal read (null when none): a first-purchase attach (T-2970) that
+	 * lands in between makes the write miss, so the renewal reads it and logs it as replaced.
+	 */
+	subscriptionId: string | null;
+}
+
+/** What a renewal writes: the renewed period, the renewal's billing fields and the payment it applies. */
+export interface SponsorAdRenewalFields {
+	startDate: Date;
+	endDate: Date;
+	subscriptionId?: string;
+	customerId?: string;
+	paymentProvider?: string;
+	/** Left out when the caller names no payment: the stored one stays. */
+	lastRenewalPaymentId?: string;
+}
+
 /**
- * Cancel sponsor ad
+ * Renew a sponsor ad (T-2972) in one conditional UPDATE: the row changes only while it still has
+ * the status, the end date and the subscription the renewal read (`IS NULL` when it read none).
+ * Two renewals that read the same end date can no longer both write the same next period, a
+ * cancel that landed after the read is not undone, and a subscription attached after the read is
+ * not replaced unseen. Every renewal moves the end date forward, so
+ * the end date tells a renewed row from the one that was read. Returns null when no row changed;
+ * the service then reads the ad again.
  */
-export async function cancelSponsorAd(id: string, cancelReason?: string): Promise<SponsorAd | null> {
+export async function renewSponsorAdIfUnchanged(
+	id: string,
+	expected: SponsorAdRenewalExpectation,
+	fields: SponsorAdRenewalFields
+): Promise<SponsorAd | null> {
+	const result = await db
+		.update(sponsorAds)
+		.set({
+			...fields,
+			status: SponsorAdStatus.ACTIVE,
+			updatedAt: new Date()
+		})
+		.where(
+			and(
+				eq(sponsorAds.id, id),
+				eq(sponsorAds.status, expected.status),
+				expected.endDate ? eq(sponsorAds.endDate, expected.endDate) : isNull(sponsorAds.endDate),
+				expected.subscriptionId === null
+					? isNull(sponsorAds.subscriptionId)
+					: eq(sponsorAds.subscriptionId, expected.subscriptionId)
+			)
+		)
+		.returning();
+
+	return result[0] || null;
+}
+
+/**
+ * Cancel a sponsor ad (T-2972) in one conditional UPDATE: the row changes only while it stores the
+ * subscription the cancel read (`subscription_id IS NULL` when it read none). The in-app cancel
+ * stops that subscription before this write; a first-purchase attach (T-2970) or a renewal can
+ * store another one in between, and marking the ad cancelled then would leave the new one billing
+ * a cancelled ad. Returns null when no row changed; the service then reads the ad again.
+ */
+export async function cancelSponsorAdIfSubscriptionUnchanged(
+	id: string,
+	subscriptionId: string | null,
+	cancelReason?: string
+): Promise<SponsorAd | null> {
 	const result = await db
 		.update(sponsorAds)
 		.set({
@@ -429,7 +502,14 @@ export async function cancelSponsorAd(id: string, cancelReason?: string): Promis
 			cancelReason,
 			updatedAt: new Date()
 		})
-		.where(eq(sponsorAds.id, id))
+		.where(
+			and(
+				eq(sponsorAds.id, id),
+				subscriptionId === null
+					? isNull(sponsorAds.subscriptionId)
+					: eq(sponsorAds.subscriptionId, subscriptionId)
+			)
+		)
 		.returning();
 
 	return result[0] || null;
