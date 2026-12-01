@@ -47,6 +47,8 @@ payment is not left unfulfilled.
 - [x] AC-4: successful repeated event ids are treated as duplicates.
 - [x] AC-5: payment email amounts are formatted from cents before rendering.
 - [x] AC-6: the legacy direct Stripe endpoint remains present.
+- [x] AC-7: the direct Stripe endpoint answers 502 when dispatch reports a failed
+      handler, so Stripe redelivers the event, as the relay route does (T-3031).
 
 ## 7. Out-of-Scope Considerations
 
@@ -67,6 +69,12 @@ Work id. Success returns 200; an invalid HMAC returns 401; a missing or mismatch
 event Work id returns 409; transient fulfilment failure returns 502 so the
 platform retries. Status 503 remains reserved for an unprovisioned platform-sync
 channel.
+
+`POST /api/stripe/webhook` (the direct route, signed by Stripe) answers from the
+same dispatch result (T-3031): 200 `{ received: true }` when every handler
+succeeded, and 502 `{ received: false, retry: true }` when one failed, so Stripe
+redelivers the event. Before T-3031 it answered 200 whatever the dispatch
+reported. A missing or invalid Stripe signature still answers 400.
 
 ## 10. Plugin / Adapter Impact
 

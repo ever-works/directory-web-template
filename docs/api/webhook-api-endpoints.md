@@ -87,6 +87,7 @@ Stripe webhooks detect sponsor ad subscriptions via `metadata.type === "sponsor_
 | 400 | Missing `stripe-signature` header |
 | 400 | Webhook not processed (invalid signature) |
 | 400 | Webhook processing failed |
+| 502 | A handler failed to apply the verified event; the body is `{ received: false, retry: true }` and Stripe redelivers the event (T-3031) |
 
 **Source:** `template/app/api/stripe/webhook/route.ts`
 

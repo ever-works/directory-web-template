@@ -53,6 +53,7 @@ flowchart TD
 | File | Purpose |
 |------|---------|
 | `template/app/api/stripe/webhook/route.ts` | Stripe webhook handler |
+| `template/lib/payment/stripe-webhook-response.ts` | Stripe webhook answer: 200, or 502 when fulfilment failed (T-3031) |
 | `template/app/api/lemonsqueezy/webhook/route.ts` | LemonSqueezy webhook handler |
 | `template/app/api/polar/webhook/route.ts` | Polar webhook entry point |
 | `template/app/api/polar/webhook/router.ts` | Polar event routing |
@@ -96,17 +97,27 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Webhook not processed' }, { status: 400 });
     }
 
-    // Route to handler based on event type
-    switch (webhookResult.type) {
-        case WebhookEventType.SUBSCRIPTION_CREATED:
-            await handleSubscriptionCreated(webhookResult.data);
-            break;
-        // ... other cases
-    }
+    // The shared dispatcher (lib/payment/webhook-dispatch.ts) routes the event to its handler
+    // and reports whether every handler succeeded.
+    const fulfilled = await dispatchWebhookEvent(webhookResult);
 
-    return NextResponse.json({ received: true });
+    const answer = stripeWebhookResponse(fulfilled);
+    return NextResponse.json(answer.body, { status: answer.status });
 }
 ```
+
+### Response and redelivery (Stripe)
+
+Stripe redelivers an event only after a non-2xx answer, for up to three days. `dispatchWebhookEvent` (`lib/payment/webhook-dispatch.ts`) never throws: it returns `false` when a handler failed, and the direct route turns that into its answer through `stripeWebhookResponse` (`lib/payment/stripe-webhook-response.ts`, T-3031):
+
+| Dispatch result | Status | Body |
+|-----------------|--------|------|
+| `true` (every handler succeeded, or the event was acknowledged without changes) | `200` | `{ received: true }` |
+| `false` (a handler failed) | `502` | `{ received: false, retry: true }` |
+
+This is the answer the relay route (`/api/stripe/platform-webhook`) already gave, so a failed fulfilment is retried on both delivery paths. Before T-3031 the direct route answered `200` whatever the dispatch reported, so Stripe never redelivered a paid event whose fulfilment failed: a sponsor-ad payment that could not be confirmed, a renewal invoice that arrived while the ad was still pending, or a database error in a sponsor-ad write.
+
+The handlers are safe to run again for an event they already applied: a sponsor-ad activation, cancellation or renewal re-reads the ad and acknowledges an event it already applied (a renewal invoice is recorded as `lastRenewalPaymentId`), a plan subscription is looked up by its Stripe id before one is created, the other plan writes set the values the event carries (a redelivery adds one more subscription history row), and a billing issue is upserted per subscription. A failed email never fails the event (`reportNotificationFailure`). The plan writes in `WebhookSubscriptionService` catch their own errors and return `{ success: false }`, which the dispatcher does not read, so a database error there is still only logged.
 
 ### Handler Pattern (Stripe)
 
