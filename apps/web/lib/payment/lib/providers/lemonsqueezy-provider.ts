@@ -427,7 +427,7 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 
 	async createSubscription(params: CheckoutParams): Promise<SubscriptionInfo> {
 		try {
-			const { variantId, email, customPrice, metadata } = params;
+			const { variantId, email, customPrice, metadata, expiresAt } = params;
 
 			const finalProductId = variantId;
 			if (!finalProductId) {
@@ -454,6 +454,8 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 					email: email || '',
 					custom: metadata ?? {}
 				},
+				// A sponsor-ad renewal checkout expires (T-3035); left out, the checkout never does.
+				expiresAt,
 				preview: false,
 				testMode: process.env.NODE_ENV === 'development'
 			});

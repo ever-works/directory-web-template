@@ -245,11 +245,21 @@ what a subscription grants ([spec 060](../spec/060-lemonsqueezy-webhook-integrit
   act on the ad only when it is already bound to the same subscription id; the one exception is the paid
   first invoice of a renewal subscription, which may bind an unbound ad (next rule).
 - A renewal subscription (`type: 'sponsor_ad_renewal'`) is bound by its paid first invoice, which renews the
-  ad, only when its variant (read from LemonSqueezy, an invoice carries none) has the ad's interval, the
+  ad, only when the custom data carries the server's `renewalSignature` for the ad and the user it names and the
+  variant's interval, its variant (read from LemonSqueezy, an invoice carries none) has the ad's interval, the
   custom `userId` is the owner, the customer email is a verified address of the owner, the ad is expired or
   active and does not keep another subscription while active. A renewal of an ad still pending payment or
   review, or one whose variant LemonSqueezy cannot be asked about, answers 503 and is retried; any other
   refusal (a cancelled or rejected ad included) is logged and acknowledged (R18).
+- The signature (T-3035, `lib/payment/sponsor-ad-renewal-signature.ts`) is an HMAC-SHA256 of the renewal
+  marker, the ad id, the owner's user id and the ad's interval, keyed from the auth secret (`AUTH_SECRET`, or the
+  legacy `COOKIE_SECRET`) under a fixed purpose label, and compared with `timingSafeEqual`. A buy link can write
+  `checkout[custom][...]` but cannot sign it, so a stranger who knows the owner's id and address can no longer
+  bind their subscription to the owner's ad. The renew route opens no checkout it cannot sign (`500` without an
+  auth secret) and gives the checkout a 24-hour `expires_at`. Renewal checkouts opened before this shipped carry
+  no signature and never expire: a payment of one is refused, logged and acknowledged like any other refusal,
+  and its subscription has to be cancelled in LemonSqueezy. Rotating the auth secret does the same to renewal
+  checkouts not yet paid.
 
 ## Customer Management
 

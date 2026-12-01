@@ -16,6 +16,11 @@ import {
 	matchLemonSqueezyVariant
 } from '../lemonsqueezy-variant-plan';
 import type { SubscriptionServiceInput } from '../lemonsqueezy-webhook';
+import { signSponsorAdRenewal } from '../sponsor-ad-renewal-signature';
+
+// The renewal signature (T-3035) is keyed from the auth secret; a test-only value, read at call time.
+const TEST_AUTH_SECRET = 'test-only-auth-secret-for-renewal-signatures';
+process.env.AUTH_SECRET = TEST_AUTH_SECRET;
 
 /**
  * Spec 060 R9-R11: the plan a LemonSqueezy subscription grants comes from the variant that was
@@ -584,14 +589,28 @@ const expiredAd = (overrides: Record<string, unknown> = {}): SponsorAdRecord => 
 	return row as SponsorAdRecord;
 };
 
-const renewalCustomData = (overrides: Record<string, unknown> = {}) => ({
-	userId: 'user_1',
-	sponsorAdId: 'ad_1',
-	itemSlug: 'acme',
-	type: 'sponsor_ad_renewal',
-	isRenewal: 'true',
-	...overrides
-});
+/**
+ * The custom data the renew route writes, signed (T-3035) for the ad and the user it names and `interval`.
+ * Pass `renewalSignature` in the overrides to replace (or, as `undefined`, drop) the signature.
+ */
+const renewalCustomData = (overrides: Record<string, unknown> = {}, interval = 'weekly') => {
+	const custom: Record<string, unknown> = {
+		userId: 'user_1',
+		sponsorAdId: 'ad_1',
+		itemSlug: 'acme',
+		type: 'sponsor_ad_renewal',
+		isRenewal: 'true',
+		...overrides
+	};
+	if (!('renewalSignature' in overrides)) {
+		custom.renewalSignature = signSponsorAdRenewal({
+			sponsorAdId: custom.sponsorAdId as string,
+			userId: custom.userId as string,
+			interval
+		});
+	}
+	return custom;
+};
 
 const renewalSubscription = (custom: Record<string, unknown> = renewalCustomData()) =>
 	subscription(SPONSOR_WEEKLY_VARIANT, custom, RENEWAL_SUBSCRIPTION);
@@ -711,6 +730,153 @@ test('a LemonSqueezy renewal for another user, another interval or an email the 
 			),
 			`${name}: the refusal does not name the subscription and the ad:\n${logLines.join('\n')}`
 		);
+	}
+});
+
+// T-3035: a LemonSqueezy buy link accepts `checkout[custom][...]`, so a stranger who knows an owner's user id
+// and email could open a renewal checkout for the owner's ad, type the owner's email (LemonSqueezy does not
+// verify it) and pay: the webhook bound the stranger's subscription to the ad, and cancelling it ended the ad.
+// The renew route now signs the custom data (`renewalSignature`, an HMAC of the renewal marker, the ad, the
+// owner and the interval keyed from the auth secret), and the webhook binds only a renewal it signed.
+
+/** A renewal paid under the owner's verified email, then its cancellation; everything but the signature holds. */
+async function payRenewal(
+	custom: Record<string, unknown>,
+	ads: Record<string, SponsorAdRecord>,
+	options = weeklyRenewal
+) {
+	const run = harness(ads, options);
+	const handled = await run.events.paymentSucceeded(renewalInvoice({ custom }));
+	// Not bound, so its cancellation leaves the ad alone too.
+	const cancelled = await run.events.cancelled(renewalSubscription(custom));
+	return { ...run, handled, cancelled };
+}
+
+function assertNotRenewed(
+	name: string,
+	run: Awaited<ReturnType<typeof payRenewal>>,
+	ad: SponsorAdRecord,
+	start: { status: string; subscriptionId: string | null }
+) {
+	assert.equal(run.handled, true, `${name}: a redelivery carries the same custom data, so it is acknowledged`);
+	assert.equal(run.cancelled, true, name);
+	assert.deepEqual(run.sponsorCalls, [], `${name}: the ad was renewed or cancelled`);
+	assert.deepEqual(run.planCalls, [], `${name}: a sponsor-ad renewal is booked on the plan path`);
+	assert.equal(ad.status, start.status, name);
+	assert.equal(ad.subscriptionId, start.subscriptionId, `${name}: the subscription was bound to the ad`);
+	assert.ok(
+		run.logLines.some(
+			(line) =>
+				line.includes(RENEWAL_SUBSCRIPTION) &&
+				line.includes(ad.id) &&
+				line.includes('not renewed') &&
+				line.includes('signed')
+		),
+		`${name}: the refusal does not name the subscription, the ad and the signature:\n${run.logLines.join('\n')}`
+	);
+}
+
+test('forged renewal custom data naming the owner, paid under the owner verified email, binds nothing (T-3035)', async () => {
+	const forgedSignatures: Array<[string, unknown]> = [
+		// A buy link with `checkout[custom][...]`, or a renewal checkout opened before the signature shipped.
+		['no signature', undefined],
+		['a blank signature', ''],
+		['a signature that is not hex', 'z'.repeat(64)],
+		['a guessed signature', '0'.repeat(64)],
+		['a signature of another length', 'ab'.repeat(16)],
+		['a signature that is not a string', 12345],
+		[
+			'a signature made with another secret',
+			signSponsorAdRenewal({ sponsorAdId: 'ad_1', userId: 'user_1', interval: 'weekly' }, 'another-site-secret')
+		]
+	];
+	// The two ads the renew route sells a renewal for: expired, and active with no stored subscription.
+	const starts = [
+		{ status: 'expired', subscriptionId: 'sub_old' },
+		{ status: 'active', subscriptionId: null }
+	];
+	for (const [name, renewalSignature] of forgedSignatures) {
+		for (const start of starts) {
+			const ad = expiredAd({ ...start, customerId: start.subscriptionId ? 'cus_old' : null });
+			const run = await payRenewal(renewalCustomData({ renewalSignature }), { ad_1: ad });
+			assertNotRenewed(`${name}, ${start.status} ad`, run, ad, start);
+		}
+	}
+});
+
+test('a renewal signed for another ad, another owner or another interval binds nothing (T-3035)', async () => {
+	const start = { status: 'expired', subscriptionId: 'sub_old' };
+	// The owner has two ads; the signature of the renewal they opened for one does not renew the other.
+	{
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd(), ad_2: expiredAd({ id: 'ad_2' }) };
+		const renewalSignature = signSponsorAdRenewal({ sponsorAdId: 'ad_2', userId: 'user_1', interval: 'weekly' });
+		const run = await payRenewal(renewalCustomData({ renewalSignature }), ads);
+		assertNotRenewed('signed for another ad', run, ads.ad_1, start);
+		assert.equal(
+			ads.ad_2.subscriptionId,
+			'sub_old',
+			'the ad the signature names was renewed by a checkout naming another'
+		);
+	}
+	// Signed for another user, with the custom data rewritten to name the owner.
+	{
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
+		const renewalSignature = signSponsorAdRenewal({ sponsorAdId: 'ad_1', userId: 'user_2', interval: 'weekly' });
+		const run = await payRenewal(renewalCustomData({ renewalSignature }), ads);
+		assertNotRenewed('signed for another user', run, ads.ad_1, start);
+	}
+	// A monthly ad paid on the monthly variant, under a signature for the weekly interval.
+	{
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd({ interval: 'monthly' }) };
+		const run = await payRenewal(renewalCustomData({}, 'weekly'), ads, {
+			subscriptionVariants: { [RENEWAL_SUBSCRIPTION]: SPONSOR_MONTHLY_VARIANT }
+		});
+		assertNotRenewed('signed for another interval', run, ads.ad_1, start);
+	}
+	// A server with no auth secret signs and verifies nothing.
+	{
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd() };
+		const saved = { AUTH_SECRET: process.env.AUTH_SECRET, COOKIE_SECRET: process.env.COOKIE_SECRET };
+		const custom = renewalCustomData();
+		delete process.env.AUTH_SECRET;
+		delete process.env.COOKIE_SECRET;
+		try {
+			const run = await payRenewal(custom, ads);
+			assertNotRenewed('no auth secret on the server', run, ads.ad_1, start);
+		} finally {
+			for (const [key, value] of Object.entries(saved)) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		}
+	}
+});
+
+test('a renewal signed as the renew route signs it still renews the ad (T-3035)', async () => {
+	for (const [interval, variant] of [
+		['weekly', SPONSOR_WEEKLY_VARIANT],
+		['monthly', SPONSOR_MONTHLY_VARIANT]
+	] as const) {
+		const ads: Record<string, SponsorAdRecord> = { ad_1: expiredAd({ interval }) };
+		const renewalSignature = signSponsorAdRenewal({ sponsorAdId: 'ad_1', userId: 'user_1', interval });
+		assert.match(String(renewalSignature), /^[0-9a-f]{64}$/);
+		const { events, renewals, planCalls } = harness(ads, {
+			subscriptionVariants: { [RENEWAL_SUBSCRIPTION]: variant }
+		});
+
+		assert.equal(
+			await events.paymentSucceeded(renewalInvoice({ custom: renewalCustomData({ renewalSignature }) })),
+			true
+		);
+
+		assert.deepEqual(
+			renewals.map(({ id, renewal }) => [id, renewal?.subscriptionId]),
+			[['ad_1', RENEWAL_SUBSCRIPTION]],
+			interval
+		);
+		assert.equal(ads.ad_1.status, 'active', interval);
+		assert.equal(ads.ad_1.subscriptionId, RENEWAL_SUBSCRIPTION, interval);
+		assert.deepEqual(planCalls, [], interval);
 	}
 });
 

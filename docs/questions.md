@@ -234,8 +234,17 @@ confirm, override, or refine.
   buyer and LemonSqueezy does not verify it, so it narrows who can bind a renewal (they must know the owner's
   user id and address, and pay) but does not prove the checkout is the owner's; only the signature would. Until
   then an active ad that keeps another subscription is never rebound (spec 060 R18).
+- **Decision (T-3035).** **Sign the custom data on the server**, and keep the verified-address check. The renew
+  route writes `renewalSignature`, an HMAC-SHA256 of the renewal marker, the ad, the owner and the ad's interval
+  keyed from the auth secret (`getRuntimeAuthSecret`, no new env var) under a fixed purpose label, and gives the
+  checkout a 24-hour expiry. The webhook binds nothing unless the signature matches the ad and the user the custom
+  data names and the interval of the paid variant, so a stranger's buy link cannot bind a renewal any more.
+  Renewal checkouts opened before the deploy carry no signature and never expire: a payment of one is refused,
+  logged and acknowledged like any other refusal (its subscription has to be cancelled in LemonSqueezy, and the
+  owner renews again from the app). An owner who pays under an address that is not their verified one is still
+  refused and logged, as before.
 - **Owner.** Template maintainers.
-- **Status.** `open`.
+- **Status.** `resolved` (T-3035).
 
 ---
 

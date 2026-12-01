@@ -6,7 +6,7 @@ sidebar_label: 060 LemonSqueezy webhook integrity
 
 # Feature spec — `060-lemonsqueezy-webhook-integrity`
 
-> **Status:** in-progress · **Code:** `apps/web/lib/payment/lemonsqueezy-webhook.ts`, `apps/web/lib/payment/lemonsqueezy-subscription-events.ts`, `apps/web/lib/payment/lemonsqueezy-variant-{plan,catalog}.ts`, `apps/web/lib/payment/lemonsqueezy-checkout-params.ts`, `apps/web/lib/payment/lemonsqueezy-list-access.ts`, `apps/web/lib/payment/lemonsqueezy-price.ts`, `apps/web/lib/auth/oauth-link-email.ts`, `apps/web/lib/payment/lib/providers/lemonsqueezy-provider.ts` (`getSubscriptionVariantId`), `apps/web/app/api/lemonsqueezy/{webhook,list,checkout}/route.ts`
+> **Status:** in-progress · **Code:** `apps/web/lib/payment/lemonsqueezy-webhook.ts`, `apps/web/lib/payment/lemonsqueezy-subscription-events.ts`, `apps/web/lib/payment/lemonsqueezy-variant-{plan,catalog}.ts`, `apps/web/lib/payment/lemonsqueezy-checkout-params.ts`, `apps/web/lib/payment/lemonsqueezy-list-access.ts`, `apps/web/lib/payment/lemonsqueezy-price.ts`, `apps/web/lib/auth/oauth-link-email.ts`, `apps/web/lib/payment/lib/providers/lemonsqueezy-provider.ts` (`getSubscriptionVariantId`), `apps/web/app/api/lemonsqueezy/{webhook,list,checkout}/route.ts`, `apps/web/lib/payment/sponsor-ad-renewal-signature.ts` and `apps/web/app/api/sponsor-ads/user/[id]/renew/route.ts` (the signed LemonSqueezy renewal custom data, R18)
 
 ## 1. Summary
 
@@ -146,22 +146,32 @@ subscription grants comes from the variant that was paid for, never from the che
   `interval: 'month'`, a yearly plan included (Greptile on #1151 / #1153). Currency and what the amount
   means: Q-060e.
 - **R18.** A sponsor-ad renewal (T-2991): `POST /api/sponsor-ads/user/{id}/renew` buys a NEW subscription whose
-  custom data says `type: 'sponsor_ad_renewal'`, `sponsorAdId` and `userId`. Its `subscription_created` confirms
-  nothing and is acknowledged. Its paid first invoice (`billing_reason: 'initial'`), which no ad stores yet, is
-  the renewal payment. An invoice carries no variant, so the webhook reads the subscription's variant from
+  custom data says `type: 'sponsor_ad_renewal'`, `sponsorAdId`, `userId` and `renewalSignature` (T-3035): an
+  HMAC-SHA256 of the renewal marker, the ad id, the owner's user id and the ad's interval, keyed from the auth
+  secret (`getRuntimeAuthSecret`: `AUTH_SECRET`, else the legacy `COOKIE_SECRET`) under a fixed purpose label
+  (`lib/payment/sponsor-ad-renewal-signature.ts`; no new env var). A LemonSqueezy buy link accepts
+  `checkout[custom][...]`, so anyone can write the rest of the custom data, but only the server can sign it. The
+  route opens no checkout it cannot sign (no auth secret: `500`), and the checkout expires 24 hours after it is
+  opened (LemonSqueezy `expires_at`), so an old link cannot be paid much later. Its `subscription_created`
+  confirms nothing and is acknowledged. Its paid first invoice (`billing_reason: 'initial'`), which no ad stores
+  yet, is the renewal payment. An invoice carries no variant, so the webhook reads the subscription's variant from
   LemonSqueezy (`getSubscriptionVariantId`, this store's subscriptions only; a failed read answers 503). On a
-  sponsor-ad variant the invoice renews the ad when all of these hold: the ad named by `sponsorAdId` exists,
-  the custom `userId` is its owner, the variant's interval is the ad's, the customer email is a verified address
-  of the owner (`findUserIdByVerifiedEmail`, the R14 / management-route rule: the custom data is the buyer's to
-  write, T-2970), the ad is not active with another stored subscription (`sponsorAdRenewalCheckoutDecision`, the
-  rule the renew route sells a renewal by: a second paid renewal checkout, or forged custom data, must not replace
-  a subscription that keeps billing), and `sponsorAdRenewalDecision` answers `act`. `renewSponsorAd` then gets
-  the subscription id, the customer id and `lemonsqueezy` as its renewal billing and the invoice id as its
-  payment (T-2972), so the
+  sponsor-ad variant the invoice renews the ad when all of these hold: the custom data carries the server's
+  signature for the `sponsorAdId` and `userId` it names and the variant's interval (`verifySponsorAdRenewal`,
+  compared with `timingSafeEqual`, checked before the ad is read), the ad named by `sponsorAdId` exists, the
+  custom `userId` is its owner, the variant's interval is the ad's, the customer email is a verified address of
+  the owner (`findUserIdByVerifiedEmail`, the R14 / management-route rule), the ad is not active with another
+  stored subscription (`sponsorAdRenewalCheckoutDecision`, the rule the renew route sells a renewal by: a second
+  paid renewal checkout must not replace a subscription that keeps billing), and `sponsorAdRenewalDecision`
+  answers `act`. `renewSponsorAd` then gets the subscription id, the customer id and `lemonsqueezy` as its
+  renewal billing and the invoice id as its payment (T-2972), so the
   subscription is bound: its later invoices renew the ad, its cancellation ends it, and the in-app cancel
   stops it through LemonSqueezy. Any other case is logged with the subscription and the ad and acknowledged
   (Q-060f); a renewal of an ad still pending payment or review answers 503. Renewal custom data on a plan
-  variant, or on a subscription LemonSqueezy does not know, stays on the plan path.
+  variant, or on a subscription LemonSqueezy does not know, stays on the plan path. Renewal checkouts opened
+  before the signature shipped carry no signature and never expire: when one is paid it is refused, logged and
+  acknowledged like any other refusal, its subscription bills until it is cancelled in LemonSqueezy, and the
+  owner renews again from the app. Rotating the auth secret does the same to renewal checkouts not yet paid.
 
 ## 4. Out of scope / open
 
@@ -172,15 +182,18 @@ subscription grants comes from the variant that was paid for, never from the che
   LemonSqueezy dashboard still can. The owner check on `update-plan` and `update` is #1114's.
 - `update-plan` still forwards the client's `disableProrations` / `invoiceImmediately`, so an upgrade can be
   billed only from the next renewal.
-- A LemonSqueezy sponsor-ad renewal paid under an address that is not the owner's verified one is not applied
-  (R18, Q-060f); it bills until it is cancelled in LemonSqueezy. The checkout email is typed by the buyer and
-  LemonSqueezy does not verify it, so the email check proves only that the buyer knows the owner's address: a
-  stranger who knows the owner's user id and address, and pays, can still bind their subscription to an expired
-  ad or to an active ad that stores none, and if that subscription is cancelled the ad ends. Signing the custom
-  data on the server (Q-060f) would close this. A renewal of an active ad that already stores another
-  subscription is refused and logged (R18), unlike on Stripe and Polar, so neither a second paid renewal checkout nor forged custom data
-  replaces a subscription that keeps billing. Two first invoices processed at the same moment for one expired ad
-  can both pass that check; the second then replaces the first, and the service logs the replaced subscription.
+- A LemonSqueezy sponsor-ad renewal that is not signed for its ad, user and interval, or paid under an address
+  that is not the owner's verified one, is not applied (R18, Q-060f); it bills until it is cancelled in
+  LemonSqueezy. Before T-3035 the email check was the only proof, and the checkout email is typed by the buyer
+  (LemonSqueezy does not verify it): a stranger who knew the owner's user id and address, and paid, could bind
+  their subscription to an expired ad or to an active ad that stores none, and end the ad by cancelling it. The
+  signature closes that. It does not expire on its own (the checkout does): whoever sees the signed custom data
+  of an owner's checkout (the owner, or someone the owner shares the checkout link with) could copy it into a
+  buy link for that same ad and interval, and the owner's verified address is still required. A renewal of an
+  active ad that already stores another subscription is refused and logged (R18), unlike on Stripe and Polar, so
+  a second paid renewal checkout does not replace a subscription that keeps billing. Two first invoices
+  processed at the same moment for one expired ad can both pass that check; the second then replaces the first,
+  and the service logs the replaced subscription.
 
 ## 5. Verification
 
@@ -211,4 +224,13 @@ invoice does not renew again, its next invoice renews and its cancellation ends 
 `userId`, the other interval's variant, an unverified email or another user's verified email write nothing and
 are logged; an active ad that keeps another subscription, and a second paid renewal of one ad, are refused and
 the ad keeps its subscription; a cancelled or rejected ad is acknowledged and a pending one retried; an
-unreadable variant retries; renewal custom data on a plan or unknown subscription stays on the plan path; the route and provider wiring).
+unreadable variant retries; renewal custom data on a plan or unknown subscription stays on the plan path; the route and provider wiring;
+T-3035: custom data naming the owner and paid under the owner's verified address binds nothing, for an expired ad
+and an active one with no subscription, when it carries no, a blank, a malformed, a guessed or a foreign-secret
+signature; a signature made for another ad, another user or another interval, or a server with no auth secret,
+binds nothing; a renewal signed as the route signs it renews weekly and monthly ads).
+`sponsor-ad-renewal-signature.spec.ts` (T-3035): the helper verifies its own signature, case-insensitively, and
+refuses another ad, user, interval or secret, fields shifted into each other, missing or malformed signatures,
+blank claims and a missing auth secret, and its key is not the raw auth secret; the real renew route on a
+LemonSqueezy site (real provider, SDK stubbed) signs the custom data for the ad, its owner and its interval,
+gives the checkout a 24-hour `expiresAt`, and opens no checkout (`500`) without an auth secret.
