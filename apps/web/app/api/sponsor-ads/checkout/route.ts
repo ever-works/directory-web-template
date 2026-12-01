@@ -345,7 +345,12 @@ async function createStripeCheckout(
 }
 
 /**
- * Create LemonSqueezy checkout session
+ * Create LemonSqueezy checkout session.
+ *
+ * The LemonSqueezy SDK sends every camelCase key in snake_case, the custom-data keys included, so the keys
+ * the webhook reads back from `meta.custom_data` are written with no capital letters (T-3037,
+ * `lib/payment/lemonsqueezy-custom-data.ts`). `successUrl`, `cancelUrl`, `name` and `description` set the
+ * checkout page; the webhook reads none of them.
  */
 async function createLemonSqueezyCheckout(
 	user: { id?: string; email?: string | null; name?: string | null },
@@ -360,9 +365,9 @@ async function createLemonSqueezyCheckout(
 		variantId: Number(variantId),
 		email: user.email || undefined,
 		metadata: {
-			userId: user.id || '',
-			sponsorAdId: sponsorAd.id,
-			itemSlug: sponsorAd.itemSlug,
+			user_id: user.id || '',
+			sponsor_ad_id: sponsorAd.id,
+			item_slug: sponsorAd.itemSlug,
 			type: 'sponsor_ad',
 			successUrl: successUrl,
 			cancelUrl: cancelUrl,

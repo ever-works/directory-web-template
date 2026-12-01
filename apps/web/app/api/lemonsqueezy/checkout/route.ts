@@ -73,9 +73,9 @@ import { buildLemonSqueezyCheckoutParams } from '@/lib/payment/lemonsqueezy-chec
  *                       example: "123456"
  *                     metadata:
  *                       type: object
- *                       description: "Checkout custom data, set from the session"
+ *                       description: "Checkout custom data, set from the session (keys as LemonSqueezy receives them)"
  *                       properties:
- *                         userId:
+ *                         user_id:
  *                           type: string
  *                           example: "user_123abc"
  *                         email:
@@ -95,7 +95,7 @@ import { buildLemonSqueezyCheckoutParams } from '@/lib/payment/lemonsqueezy-chec
  *                 email: "user@example.com"
  *                 variantId: "123456"
  *                 metadata:
- *                   userId: "user_123abc"
+ *                   user_id: "user_123abc"
  *                   email: "user@example.com"
  *                   name: "John Doe"
  *               message: "Checkout session created successfully"
