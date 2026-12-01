@@ -59,7 +59,7 @@ Use these keys to manually invalidate or prefetch sponsor ad detail data from ot
 
 - **Conditional fetching:** The query is only `enabled` when `!!id` evaluates to `true`. Passing `null` prevents the network request entirely.
 - **API endpoint:** Fetches from `GET /api/sponsor-ads/user/:id` via the `serverClient`.
-- **Cache configuration:** `staleTime` of 2 minutes and `gcTime` of 5 minutes.
+- **Cache configuration:** `staleTime` of 2 minutes and `gcTime` of 5 minutes. `useUserSponsorAds` clears the `serverClient` GET cache and invalidates `sponsorAdDetailQueryKeys.all` after a create or a cancel and in `refreshData`, so a detail cached before the change is fetched again instead of showing the old status for up to 2 minutes (T-2993). Invalidate the key yourself after another change, and clear the `serverClient` cache first: it keeps GET responses for five minutes, so the refetch would otherwise get the old response.
 - **Error handling:** If the API response indicates failure (via `apiUtils.isSuccess`), the hook throws an `Error` with the server's error message.
 
 ## Usage Examples

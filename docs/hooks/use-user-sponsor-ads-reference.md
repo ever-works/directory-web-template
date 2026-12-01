@@ -137,14 +137,14 @@ interface SponsorAdStats {
 
 | Method        | Signature    | Description                                                     |
 |--------------|--------------|-----------------------------------------------------------------|
-| `refreshData`| `() => void` | Invalidate all user sponsor ads queries to force a fresh fetch  |
+| `refreshData`| `() => void` | Clear the `serverClient` GET cache, then invalidate all user sponsor ads queries and every cached sponsor ad detail (`['sponsor-ad-detail']`) to force a fresh fetch |
 
 ## Implementation Details
 
 - **Two independent queries:** The hook runs separate queries for the sponsor ads list (`/api/sponsor-ads/user`) and stats (`/api/sponsor-ads/user/stats`), allowing them to load and cache independently.
 - **Debounced search:** The search input is debounced with a 300ms delay via `useDebounceValue` to prevent excessive API calls.
 - **Cache configuration:** Both queries use a `staleTime` of 2 minutes and `gcTime` of 5 minutes.
-- **Automatic cache invalidation:** The `createSponsorAd` and `cancelSponsorAd` mutations automatically invalidate all queries under the `['user-sponsor-ads']` key family.
+- **Automatic cache invalidation:** The `createSponsorAd` and `cancelSponsorAd` mutations run `refreshData`: it clears the `serverClient` GET cache (which keeps responses for five minutes in front of React Query, so a refetch would otherwise get the old response back), then invalidates all queries under the `['user-sponsor-ads']` key family and every cached detail under `['sponsor-ad-detail']` (`sponsorAdDetailQueryKeys.all`). The list and the sponsorship detail modal then show the new status, also when the modal is reopened (T-2993).
 - **Toast notifications:** Success and error toasts are shown via `sonner` for create and cancel operations.
 - **Checkout flow:** `payNow` and `renewSponsorship` return checkout URLs from the server. The calling component is responsible for redirecting the user to the checkout page.
 
