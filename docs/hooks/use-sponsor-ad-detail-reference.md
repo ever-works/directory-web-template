@@ -59,7 +59,7 @@ Use these keys to manually invalidate or prefetch sponsor ad detail data from ot
 
 - **Conditional fetching:** The query is only `enabled` when `!!id` evaluates to `true`. Passing `null` prevents the network request entirely.
 - **API endpoint:** Fetches from `GET /api/sponsor-ads/user/:id` via the `serverClient`.
-- **Cache configuration:** `staleTime` of 2 minutes and `gcTime` of 5 minutes. `useUserSponsorAds` clears the `serverClient` GET cache and invalidates `sponsorAdDetailQueryKeys.all` after a create or a cancel and in `refreshData`, so a detail cached before the change is fetched again instead of showing the old status for up to 2 minutes (T-2993). Invalidate the key yourself after another change, and clear the `serverClient` cache first: it keeps GET responses for five minutes, so the refetch would otherwise get the old response.
+- **Cache configuration:** `staleTime` of 2 minutes and `gcTime` of 5 minutes. `useUserSponsorAds` clears the `serverClient` GET cache and resets `sponsorAdDetailQueryKeys.all` after a create or a cancel and in `refreshData`, so a detail cached before the change is fetched again instead of showing the old status for up to 2 minutes (T-2993). It resets rather than invalidates: an invalidated detail keeps its old data while it is refetched, so a modal reopened before the refetch returns would still show the old status and offer Cancel. Refresh the key yourself after another change, and clear the `serverClient` cache first: it keeps GET responses for five minutes, so the refetch would otherwise get the old response.
 - **Error handling:** If the API response indicates failure (via `apiUtils.isSuccess`), the hook throws an `Error` with the server's error message.
 
 ## Usage Examples
@@ -106,11 +106,14 @@ function SponsorAdPreview({ selectedId }: { selectedId: string | null }) {
 ```tsx
 import { useQueryClient } from '@tanstack/react-query';
 import { sponsorAdDetailQueryKeys } from '@/hooks/use-sponsor-ad-detail';
+import { serverClient } from '@/lib/api/server-api-client';
 
 function useInvalidateSponsorAd() {
   const queryClient = useQueryClient();
 
   return (id: string) => {
+    // serverClient keeps GET responses for five minutes; clear it so the refetch is not served from it
+    serverClient.clearCache();
     queryClient.invalidateQueries({
       queryKey: sponsorAdDetailQueryKeys.detail(id),
     });

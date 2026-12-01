@@ -17,13 +17,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
  *
  * Every place the hook refreshes the user's sponsor ads after a change (`refreshData`, which the
  * page runs after the modal's cancel, and the create and cancel mutations' `onSuccess`) now clears
- * that client cache, then invalidates the list and every cached detail, `['sponsor-ad-detail']`.
+ * that client cache, then invalidates the list and resets every cached detail,
+ * `['sponsor-ad-detail']`. A reset, not an invalidation: an invalidated detail keeps its old data,
+ * so a modal reopened before the refetch returns would still show the old status and offer Cancel.
  *
  * These tests render a component that calls the real `useUserSponsorAds`, with
  * `@tanstack/react-query`, `sonner` and the API client replaced. The `useMutation` stub runs the
  * mutation's own `mutationFn` and then its `onSuccess`, as React Query does; the `useQueryClient`
- * stub records every `invalidateQueries` key and the API client stub every `clearCache` call, in
- * one ordered list. The module graph is CommonJS under `tsx --test`, so intercepting
+ * stub records every `invalidateQueries` and `resetQueries` key and the API client stub every
+ * `clearCache` call, in one ordered list. The module graph is CommonJS under `tsx --test`, so intercepting
  * `Module._load` is enough.
  */
 type QueryKey = readonly unknown[];
@@ -41,8 +43,8 @@ type Hook = {
 const CLEAR_CACHE = 'serverClient.clearCache()';
 
 const state = {
-	/** Every `serverClient.clearCache()` call and `queryClient.invalidateQueries` key, in order. */
-	refreshes: [] as (QueryKey | typeof CLEAR_CACHE)[],
+	/** Every `serverClient.clearCache()` call, `invalidateQueries` key and `resetQueries` key (`{ reset }`). */
+	refreshes: [] as (QueryKey | { reset: QueryKey } | typeof CLEAR_CACHE)[],
 	/** Every URL the API client posted to, in order. */
 	posts: [] as string[],
 	/** What the last render of the harness got back from `useUserSponsorAds`. */
@@ -57,6 +59,9 @@ const stubs: Record<string, unknown> = {
 		useQueryClient: () => ({
 			invalidateQueries: async (filters: { queryKey: QueryKey }) => {
 				state.refreshes.push(filters.queryKey);
+			},
+			resetQueries: async (filters: { queryKey: QueryKey }) => {
+				state.refreshes.push({ reset: filters.queryKey });
 			}
 		}),
 		useMutation: (options: MutationOptions) => ({
@@ -115,8 +120,11 @@ function renderHook(): Hook {
 	return state.hook;
 }
 
-/** What every refresh after a change must do: drop the client's cached GETs, then invalidate both. */
-const REFRESH = [CLEAR_CACHE, ['user-sponsor-ads'], ['sponsor-ad-detail']];
+/**
+ * What every refresh after a change must do: drop the client's cached GETs, invalidate the list, then
+ * reset every cached detail (so a reopened modal waits for the current ad instead of showing the old one).
+ */
+const REFRESH = [CLEAR_CACHE, ['user-sponsor-ads'], { reset: ['sponsor-ad-detail'] }];
 
 beforeEach(() => {
 	state.refreshes = [];
@@ -125,7 +133,7 @@ beforeEach(() => {
 });
 
 describe('useUserSponsorAds refreshes the cached sponsorship details after a change (T-2993)', () => {
-	it('refreshData (run by the page after the modal cancels) clears the client cache, then invalidates the list and every cached detail', () => {
+	it('refreshData (run by the page after the modal cancels) clears the client cache, then invalidates the list and resets every cached detail', () => {
 		const hook = renderHook();
 
 		hook.refreshData();
@@ -133,7 +141,7 @@ describe('useUserSponsorAds refreshes the cached sponsorship details after a cha
 		assert.deepEqual(state.refreshes, REFRESH, JSON.stringify(state.refreshes));
 	});
 
-	it("the cancel mutation's onSuccess (the list's cancel) clears the client cache, then invalidates the list and every cached detail", async () => {
+	it("the cancel mutation's onSuccess (the list's cancel) clears the client cache, then invalidates the list and resets every cached detail", async () => {
 		const hook = renderHook();
 
 		const cancelled = await hook.cancelSponsorAd('ad-active', 'no longer needed');
@@ -143,7 +151,7 @@ describe('useUserSponsorAds refreshes the cached sponsorship details after a cha
 		assert.deepEqual(state.refreshes, REFRESH, JSON.stringify(state.refreshes));
 	});
 
-	it("the create mutation's onSuccess clears the client cache, then invalidates the list and every cached detail", async () => {
+	it("the create mutation's onSuccess clears the client cache, then invalidates the list and resets every cached detail", async () => {
 		const hook = renderHook();
 
 		await hook.createSponsorAd({ itemSlug: 'item-a', itemName: 'Item A', interval: 'weekly' });

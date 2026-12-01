@@ -303,10 +303,14 @@ export function useUserSponsorAds(
 	// (T-2993). `serverClient` keeps its own five-minute GET cache in front of React Query, so
 	// invalidating the keys alone refetches straight out of that cache and the list and the modal
 	// still show the old status (and offer Cancel again). Clear it first.
+	// The details are reset, not only invalidated: an invalidated detail keeps its old data, so a
+	// modal reopened before the refetch returns would show the old status and offer Cancel again
+	// (a second cancel then fails with a 400). A reset detail has no data, so the modal shows its
+	// skeleton until the current ad arrives.
 	const refreshData = useCallback(() => {
 		serverClient.clearCache();
 		queryClient.invalidateQueries({ queryKey: userSponsorAdsQueryKeys.all });
-		queryClient.invalidateQueries({ queryKey: sponsorAdDetailQueryKeys.all });
+		queryClient.resetQueries({ queryKey: sponsorAdDetailQueryKeys.all });
 	}, [queryClient]);
 
 	// Mutations

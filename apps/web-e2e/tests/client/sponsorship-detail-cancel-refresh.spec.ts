@@ -14,6 +14,12 @@ import { test, expect } from '../../fixtures';
  *
  * Nothing is written: the list, the detail and the cancel calls are answered by page.route from
  * an in-memory copy of the ads, and a cancel flips that copy to `cancelled` with a reason.
+ *
+ * The last two tests hold the detail response back after the cancel: an invalidated detail kept the
+ * old ad while it was refetched, so a modal reopened before the refetch returned showed it as active
+ * and offered Cancel (and its confirmation stayed up once the current ad arrived, so a second
+ * cancel went out and failed with a 400). The detail is now reset, so the modal waits for the
+ * current ad.
  */
 const NOW = Date.now();
 const DAY = 24 * 60 * 60 * 1000;
@@ -44,17 +50,27 @@ function ad(id: string) {
 	};
 }
 
-const IDS = { fromModal: 't2993-cancel-from-modal', fromList: 't2993-cancel-from-list' };
+const IDS = {
+	fromModal: 't2993-cancel-from-modal',
+	fromList: 't2993-cancel-from-list',
+	slowFromModal: 't2993-slow-from-modal',
+	slowFromList: 't2993-slow-from-list'
+};
 
 test.describe('Client: the sponsorship details after a cancel (/client/sponsorships)', () => {
 	/** The ads the stubbed API serves, keyed by id; a cancel changes them. */
 	let ads: Map<string, Ad>;
 	/** Ids `POST /api/sponsor-ads/user/{id}/cancel` was called for, in order. */
 	let cancelCalls: string[];
+	/** While set, every detail GET waits for it before it is answered. */
+	let detailGate: Promise<void> | null;
+	let openDetailGate: () => void;
 
 	test.beforeEach(async ({ clientPage }) => {
 		ads = new Map(Object.values(IDS).map((id) => [id, ad(id)]));
 		cancelCalls = [];
+		detailGate = null;
+		openDetailGate = () => undefined;
 
 		await clientPage.route(
 			(url) => url.pathname.startsWith('/api/sponsor-ads/user'),
@@ -83,7 +99,8 @@ test.describe('Client: the sponsorship details after a cancel (/client/sponsorsh
 				}
 				const listed = id ? ads.get(id) : undefined;
 				if (listed && !action && request.method() === 'GET') {
-					return route.fulfill({ status: 200, json: { success: true, data: listed } });
+					if (detailGate) await detailGate;
+					return route.fulfill({ status: 200, json: { success: true, data: ads.get(listed.id) } });
 				}
 				if (listed && action === 'cancel' && request.method() === 'POST') {
 					cancelCalls.push(listed.id);
@@ -164,5 +181,68 @@ test.describe('Client: the sponsorship details after a cancel (/client/sponsorsh
 		).toBeVisible();
 		await expect(cancelButton(reopened), 'the details still offer Cancel').toHaveCount(0);
 		expect(cancelCalls, 'the cancel route was called again').toEqual([IDS.fromList]);
+	});
+
+	/** Holds every detail GET until the returned function is called. */
+	function holdDetails(): () => void {
+		detailGate = new Promise<void>((resolve) => {
+			openDetailGate = resolve;
+		});
+		return () => {
+			detailGate = null;
+			openDetailGate();
+		};
+	}
+
+	/** Reopens the details of a cancelled ad while its detail GET is held back, then lets it through. */
+	async function reopenWhileDetailsAreHeld(page: Page, id: string, release: () => void) {
+		await row(page, id).getByTestId('sponsorship-view-details').click();
+		const modal = page.getByTestId('sponsorship-detail-modal');
+		await expect(modal).toBeVisible();
+		await expect(
+			cancelButton(modal),
+			'the reopened details show the ad as it was before the cancel while it is fetched again'
+		).toHaveCount(0);
+		release();
+		await expect(
+			modal.getByText(CANCEL_REASON, { exact: true }),
+			'the details still show the ad as active'
+		).toBeVisible();
+		await expect(cancelButton(modal), 'the details still offer Cancel').toHaveCount(0);
+		await expect(modal.getByRole('button', { name: 'Yes, Cancel', exact: true })).toHaveCount(0);
+	}
+
+	test('after a cancel in the modal, details reopened before they are fetched again do not show the old ad', async ({
+		clientPage
+	}) => {
+		const id = IDS.slowFromModal;
+		const modal = await openDetails(clientPage, id);
+		const release = holdDetails();
+		await cancelButton(modal).click();
+		await modal.getByRole('button', { name: 'Yes, Cancel', exact: true }).click();
+		await expect(modal, 'the detail modal should close after the cancel').toHaveCount(0);
+		await expect(rowCancel(clientPage, id), 'the list still offers Cancel').toHaveCount(0);
+
+		await reopenWhileDetailsAreHeld(clientPage, id, release);
+		expect(cancelCalls, 'the cancel route was called again').toEqual([id]);
+	});
+
+	test('after a cancel from the list, details reopened before they are fetched again do not show the old ad', async ({
+		clientPage
+	}) => {
+		const id = IDS.slowFromList;
+		const before = await openDetails(clientPage, id);
+		await expect(cancelButton(before), 'an active ad should offer Cancel').toBeVisible();
+		await clientPage.keyboard.press('Escape');
+		await expect(before).toHaveCount(0);
+
+		await rowCancel(clientPage, id).click();
+		const cancelDialog = clientPage.getByRole('dialog');
+		await cancelDialog.getByRole('button', { name: 'Yes, Cancel', exact: true }).click();
+		await expect(cancelDialog, 'the cancel dialog should close after the cancel').toHaveCount(0);
+		await expect(rowCancel(clientPage, id), 'the list still offers Cancel').toHaveCount(0);
+
+		await reopenWhileDetailsAreHeld(clientPage, id, holdDetails());
+		expect(cancelCalls, 'the cancel route was called again').toEqual([id]);
 	});
 });
