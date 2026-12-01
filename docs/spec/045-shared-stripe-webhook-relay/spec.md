@@ -74,7 +74,10 @@ channel.
 same dispatch result (T-3031): 200 `{ received: true }` when every handler
 succeeded, and 502 `{ received: false, retry: true }` when one failed, so Stripe
 redelivers the event. Before T-3031 it answered 200 whatever the dispatch
-reported. A missing or invalid Stripe signature still answers 400.
+reported. A missing or invalid Stripe signature still answers 400. A plan write
+that fails inside `WebhookSubscriptionService` is caught there and returns
+`{ success: false }`, which the dispatcher does not read, so it still answers 200
+on both Stripe routes (a follow-up must tell retryable failures from permanent ones).
 
 ## 10. Plugin / Adapter Impact
 

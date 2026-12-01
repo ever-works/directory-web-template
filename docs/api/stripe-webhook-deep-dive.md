@@ -67,10 +67,13 @@ Stripe sends POST -> Read raw body -> Extract stripe-signature header
     -> stripe.webhooks.constructEvent() (signature verification)
     -> Map event type to internal type
     -> Return { received: true, type, id, data }
-  -> Switch on webhookResult.type
+  -> dispatchWebhookEvent(webhookResult) (lib/payment/webhook-dispatch.ts)
+    -> Switch on webhookResult.type
     -> Call appropriate handler
     -> Handler updates DB + sends email
-  -> Return { received: true }
+  -> stripeWebhookResponse(fulfilled)
+    -> 200 { received: true } when every handler succeeded
+    -> 502 { received: false, retry: true } when a handler failed (Stripe redelivers)
 ```
 
 ## Event Handlers

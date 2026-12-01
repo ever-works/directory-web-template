@@ -229,4 +229,4 @@ Email configuration is loaded from `lib/config/server-config` via `getEmailConfi
 - **Raw Body Parsing:** Webhooks read the request body as text using `request.text()` rather than `request.json()` because signature verification requires the raw, unmodified payload.
 - **WebhookSubscriptionService:** The shared `WebhookSubscriptionService` class handles database operations for subscription lifecycle events across all providers.
 - **Sponsor Ad Detection:** Stripe and LemonSqueezy webhooks detect sponsor ad subscriptions via metadata and route them to separate handlers for ad activation, cancellation, and renewal.
-- **Graceful Error Handling:** Email send failures are caught and logged but do not cause the webhook to return an error. The webhook always acknowledges receipt to prevent provider retries.
+- **Graceful Error Handling:** Email send failures are caught and logged but do not cause the webhook to return an error, so a provider never retries an event for a notification. A handler that fails to apply the event does: `/api/stripe/webhook` then answers `502` so Stripe redelivers it (T-3031).

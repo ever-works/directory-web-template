@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
 
 ### Response and redelivery (Stripe)
 
-Stripe redelivers an event only after a non-2xx answer, for up to three days. `dispatchWebhookEvent` (`lib/payment/webhook-dispatch.ts`) never throws: it returns `false` when a handler failed, and the direct route turns that into its answer through `stripeWebhookResponse` (`lib/payment/stripe-webhook-response.ts`, T-3031):
+Stripe redelivers an event that got a non-2xx answer, or no answer in time, for up to three days in live mode. `dispatchWebhookEvent` (`lib/payment/webhook-dispatch.ts`) never throws: it returns `false` when a handler failed, and the direct route turns that into its answer through `stripeWebhookResponse` (`lib/payment/stripe-webhook-response.ts`, T-3031):
 
 | Dispatch result | Status | Body |
 |-----------------|--------|------|
@@ -117,7 +117,7 @@ Stripe redelivers an event only after a non-2xx answer, for up to three days. `d
 
 This is the answer the relay route (`/api/stripe/platform-webhook`) already gave, so a failed fulfilment is retried on both delivery paths. Before T-3031 the direct route answered `200` whatever the dispatch reported, so Stripe never redelivered a paid event whose fulfilment failed: a sponsor-ad payment that could not be confirmed, a renewal invoice that arrived while the ad was still pending, or a database error in a sponsor-ad write.
 
-The handlers are safe to run again for an event they already applied: a sponsor-ad activation, cancellation or renewal re-reads the ad and acknowledges an event it already applied (a renewal invoice is recorded as `lastRenewalPaymentId`), a plan subscription is looked up by its Stripe id before one is created, the other plan writes set the values the event carries (a redelivery adds one more subscription history row), and a billing issue is upserted per subscription. A failed email never fails the event (`reportNotificationFailure`). The plan writes in `WebhookSubscriptionService` catch their own errors and return `{ success: false }`, which the dispatcher does not read, so a database error there is still only logged.
+The handlers are safe to run again for an event they already applied: a sponsor-ad activation, cancellation or renewal re-reads the ad and acknowledges an event it already applied (a renewal records only the last invoice it applied, as `lastRenewalPaymentId`: an older invoice redelivered after a newer one extends the ad again, as it already could before T-3031), a plan subscription is looked up by its Stripe id before one is created, the other plan writes set the values the event carries (a redelivery adds one more subscription history row), and a billing issue is upserted per subscription. A failed email never fails the event (`reportNotificationFailure`). The plan writes in `WebhookSubscriptionService` catch their own errors and return `{ success: false }`, which the dispatcher does not read, so a database error there is still only logged.
 
 ### Handler Pattern (Stripe)
 

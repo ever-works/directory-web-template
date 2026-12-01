@@ -146,9 +146,9 @@ processed my payment.
       subscription that was read: when a first-purchase attach (AC-14) or a renewal stores another
       subscription in between, the in-app cancel reads the ad again and stops that one too. A
       webhook cancel writes only while the ad stores the subscription its handler read when it
-      decided, so otherwise it writes nothing and the handler fails with a non-2xx answer (502 on the
-      Stripe relay route, 400 on `/api/polar/webhook`, 503 on LemonSqueezy; the direct Stripe route
-      only logs it), so the provider redelivers the event, and the redelivery compares
+      decided, so otherwise it writes nothing and the handler fails with a non-2xx answer (502 on
+      both Stripe routes, the direct one since T-3031, 400 on `/api/polar/webhook`, 503 on
+      LemonSqueezy), so the provider redelivers the event, and the redelivery compares
       the deleted subscription with the one the ad stores now. The renewal and the in-app cancel
       each retry a bounded number of times (3); a webhook cancel makes one attempt. Only the LAST payment is
       stored: a redelivery of an older payment that arrives after a newer one renewed the ad is
