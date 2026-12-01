@@ -115,6 +115,8 @@ const defaultAppUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dir.ever.works
  * Stores webhook IDs with TTL to prevent replay attacks
  *
  * `in_flight`: a delivery with this id passed the signature checks and its handler is still running.
+ * An in-flight entry never expires (as in `relay-event-coordinator.ts`): only the delivery that recorded
+ * it settles it, so a handler still running after the TTL cannot settle a newer delivery's entry.
  * `done`: its handler succeeded (`completeWebhookId`). A failed handler removes the entry instead
  * (`releaseWebhookId`), so that Polar's retry with the same id is processed (T-3032).
  */
@@ -1286,8 +1288,9 @@ export class PolarProvider implements PaymentProviderInterface {
 
 		if (existingEntry) {
 			// Check if entry is still valid (not expired)
-			if (existingEntry.expiresAt > now && existingEntry.status === 'in_flight') {
+			if (existingEntry.status === 'in_flight') {
 				// A parallel delivery of an event whose handler is still running: refuse it, Polar retries it.
+				// No TTL here: the running delivery settles the entry, however long its handler takes.
 				this.logger.warn('Webhook ID is still being processed (concurrent delivery refused)', {
 					bodyLength,
 					webhookId,
@@ -1338,7 +1341,8 @@ export class PolarProvider implements PaymentProviderInterface {
 		let cleanedCount = 0;
 
 		for (const [webhookId, entry] of this.webhookIdCache.entries()) {
-			if (entry.expiresAt <= now) {
+			// An in-flight entry is settled by its own delivery, never by expiry (T-3032)
+			if (entry.status === 'done' && entry.expiresAt <= now) {
 				this.webhookIdCache.delete(webhookId);
 				cleanedCount++;
 			}

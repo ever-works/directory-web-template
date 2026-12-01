@@ -209,6 +209,43 @@ describe('Polar webhook replay guard (T-3032)', () => {
 		assert.equal(state.routed.length, 1);
 	});
 
+	it('keeps refusing a parallel repeat while the first handler runs past the 660 s TTL', async () => {
+		const handler = deferred();
+		state.route = async () => {
+			if (state.routed.length === 1) {
+				await handler.promise;
+				throw new Error('database unavailable; retry later');
+			}
+		};
+		const realNow = Date.now;
+		const realRandom = Math.random;
+		try {
+			const first = send(signedDelivery('msg_t3032_slow'));
+			await routedCount(1);
+
+			// 11 minutes later the first handler is still running; Polar's retry is signed at that time.
+			const later = realNow() + 661_000;
+			Date.now = () => later;
+			Math.random = () => 0; // the expired-entry cleanup runs on this check
+			assert.equal(
+				await send(signedDelivery('msg_t3032_slow')),
+				400,
+				'a retry ran while the first delivery was still in its handler'
+			);
+			assert.equal(state.routed.length, 1, 'a retry reached its handler while the first was in flight');
+			Math.random = realRandom;
+
+			// The first handler fails: it releases its own entry, and the next retry runs.
+			handler.resolve();
+			assert.equal(await first, 400);
+			assert.equal(await send(signedDelivery('msg_t3032_slow')), 200, 'the retry after the failure was refused');
+			assert.equal(state.routed.length, 2);
+		} finally {
+			Date.now = realNow;
+			Math.random = realRandom;
+		}
+	});
+
 	it('refuses a forged delivery with a known webhook-id without blocking the genuine one', async () => {
 		const forged = signedDelivery('msg_t3032_forged', BODY, 'not-the-webhook-secret');
 		const genuine = signedDelivery('msg_t3032_forged');
