@@ -4,6 +4,7 @@ import { getClientProfileByUserId, getPublicCommentById, updateCommentRatingForO
 import { getItemIdFromSlug } from "@/lib/db/queries/item.queries";
 import { findPublicItem } from "@/lib/public-item";
 import { checkDatabaseAvailability } from "@/lib/utils/database-check";
+import { blockedProfileResponse } from "@/lib/utils/blocked-account";
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ slug: string; commentId: string }> }) {
     try {
@@ -51,6 +52,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
                 { status: 404 }
             );
         }
+        // A suspended or banned author may not change the rating (T-3048)
+        const blocked = blockedProfileResponse(clientProfile);
+        if (blocked) return blocked;
         const comment = await updateCommentRatingForOwner(commentId, clientProfile.id, rating);
         if (!comment) {
             return NextResponse.json(

@@ -1255,6 +1255,23 @@ confirm, override, or refine.
 - **Owner.** Maintainers.
 - **Status.** open
 
+## Spec 068 — Suspended and banned accounts cannot write content
+
+### Q-068a The other writes a blocked account can still make
+
+- **Context.** Spec 068 blocks a suspended or banned account on the comment edit and rating routes and
+  the client item submit, edit and import routes. It can still restore a deleted item
+  (`POST /api/client/items/[id]/restore`), edit its public profile and portfolio (`/api/user/profile/**`),
+  and add favorites, follows and sponsor ads.
+- **Options.**
+  - Keep the check on content writes only (current).
+  - Call `blockedAccountResponse` on every client write route as well, or in `requireClientAuth`.
+- **Default.** **Add the check to item restore and the public profile and portfolio routes in a follow-up**
+  (they put content back on public pages); leave favorites and follows open (private to the user), and
+  sponsor ads to their own billing spec.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ## How to add a question
 
 1. Pick the next available `Q-NNN…` id under the relevant spec.

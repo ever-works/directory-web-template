@@ -7,6 +7,7 @@ import { eq, and, isNull } from 'drizzle-orm';
 import { checkDatabaseAvailability } from '@/lib/utils/database-check';
 import { getTenantId } from '@/lib/auth/tenant';
 import { validateCommentInput } from '@/lib/validations/comment';
+import { blockedProfileResponse } from '@/lib/utils/blocked-account';
 
 /**
  * @swagger
@@ -226,6 +227,19 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ s
  *             schema:
  *               type: string
  *               example: "Unauthorized"
+ *       403:
+ *         description: "The account is suspended or banned (the author may still delete the comment)"
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Your account is currently suspended. You cannot perform this action."
  *       404:
  *         description: "Comment not found or not authorized to update"
  *         content:
@@ -254,6 +268,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ slug
 		if (!clientProfile) {
 			return new NextResponse('Client profile not found', { status: 404 });
 		}
+
+		// A suspended or banned author may still delete a comment, but not rewrite it (T-3048)
+		const blocked = blockedProfileResponse(clientProfile);
+		if (blocked) return blocked;
 
 		const tenantId = await getTenantId();
 		if (!tenantId) {
