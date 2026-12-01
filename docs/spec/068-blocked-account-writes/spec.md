@@ -12,9 +12,9 @@ sidebar_label: 068 Blocked account writes
 
 An admin suspends or bans a user from the moderation screens. That sets `clientProfiles.status` to
 `suspended` or `banned` (`suspendUser` / `banUser` in `apps/web/lib/db/queries/moderation.queries.ts`);
-the user's session stays valid. Every route that lets a user write content therefore checks the status
-itself, right after the auth check, and answers **403** with `getBlockReasonMessage(status)` before any
-write. The check lives in one helper, `apps/web/lib/utils/blocked-account.ts`:
+the user's session stays valid. The five routes in R1 therefore check the status themselves, after the
+auth check, and answer **403** with `getBlockReasonMessage(status)` before any write (other writes are
+still open, see §5 and Q-068a). The check lives in one helper, `apps/web/lib/utils/blocked-account.ts`:
 
 - `blockedProfileResponse(profile)`: the 403 `NextResponse` for a suspended or banned profile, else
   `null`. For a route that has already loaded the client profile.
@@ -41,9 +41,10 @@ moderation action (T-3048).
   - `POST /api/client/items` (submit an item; `createAsClient` is not called),
   - `PUT /api/client/items/[id]` (edit an item; `updateAsClient` is not called),
   - `POST /api/client/items/import` (bulk import; `executeImport` is not called).
-- **R2.** The check runs right after the auth check (401 first), before the body is read. The two comment
-  routes reuse the client profile they already load; the client item routes load it with
-  `blockedAccountResponse`.
+- **R2.** The check runs after the auth check (401 first) and before any write. The comment edit and the
+  three client item routes check before reading the body; the rating route checks after its body
+  validation, so a malformed body still answers 400 there. The two comment routes reuse the client
+  profile they already load; the client item routes load it with `blockedAccountResponse`.
 - **R3.** An `active` account writes as before. A user with no client profile is not blocked: the client
   item routes never required one, and only a profile row can carry a suspension or ban. Without a
   database (`DATABASE_URL` unset) there are no profiles, so `blockedAccountResponse` answers `null`
@@ -59,7 +60,9 @@ moderation action (T-3048).
   helper with the session, the database, the queries, the client item repository and the import service
   stubbed. For each write: 403 with the suspended and the banned message and no write, the write for an
   active account, and 401 when signed out. The client item writes still work with no client profile and,
-  without a query, with no database; a suspended author can still delete a comment (204).
+  without a query, with no database; a failing profile lookup answers 500 with no write on all five;
+  a suspended author can still delete a comment (204). `client-item-writes-cache.spec.ts` stubs the
+  helper, as CI sets a `DATABASE_URL` with no database behind it.
 
 ## 5. Out of scope
 

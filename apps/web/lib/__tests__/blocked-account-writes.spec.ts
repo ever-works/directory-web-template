@@ -41,7 +41,9 @@ const state = {
 	/** The name of each write that ran, in order. */
 	writes: [] as string[],
 	/** How many times the client profile was looked up. */
-	profileLookups: 0
+	profileLookups: 0,
+	/** The profile lookup throws, as a database error does. */
+	lookupFails: false
 };
 
 const profile = () =>
@@ -116,6 +118,7 @@ const stubs: Record<string, unknown> = {
 	'@/lib/db/queries': {
 		getClientProfileByUserId: async () => {
 			state.profileLookups++;
+			if (state.lookupFails) throw new Error('Database unavailable');
 			return profile();
 		},
 		updateComment: async () => {
@@ -247,6 +250,7 @@ beforeEach(() => {
 	state.status = 'active';
 	state.writes = [];
 	state.profileLookups = 0;
+	state.lookupFails = false;
 	// The client item routes look the profile up only when a database is configured
 	process.env.DATABASE_URL = 'postgres://stub.invalid/test';
 });
@@ -304,6 +308,19 @@ describe('without a database the client item writes skip the profile lookup', ()
 			assert.equal(response.status, ok);
 			assert.deepEqual(state.writes, [write]);
 			assert.equal(state.profileLookups, 0);
+		});
+	}
+});
+
+describe('a failing profile lookup refuses the write (500)', () => {
+	// Fail closed: a database error during the status check never lets the write through
+	for (const { name, write, run } of WRITES) {
+		it(`${name} answers 500 without calling ${write}`, async () => {
+			state.lookupFails = true;
+			const response = await run();
+			assert.equal(response.status, 500);
+			assert.deepEqual(state.writes, []);
+			assert.equal(state.profileLookups, 1);
 		});
 	}
 });
