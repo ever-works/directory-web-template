@@ -101,20 +101,22 @@ function SponsorAdPreview({ selectedId }: { selectedId: string | null }) {
 }
 ```
 
-### Invalidating the cache externally
+### Refreshing the detail externally
 
 ```tsx
 import { useQueryClient } from '@tanstack/react-query';
 import { sponsorAdDetailQueryKeys } from '@/hooks/use-sponsor-ad-detail';
 import { serverClient } from '@/lib/api/server-api-client';
 
-function useInvalidateSponsorAd() {
+function useRefreshSponsorAd() {
   const queryClient = useQueryClient();
 
   return (id: string) => {
     // serverClient keeps GET responses for five minutes; clear it so the refetch is not served from it
     serverClient.clearCache();
-    queryClient.invalidateQueries({
+    // reset, not invalidate: an invalidated query keeps showing its old data until the refetch
+    // returns, so a reopened modal could still offer Cancel for an ad that is already cancelled
+    queryClient.resetQueries({
       queryKey: sponsorAdDetailQueryKeys.detail(id),
     });
   };
