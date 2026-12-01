@@ -20834,6 +20834,31 @@
 								}
 							}
 						}
+					},
+					"502": {
+						"description": "Fulfilment failed - a handler could not apply the verified event; Stripe redelivers it",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"received": {
+											"type": "boolean",
+											"example": false
+										},
+										"retry": {
+											"type": "boolean",
+											"example": true
+										}
+									},
+									"required": ["received", "retry"]
+								},
+								"example": {
+									"received": false,
+									"retry": true
+								}
+							}
+						}
 					}
 				},
 				"x-webhook-events": {

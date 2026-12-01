@@ -67,10 +67,13 @@ Stripe sends POST -> Read raw body -> Extract stripe-signature header
     -> stripe.webhooks.constructEvent() (signature verification)
     -> Map event type to internal type
     -> Return { received: true, type, id, data }
-  -> Switch on webhookResult.type
+  -> dispatchWebhookEvent(webhookResult) (lib/payment/webhook-dispatch.ts)
+    -> Switch on webhookResult.type
     -> Call appropriate handler
     -> Handler updates DB + sends email
-  -> Return { received: true }
+  -> stripeWebhookResponse(fulfilled)
+    -> 200 { received: true } when every handler succeeded
+    -> 502 { received: false, retry: true } when a handler failed (Stripe redelivers)
 ```
 
 ## Event Handlers
@@ -177,8 +180,8 @@ function isSponsorAdSubscription(data: Record<string, unknown>): boolean {
 
 Sponsor ad events trigger (handlers in `lib/payment/sponsor-ad-webhook.ts`, called by `lib/payment/webhook-dispatch.ts`):
 - **Activation**: Confirms payment and sets the ad to pending admin review. When an admin approved the ad without payment before the owner paid, the ad is already active and stores no subscription: the subscription, its customer and `stripe` as the ad's `paymentProvider` are stored on it, in one conditional write that changes the ad only while it is active and stores no subscription; its status and dates stay (T-2970). An active ad that stores another subscription keeps it, also when a concurrent delivery stored it after this one read the ad, and both ids are logged.
-- **Cancellation**: Deactivates the sponsor ad, but only when the deleted subscription is the ad's current one (or the ad stores none). A deleted subscription that a renewal replaced is logged with both ids and acknowledged. The cancel is written only while the ad still stores the subscription the handler read when it decided; when a first-purchase attach or a renewal stored another one in between, nothing is written and the handler fails. The relay route (`/api/stripe/platform-webhook`) then answers `502`, so Stripe redelivers and the redelivery compares the deleted subscription with the new one; the direct `/api/stripe/webhook` route acknowledges every event it verified, so there the miss is only logged (T-2972).
-- **Renewal**: Extends the sponsor ad end date. A renewal subscription's paid invoice (`type: 'sponsor_ad_renewal'`) also stores that subscription and its customer on the ad, and `stripe` as the ad's `paymentProvider` (the ad may have been bought through another provider), so the in-app cancel asks Stripe to stop the subscription that bills now. A first purchase's cycle invoice changes none of these. The replaced subscription is logged with its own provider (the ad's provider before the renewal) and left as it is: if it still bills, cancel it in that provider, which is not Stripe when the ad was first bought through another one. The ad stores the id of the last renewal invoice it applied (`lastRenewalPaymentId`): that same invoice delivered again is logged and acknowledged without extending the ad, but an older invoice redelivered after a newer one renewed the ad extends it again. The write is conditional on the status, end date and subscription that were read, so two invoices processed at once both count, a cancel in between is not undone, and a subscription attached in between is logged as replaced. After 3 attempts that each met a changed ad, the relay route answers `502` so Stripe redelivers; the direct route only logs it (T-2972).
+- **Cancellation**: Deactivates the sponsor ad, but only when the deleted subscription is the ad's current one (or the ad stores none). A deleted subscription that a renewal replaced is logged with both ids and acknowledged. The cancel is written only while the ad still stores the subscription the handler read when it decided; when a first-purchase attach or a renewal stored another one in between, nothing is written and the handler fails. Both Stripe routes then answer `502` (the direct `/api/stripe/webhook` route since T-3031), so Stripe redelivers and the redelivery compares the deleted subscription with the new one (T-2972).
+- **Renewal**: Extends the sponsor ad end date. A renewal subscription's paid invoice (`type: 'sponsor_ad_renewal'`) also stores that subscription and its customer on the ad, and `stripe` as the ad's `paymentProvider` (the ad may have been bought through another provider), so the in-app cancel asks Stripe to stop the subscription that bills now. A first purchase's cycle invoice changes none of these. The replaced subscription is logged with its own provider (the ad's provider before the renewal) and left as it is: if it still bills, cancel it in that provider, which is not Stripe when the ad was first bought through another one. The ad stores the id of the last renewal invoice it applied (`lastRenewalPaymentId`): that same invoice delivered again is logged and acknowledged without extending the ad, but an older invoice redelivered after a newer one renewed the ad extends it again. The write is conditional on the status, end date and subscription that were read, so two invoices processed at once both count, a cancel in between is not undone, and a subscription attached in between is logged as replaced. After 3 attempts that each met a changed ad, both Stripe routes answer `502` so Stripe redelivers (T-2972; the direct route since T-3031).
 
 ## Plan Features
 
@@ -197,14 +200,17 @@ const features: Record<string, string[]> = {
 The webhook endpoint follows a resilient pattern:
 
 - Each individual handler is wrapped in its own try/catch block
-- Handler failures are logged but do not cause the webhook to return an error
+- `dispatchWebhookEvent` never throws: it returns `false` when a handler failed, and the route then answers `502` with `{ received: false, retry: true }` so Stripe redelivers the event, as the relay route does (T-3031, `lib/payment/stripe-webhook-response.ts`). Before T-3031 a failed handler was only logged and the event was answered `200`, so Stripe never sent it again
+- A failed email does not fail the event (`reportNotificationFailure`): it is logged and the event is answered `200`
 - The outer try/catch catches signature verification and parsing errors
-- Returns `400` for all webhook-level failures to tell Stripe not to retry on permanent errors
+- Returns `400` for a missing or invalid signature
 
 ```typescript
 try {
-  // ... signature verification and event dispatch
-  return NextResponse.json({ received: true });
+  // ... signature verification
+  const fulfilled = await dispatchWebhookEvent(webhookResult);
+  const answer = stripeWebhookResponse(fulfilled); // 200 { received: true } or 502 { received: false, retry: true }
+  return NextResponse.json(answer.body, { status: answer.status });
 } catch (error) {
   console.error('Webhook error:', error);
   return NextResponse.json({ error: 'Webhook processing failed' }, { status: 400 });
