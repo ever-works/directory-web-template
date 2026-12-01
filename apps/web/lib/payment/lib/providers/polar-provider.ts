@@ -113,9 +113,14 @@ const defaultAppUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dir.ever.works
 /**
  * Cache entry for webhook ID deduplication
  * Stores webhook IDs with TTL to prevent replay attacks
+ *
+ * `in_flight`: a delivery with this id passed the signature checks and its handler is still running.
+ * `done`: its handler succeeded (`completeWebhookId`). A failed handler removes the entry instead
+ * (`releaseWebhookId`), so that Polar's retry with the same id is processed (T-3032).
  */
 interface WebhookIdCacheEntry {
 	webhookId: string;
+	status: 'in_flight' | 'done';
 	processedAt: number;
 	expiresAt: number;
 }
@@ -1030,6 +1035,9 @@ export class PolarProvider implements PaymentProviderInterface {
 	/**
 	 * Handles incoming Polar webhook events
 	 * Verifies webhook signature and maps event types to internal format
+	 * Records the webhook-id as in flight: the caller marks it done with `completeWebhookId` after its
+	 * handler succeeded, or frees it with `releaseWebhookId` after a failure
+	 * (`lib/payment/polar-webhook-delivery.ts`, T-3032)
 	 *
 	 * @param payload - Parsed webhook payload
 	 * @param signature - Webhook signature from header (hex encoded)
@@ -1245,11 +1253,12 @@ export class PolarProvider implements PaymentProviderInterface {
 	/**
 	 * Checks webhook idempotency to prevent duplicate processing
 	 * Uses in-memory cache with TTL to track processed webhook IDs
+	 * Records the id as in flight; `completeWebhookId` or `releaseWebhookId` settles it (T-3032)
 	 *
 	 * @param webhookId - Webhook ID from header
 	 * @param bodyLength - Length of the request body (for logging)
 	 * @param timestamp - Webhook timestamp (for logging)
-	 * @throws Error if webhook-id is missing or has already been processed
+	 * @throws Error if webhook-id is missing, still in flight, or has already been processed
 	 */
 	private checkWebhookIdempotency(
 		webhookId: string | undefined,
@@ -1277,6 +1286,16 @@ export class PolarProvider implements PaymentProviderInterface {
 
 		if (existingEntry) {
 			// Check if entry is still valid (not expired)
+			if (existingEntry.expiresAt > now && existingEntry.status === 'in_flight') {
+				// A parallel delivery of an event whose handler is still running: refuse it, Polar retries it.
+				this.logger.warn('Webhook ID is still being processed (concurrent delivery refused)', {
+					bodyLength,
+					webhookId,
+					timestamp: timestamp || 'unknown',
+					inFlightSince: new Date(existingEntry.processedAt).toISOString()
+				});
+				throw new Error(`Concurrent delivery refused: webhook-id ${webhookId} is still being processed`);
+			}
 			if (existingEntry.expiresAt > now) {
 				this.logger.error('Webhook ID already processed (duplicate/replay detected)', {
 					bodyLength,
@@ -1292,9 +1311,10 @@ export class PolarProvider implements PaymentProviderInterface {
 			}
 		}
 
-		// Record this webhook ID with TTL
+		// Record this webhook ID with TTL, as in flight until its handler finished (T-3032)
 		const cacheEntry: WebhookIdCacheEntry = {
 			webhookId,
+			status: 'in_flight',
 			processedAt: now,
 			expiresAt: now + this.WEBHOOK_ID_CACHE_TTL_MS
 		};
@@ -1330,6 +1350,41 @@ export class PolarProvider implements PaymentProviderInterface {
 				remainingEntries: this.webhookIdCache.size
 			});
 		}
+	}
+
+	/**
+	 * Marks a webhook-id that `handleWebhook` recorded as in flight as done, once its handler succeeded
+	 * (T-3032). A later delivery with this id is refused until the entry expires, counted from now.
+	 * Does nothing when the id is not in flight (e.g. no webhook secret, so nothing was recorded).
+	 *
+	 * @param webhookId - Webhook ID from header
+	 */
+	completeWebhookId(webhookId: string): void {
+		if (this.webhookIdCache.get(webhookId)?.status !== 'in_flight') return;
+
+		const now = Date.now();
+		this.webhookIdCache.set(webhookId, {
+			webhookId,
+			status: 'done',
+			processedAt: now,
+			expiresAt: now + this.WEBHOOK_ID_CACHE_TTL_MS
+		});
+	}
+
+	/**
+	 * Releases a webhook-id that `handleWebhook` recorded as in flight, after its handler failed (T-3032).
+	 * The route then answers an error and Polar retries with the same webhook-id: the retry is processed
+	 * instead of being refused as a replay. A done id is never released.
+	 *
+	 * @param webhookId - Webhook ID from header
+	 */
+	releaseWebhookId(webhookId: string): void {
+		if (this.webhookIdCache.get(webhookId)?.status !== 'in_flight') return;
+
+		this.webhookIdCache.delete(webhookId);
+		this.logger.info('Webhook ID released after a failed handler; the next delivery is processed', {
+			webhookId
+		});
 	}
 
 	/**
