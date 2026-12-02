@@ -24525,7 +24525,7 @@
 			"post": {
 				"tags": ["Item Votes"],
 				"summary": "Cast or update vote",
-				"description": "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one. Supports upvote ('up') and downvote ('down') types. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile.",
+				"description": "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one in a single statement, so two concurrent casts (a double click) leave exactly one vote. Supports upvote ('up') and downvote ('down') types. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile. A malformed JSON body, a body that is not an object or a missing or unknown `type` is a 400.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -24618,7 +24618,7 @@
 						}
 					},
 					"400": {
-						"description": "Bad request - Invalid vote type",
+						"description": "Bad request - the body is not valid JSON (`Invalid JSON body`), or it is not an object or has a missing or unknown `type`",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -24631,6 +24631,20 @@
 										"error": {
 											"type": "string",
 											"example": "Invalid vote type. Must be 'up' or 'down'"
+										}
+									}
+								},
+								"examples": {
+									"invalid_json": {
+										"value": {
+											"success": false,
+											"error": "Invalid JSON body"
+										}
+									},
+									"invalid_type": {
+										"value": {
+											"success": false,
+											"error": "Invalid vote type. Must be 'up' or 'down'"
 										}
 									}
 								}
