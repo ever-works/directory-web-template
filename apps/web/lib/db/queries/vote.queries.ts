@@ -28,6 +28,9 @@ export async function createVote(vote: InsertVote) {
  * The `(user, item)` unique index decides a race between two concurrent casts (a double click or two
  * tabs): the loser updates the same row instead of failing the insert, so the user always ends with
  * exactly one vote, the last one written. The old delete-then-insert pair answered the loser a 500.
+ * A replaced vote takes the insert's `created_at`, as the delete-then-insert gave it: the dashboard
+ * and engagement charts bucket votes by `created_at`, so a changed vote still counts on the day it
+ * changed.
  *
  * The unique index has no tenant column, so the conflict update only runs on a row of the current
  * tenant: a vote the same user left in another tenant is never rewritten. In that case nothing is
@@ -48,7 +51,11 @@ export async function setVote(vote: InsertVote) {
 		.values(normalizedVote)
 		.onConflictDoUpdate({
 			target: [votes.userId, votes.itemId],
-			set: { voteType: normalizedVote.voteType, updatedAt: new Date() },
+			set: {
+				voteType: normalizedVote.voteType,
+				createdAt: sql`excluded.created_at`,
+				updatedAt: sql`excluded.updated_at`
+			},
 			setWhere: eq(votes.tenantId, tenantId)
 		})
 		.returning();

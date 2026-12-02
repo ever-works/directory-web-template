@@ -78,6 +78,15 @@ describe('setVote', () => {
 		assert.deepEqual(params, [TENANT]);
 	});
 
+	it('gives a replaced vote the fresh created_at and updated_at of the insert, as the old delete-then-insert did', async () => {
+		// The dashboard and engagement charts bucket votes by created_at
+		await voteQueries.setVote(VOTE);
+		assert.ok(conflict, 'no conflict update was configured');
+		const dialect = new PgDialect();
+		assert.equal(dialect.sqlToQuery(conflict.set.createdAt as never).sql, 'excluded.created_at');
+		assert.equal(dialect.sqlToQuery(conflict.set.updatedAt as never).sql, 'excluded.updated_at');
+	});
+
 	it('returns the stored vote', async () => {
 		assert.deepEqual(await voteQueries.setVote(VOTE), { id: 'vote-1', ...VOTE, tenantId: TENANT });
 	});

@@ -201,7 +201,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
  *                   count: 18
  *                   userVote: "up"
  *       400:
- *         description: "Bad request - Invalid vote type"
+ *         description: "Bad request - the body is not valid JSON (`Invalid JSON body`), or it is not an object or has a missing or unknown `type`"
  *         content:
  *           application/json:
  *             schema:
@@ -213,6 +213,15 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
  *                 error:
  *                   type: string
  *                   example: "Invalid vote type. Must be 'up' or 'down'"
+ *             examples:
+ *               invalid_json:
+ *                 value:
+ *                   success: false
+ *                   error: "Invalid JSON body"
+ *               invalid_type:
+ *                 value:
+ *                   success: false
+ *                   error: "Invalid vote type. Must be 'up' or 'down'"
  *       401:
  *         description: "Unauthorized - Authentication required"
  *         content:
