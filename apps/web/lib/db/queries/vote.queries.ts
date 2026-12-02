@@ -28,6 +28,10 @@ export async function createVote(vote: InsertVote) {
  * The `(user, item)` unique index decides a race between two concurrent casts (a double click or two
  * tabs): the loser updates the same row instead of failing the insert, so the user always ends with
  * exactly one vote, the last one written. The old delete-then-insert pair answered the loser a 500.
+ *
+ * The unique index has no tenant column, so the conflict update only runs on a row of the current
+ * tenant: a vote the same user left in another tenant is never rewritten. In that case nothing is
+ * stored and the call throws, as the old insert failed on the index.
  * @param vote - Vote data with itemId as slug
  * @returns The stored vote
  */
@@ -44,9 +48,12 @@ export async function setVote(vote: InsertVote) {
 		.values(normalizedVote)
 		.onConflictDoUpdate({
 			target: [votes.userId, votes.itemId],
-			set: { voteType: normalizedVote.voteType, updatedAt: new Date() }
+			set: { voteType: normalizedVote.voteType, updatedAt: new Date() },
+			setWhere: eq(votes.tenantId, tenantId)
 		})
 		.returning();
+	// No row back: the conflicting vote belongs to another tenant and was left untouched
+	if (!storedVote) throw new Error('Vote belongs to another tenant');
 	return storedVote;
 }
 
