@@ -23,6 +23,34 @@ export async function createVote(vote: InsertVote) {
 }
 
 /**
+ * Cast the user's vote on an item, replacing any vote they already have, in one statement.
+ *
+ * The `(user, item)` unique index decides a race between two concurrent casts (a double click or two
+ * tabs): the loser updates the same row instead of failing the insert, so the user always ends with
+ * exactly one vote, the last one written. The old delete-then-insert pair answered the loser a 500.
+ * @param vote - Vote data with itemId as slug
+ * @returns The stored vote
+ */
+export async function setVote(vote: InsertVote) {
+	const tenantId = await getTenantId();
+	if (!tenantId) throw new Error('Tenant ID not found');
+	const normalizedVote = {
+		...vote,
+		itemId: getItemIdFromSlug(vote.itemId),
+		tenantId
+	};
+	const [storedVote] = await db
+		.insert(votes)
+		.values(normalizedVote)
+		.onConflictDoUpdate({
+			target: [votes.userId, votes.itemId],
+			set: { voteType: normalizedVote.voteType, updatedAt: new Date() }
+		})
+		.returning();
+	return storedVote;
+}
+
+/**
  * Get vote by user ID and item slug
  * @param userId - User ID
  * @param itemSlug - Item slug

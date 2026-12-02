@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import {
-	createVote,
+	setVote,
 	getVoteByUserIdAndItemId,
 	getVoteCountForItem,
 	deleteVote,
@@ -10,6 +10,7 @@ import {
 import { isUserBlocked, getBlockReasonMessage } from '@/lib/db/queries/moderation.queries';
 import { VoteType } from '@/lib/db/schema';
 import { findPublicItem } from '@/lib/public-item';
+import { validateVoteInput } from '@/lib/validations/vote';
 
 type RouteParams = { params: Promise<{ slug: string }> };
 
@@ -135,7 +136,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
  *   post:
  *     tags: ["Item Votes"]
  *     summary: "Cast or update vote"
- *     description: "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one. Supports upvote ('up') and downvote ('down') types. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile."
+ *     description: "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one in a single statement, so two concurrent casts (a double click) leave exactly one vote. Supports upvote ('up') and downvote ('down') types. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile. A malformed JSON body, a body that is not an object or a missing or unknown `type` is a 400."
  *     security:
  *       - sessionAuth: []
  *     parameters:
@@ -274,14 +275,19 @@ export async function POST(request: Request, params: RouteParams) {
 			return NextResponse.json({ success: false, error: 'Item not found' }, { status: 404 });
 		}
 
-		const { type } = await request.json();
-
-		if (!type || (type !== 'up' && type !== 'down')) {
-			return NextResponse.json(
-				{ success: false, error: "Invalid vote type. Must be 'up' or 'down'" },
-				{ status: 400 }
-			);
+		// A malformed body or a non-object one is the caller's error, not a 500
+		let body: unknown;
+		try {
+			body = await request.json();
+		} catch {
+			return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
 		}
+
+		const input = validateVoteInput(body);
+		if (!input.ok) {
+			return NextResponse.json({ success: false, error: input.error }, { status: 400 });
+		}
+		const type = input.value;
 
 		const clientProfile = await getClientProfileByUserId(session.user.id);
 		if (!clientProfile) {
@@ -296,13 +302,9 @@ export async function POST(request: Request, params: RouteParams) {
 			);
 		}
 
-		const existingVotes = await getVoteByUserIdAndItemId(clientProfile.id, slug);
-		if (existingVotes.length > 0) {
-			await deleteVote(existingVotes[0].id);
-		}
-
+		// One statement replaces any earlier vote, so a double click cannot fail on the unique index
 		const voteType = type === 'up' ? VoteType.UPVOTE : VoteType.DOWNVOTE;
-		await createVote({
+		await setVote({
 			userId: clientProfile.id,
 			itemId: slug,
 			voteType
