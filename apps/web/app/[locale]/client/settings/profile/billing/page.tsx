@@ -196,7 +196,7 @@ export default function BillingPage() {
 
 						<div className="flex flex-col items-center justify-center py-16">
 							<div className="max-w-sm text-center space-y-6">
-									{emailVerificationRequired && <EmailVerificationNotice />}
+								{emailVerificationRequired && <EmailVerificationNotice />}
 								<div className="w-16 h-16 bg-neutral-100 dark:bg-white/8 rounded-2xl flex items-center justify-center mx-auto">
 									<CreditCard className="w-8 h-8 text-neutral-500 dark:text-neutral-400" />
 								</div>

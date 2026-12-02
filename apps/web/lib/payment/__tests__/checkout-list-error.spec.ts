@@ -27,7 +27,8 @@ test('without a response code the error has no code (the message text is never u
 	assert.equal(error.code, undefined);
 	assert.equal(error.status, undefined);
 	assert.equal(error.message, 'Request timeout after 30000ms');
-	assert.equal(error.serverMessage, 'Request timeout after 30000ms');
+	// Transport text is not a server message; it stays on `message` only.
+	assert.equal(error.serverMessage, undefined);
 });
 
 test('an empty failure still yields a usable error', () => {

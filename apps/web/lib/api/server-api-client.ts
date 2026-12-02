@@ -377,7 +377,8 @@ export class ServerClient {
 				failure.status = (error as any).status;
 				const body = (error as any).responseBody;
 				if (typeof body?.code === 'string' && body.code) failure.code = body.code;
-				const bodyMessage = body?.error || body?.message;
+				// `message` is the specific text when a body has both (`{ error: 'Forbidden', message: '…' }`).
+				const bodyMessage = body?.message || body?.error;
 				if (typeof bodyMessage === 'string' && bodyMessage) failure.message = bodyMessage;
 			}
 			return failure;

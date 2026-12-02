@@ -18,16 +18,20 @@ export interface CheckoutListError extends Error {
 	code?: string;
 	/** The HTTP status, when the server answered at all (absent for network errors and timeouts). */
 	status?: number;
-	/** The human-readable message from the response, without the transport prefix. */
+	/**
+	 * The human-readable message from the response body, without the transport prefix. Absent when
+	 * the server sent none (network errors and timeouts): the error's `message` then holds the
+	 * transport text.
+	 */
 	serverMessage?: string;
 }
 
 /**
  * Builds the error thrown by the query function. `code` is the response's `code`, never the
- * message text, and the message is exposed separately as `serverMessage`.
+ * message text, and the body's message is exposed separately as `serverMessage`.
  */
 export function toCheckoutListError(failure: CheckoutListFailure): CheckoutListError {
-	const serverMessage = failure.message || failure.error || undefined;
+	const serverMessage = failure.message || undefined;
 	const error: CheckoutListError = new Error(failure.error || failure.message || 'Unknown error occurred');
 	if (typeof failure.code === 'string' && failure.code) error.code = failure.code;
 	if (typeof failure.status === 'number') error.status = failure.status;

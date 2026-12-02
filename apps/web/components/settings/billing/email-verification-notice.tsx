@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
 import { Mail } from 'lucide-react';
 import { resendVerificationEmailAction } from '@/app/[locale]/auth/actions';
@@ -13,6 +13,13 @@ export function EmailVerificationNotice() {
 	const t = useTranslations('billing');
 	const [status, setStatus] = useState<'idle' | 'sent' | 'error'>('idle');
 	const [isPending, startTransition] = useTransition();
+	const sentRef = useRef<HTMLParagraphElement>(null);
+
+	// The resend button unmounts once the email is sent; move focus to the confirmation so a keyboard
+	// user is not dropped back to the top of the page.
+	useEffect(() => {
+		if (status === 'sent') sentRef.current?.focus();
+	}, [status]);
 
 	const handleResend = () => {
 		startTransition(async () => {
@@ -29,7 +36,7 @@ export function EmailVerificationNotice() {
 		<div
 			role="alert"
 			data-testid="billing-email-not-verified"
-			className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-500/20 dark:bg-amber-500/10"
+			className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left dark:border-amber-500/20 dark:bg-amber-500/10"
 		>
 			<Mail className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
 			<div className="min-w-0 space-y-2">
@@ -38,7 +45,12 @@ export function EmailVerificationNotice() {
 					<p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-300">{t('EMAIL_NOT_VERIFIED_DESC')}</p>
 				</div>
 				{status === 'sent' ? (
-					<p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+					<p
+						ref={sentRef}
+						tabIndex={-1}
+						role="status"
+						className="text-xs font-medium text-emerald-700 outline-none dark:text-emerald-400"
+					>
 						{t('VERIFICATION_EMAIL_SENT')}
 					</p>
 				) : (
