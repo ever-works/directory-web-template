@@ -6,7 +6,7 @@ sidebar_label: 068 Blocked account writes
 
 # Feature spec — `068-blocked-account-writes`
 
-> **Status:** in-progress · **Plan:** none (one helper, five call sites) · **Tasks:** none
+> **Status:** in-progress · **Plan:** [`plan.md`](./plan.md) · **Tasks:** [`tasks.md`](./tasks.md)
 
 ## 1. Summary
 
