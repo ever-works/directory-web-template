@@ -2,6 +2,11 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckoutData } from '@/lib/payment/types/payment-types';
 import { serverClient, apiUtils } from '@/lib/api/server-api-client';
+import {
+  shouldRetryCheckoutList,
+  toCheckoutListError,
+  type CheckoutListError,
+} from '@/lib/payment/checkout-list-error';
 
 /**
  * Types for the API response
@@ -65,8 +70,11 @@ export interface UseCheckoutsReturn {
   
   // Error handling
   error: Error | null;
+  /** The response's `code` (for example `EMAIL_NOT_VERIFIED`), not the message text. */
   errorCode: string | null;
-  
+  /** The human-readable message from the response, separate from `errorCode`. */
+  errorMessage: string | null;
+
   // Actions
   updateFilters: (newFilters: Partial<CheckoutFilters>) => void;
   resetFilters: () => void;
@@ -146,9 +154,7 @@ export function useLemonSqueezyCheckouts(
     const response = await serverClient.get<CheckoutListResponse>(endpoint);
 
     if (!apiUtils.isSuccess(response)) {
-      const error = new Error(apiUtils.getErrorMessage(response));
-      (error as any).code = response.error;
-      throw error;
+      throw toCheckoutListError(response);
     }
 
     return response.data;
@@ -159,9 +165,7 @@ export function useLemonSqueezyCheckouts(
     const response = await serverClient.post<CheckoutListResponse>('/api/lemonsqueezy/list', filters);
 
     if (!apiUtils.isSuccess(response)) {
-      const error = new Error(apiUtils.getErrorMessage(response));
-      (error as any).code = response.error;
-      throw error;
+      throw toCheckoutListError(response);
     }
 
     return response.data;
@@ -182,7 +186,8 @@ export function useLemonSqueezyCheckouts(
     enabled,
     staleTime,
     gcTime: cacheTime,
-    retry,
+    // A 4xx answer (for example 403 EMAIL_NOT_VERIFIED) cannot succeed on repeat: do not retry it.
+    retry: (failureCount, err) => shouldRetryCheckoutList(failureCount, err, retry),
     retryDelay,
     refetchInterval,
   });
@@ -266,7 +271,9 @@ export function useLemonSqueezyCheckouts(
   const totalPages = pagination?.totalPages || 1;
   const currentPage = pagination?.currentPage || 1;
   const total = pagination?.total || 0;
-  const errorCode = (error as any)?.code || null;
+  const checkoutError = error as CheckoutListError | null;
+  const errorCode = checkoutError?.code || null;
+  const errorMessage = checkoutError?.serverMessage || checkoutError?.message || null;
 
   return {
     // Data
@@ -284,7 +291,8 @@ export function useLemonSqueezyCheckouts(
     // Error handling
     error,
     errorCode,
-    
+    errorMessage,
+
     // Actions
     updateFilters,
     resetFilters,
@@ -334,9 +342,7 @@ export function useLemonSqueezyCheckoutsPost() {
     const response = await serverClient.post<CheckoutListResponse>('/api/lemonsqueezy/list', filters);
 
     if (!apiUtils.isSuccess(response)) {
-      const error = new Error(apiUtils.getErrorMessage(response));
-      (error as any).code = response.error;
-      throw error;
+      throw toCheckoutListError(response);
     }
 
     return response.data;

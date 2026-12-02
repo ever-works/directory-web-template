@@ -26,6 +26,10 @@ export interface ApiResponse<T = any> {
 	data?: T;
 	error?: string;
 	message?: string;
+	/** HTTP status of a failed response (absent for network errors and timeouts). */
+	status?: number;
+	/** Machine-readable `code` from a failed JSON response body, when the route sent one. */
+	code?: string;
 }
 
 export interface FetchOptions extends RequestInit {
@@ -364,10 +368,19 @@ export class ServerClient {
 
 			logger.error(`API request failed for ${url}`, errorDetails);
 
-			return {
+			const failure: ApiResponse<T> = {
 				success: false,
 				error: error instanceof Error ? error.message : 'Unknown error occurred'
 			};
+			// Additive: let callers tell a refused request (4xx + code) from a network failure.
+			if (error instanceof Error && typeof (error as any).status === 'number') {
+				failure.status = (error as any).status;
+				const body = (error as any).responseBody;
+				if (typeof body?.code === 'string' && body.code) failure.code = body.code;
+				const bodyMessage = body?.error || body?.message;
+				if (typeof bodyMessage === 'string' && bodyMessage) failure.message = bodyMessage;
+			}
+			return failure;
 		}
 	}
 

@@ -7,6 +7,7 @@ import { SubscriptionActions } from '@/components/settings/billing/subscription-
 import { Container } from '@/components/ui/container';
 import { Button } from '@/components/ui/button';
 import { CreditCard, ChevronRight, Plus, Download, RefreshCw, Crown, Zap } from 'lucide-react';
+import { EmailVerificationNotice } from '@/components/settings/billing/email-verification-notice';
 import { BillingStats } from '@/components/settings/billing/billing-stats';
 import { TabNavigation } from '@/components/settings/billing/tab-navigation';
 import { SearchAndFilters } from '@/components/settings/billing/search-and-filters';
@@ -157,6 +158,7 @@ export default function BillingPage() {
 		totalPayments,
 		hasPaymentHistory,
 		hasSubscriptionHistory,
+		emailVerificationRequired
 	} = useProviderPayment();
 
 	const [activeTab, setActiveTab] = useState<'overview' | 'payments' | 'subscriptions'>('overview');
@@ -194,6 +196,7 @@ export default function BillingPage() {
 
 						<div className="flex flex-col items-center justify-center py-16">
 							<div className="max-w-sm text-center space-y-6">
+									{emailVerificationRequired && <EmailVerificationNotice />}
 								<div className="w-16 h-16 bg-neutral-100 dark:bg-white/8 rounded-2xl flex items-center justify-center mx-auto">
 									<CreditCard className="w-8 h-8 text-neutral-500 dark:text-neutral-400" />
 								</div>
@@ -295,6 +298,8 @@ export default function BillingPage() {
 
 					{!loading && (
 						<div className="space-y-4">
+							{emailVerificationRequired && <EmailVerificationNotice />}
+
 							{/* Current plan — prominent card above stats */}
 							<PlanCard
 								planName={subscription?.currentSubscription?.planName || 'Free Plan'}
