@@ -4,6 +4,7 @@ import { paginateMeta, PER_PAGE } from '@/lib/paginate';
 import { filterItems } from '@/lib/utils';
 import { sortItems, parseCsv } from '@/lib/listing-server';
 import { DEFAULT_LOCALE } from '@/lib/constants';
+import { isSupportedLocale } from '@/lib/i18n/locale-names';
 
 // JSON peer of the SSR listing route. Exists so client-side infinite scroll
 // can fetch additional pages without needing the full catalogue in the
@@ -21,7 +22,10 @@ type ListingResponse = {
 export async function GET(request: NextRequest): Promise<NextResponse<ListingResponse | { error: string }>> {
   const sp = request.nextUrl.searchParams;
 
-  const lang = sp.get('lang') ?? DEFAULT_LOCALE;
+  // Public, unauthenticated: only a supported locale reaches the content caches. Any other
+  // value (`?lang=a1`, `?lang=a2`, ...) would add its own cache entries on every request (T-3050).
+  const requestedLang = sp.get('lang');
+  const lang = isSupportedLocale(requestedLang) ? requestedLang : DEFAULT_LOCALE;
   const rawPage = sp.get('page') ?? '1';
   const { page, start } = paginateMeta(rawPage);
 

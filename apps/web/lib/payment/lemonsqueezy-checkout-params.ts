@@ -6,6 +6,9 @@
  * reads back, is set here from the session. Client `metadata`, `planId`, `type` or `sponsorAdId`
  * never reach it: the webhook takes the plan from the paid variant, and the sponsor-ad checkout
  * (`/api/sponsor-ads/checkout`) sets its own custom data on the server.
+ *
+ * The LemonSqueezy SDK sends every camelCase key in snake_case, the custom-data keys included, so the user
+ * id is written as `user_id`, the key the webhook reads (T-3037, `lemonsqueezy-custom-data.ts`).
  */
 
 export interface CheckoutSessionUser {
@@ -18,7 +21,7 @@ export interface LemonSqueezyCheckoutParams {
 	email?: string;
 	variantId?: number;
 	dark?: boolean;
-	metadata: { userId?: string; email?: string; name?: string };
+	metadata: { user_id?: string; email?: string; name?: string };
 }
 
 /**
@@ -36,6 +39,6 @@ export function buildLemonSqueezyCheckoutParams(
 		email,
 		variantId: body.variantId === undefined || body.variantId === null ? undefined : Number(body.variantId),
 		dark: typeof body.dark === 'boolean' ? body.dark : undefined,
-		metadata: { userId: user.id, email, name: user.name ?? undefined }
+		metadata: { user_id: user.id, email, name: user.name ?? undefined }
 	};
 }

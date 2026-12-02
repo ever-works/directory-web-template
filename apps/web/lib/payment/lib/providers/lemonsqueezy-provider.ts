@@ -397,6 +397,8 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 				},
 				checkoutData: {
 					email: params.email,
+					// The SDK sends these keys in snake_case: callers write the ones the webhook reads that way
+					// (`lemonsqueezy-custom-data.ts`, T-3037).
 					custom: params.metadata ?? {},
 					variantQuantities: [
 						{
@@ -452,6 +454,8 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 				},
 				checkoutData: {
 					email: email || '',
+					// The SDK sends these keys in snake_case: callers write the ones the webhook reads that way
+					// (`lemonsqueezy-custom-data.ts`, T-3037).
 					custom: metadata ?? {}
 				},
 				// A sponsor-ad renewal checkout expires (T-3035); left out, the checkout never does.

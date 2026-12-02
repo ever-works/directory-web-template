@@ -372,6 +372,11 @@ async function createStripeRenewalCheckout(
  * its owner. The custom data is therefore signed for the ad, its owner and its interval
  * (`renewal_signature`), and the webhook binds a renewal subscription to the ad only when that signature
  * matches (T-3035, spec 060 R18). The checkout expires, so an old link cannot be paid much later.
+ *
+ * The LemonSqueezy SDK sends every camelCase key in snake_case, the custom-data keys included, so the keys
+ * the webhook reads back from `meta.custom_data` are written with no capital letters (T-3037,
+ * `lib/payment/lemonsqueezy-custom-data.ts`). `successUrl` (the redirect), `name` and `description` set the
+ * checkout page, and the provider does not use `cancelUrl`; the webhook reads none of them.
  */
 async function createLemonSqueezyRenewalCheckout(
 	user: { id?: string; email?: string | null; name?: string | null },
@@ -398,11 +403,11 @@ async function createLemonSqueezyRenewalCheckout(
 		email: user.email || undefined,
 		expiresAt: new Date(Date.now() + SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS).toISOString(),
 		metadata: {
-			userId,
-			sponsorAdId: sponsorAd.id,
-			itemSlug: sponsorAd.itemSlug,
+			user_id: userId,
+			sponsor_ad_id: sponsorAd.id,
+			item_slug: sponsorAd.itemSlug,
 			type: 'sponsor_ad_renewal',
-			isRenewal: 'true',
+			is_renewal: 'true',
 			[SPONSOR_AD_RENEWAL_SIGNATURE_FIELD]: renewalSignature,
 			successUrl: successUrl,
 			cancelUrl: cancelUrl,

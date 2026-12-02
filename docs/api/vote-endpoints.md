@@ -61,7 +61,7 @@ For unauthenticated users, `userVote` is always `null`. The `count` can be negat
 POST /api/items/[slug]/votes
 ```
 
-Casts a new vote or replaces an existing vote on an item. If the user already has a vote, the previous vote is deleted before the new one is created. This means changing from upvote to downvote (or vice versa) is a single operation.
+Casts a new vote or replaces an existing vote on an item. If the user already has a vote, one upsert on the `(user, item)` unique index replaces it, so changing from upvote to downvote (or vice versa) is a single operation and two concurrent casts (a double click) leave exactly one vote, the last one written (T-3062).
 
 **Authentication:** Required
 
@@ -93,7 +93,7 @@ The response returns the updated net vote count after the vote is applied.
 
 | Status | Condition |
 |---|---|
-| 400 | Invalid vote type (must be `"up"` or `"down"`) |
+| 400 | The body is not valid JSON (`Invalid JSON body`), or it is not an object or its `type` is missing or not `"up"` or `"down"` (`Invalid vote type. Must be 'up' or 'down'`) |
 | 401 | Not authenticated |
 | 403 | User is suspended or banned |
 | 404 | No public item has this slug (`Item not found`), or client profile not found |
@@ -193,7 +193,7 @@ Note that this endpoint returns the raw database `voteType` values (`"UPVOTE"` o
 ## Key Implementation Details
 
 - **Net Score:** Vote count is calculated as upvotes minus downvotes. A negative count indicates more downvotes than upvotes.
-- **Vote Replacement:** When a user changes their vote type, the existing vote is deleted and a new one is created. There is no in-place update.
+- **Vote Replacement:** When a user changes their vote type, `setVote` updates the existing row in place with one `INSERT ... ON CONFLICT ("userid", "item_id") DO UPDATE`. The row keeps its id and takes a fresh `created_at` and `updated_at`, as the old delete-then-insert gave it, so the dashboard and engagement charts still count a changed vote on the day it changed. The update runs only on a row of the current tenant: a vote the same client profile left in another tenant is never rewritten, and the route answers 500, as the old insert did.
 - **Blocked User Prevention:** The `isUserBlocked()` check on the POST endpoint prevents suspended or banned users from voting. The block check is only enforced on vote creation, not on vote removal.
 - **VoteType Enum:** The database stores votes as `VoteType.UPVOTE` and `VoteType.DOWNVOTE`. The API translates these to `"up"` and `"down"` for external consumers.
 - **Idempotent Delete:** Deleting a vote that does not exist still returns a 200 response with the current count and `userVote: null`.
