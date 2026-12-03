@@ -203,6 +203,9 @@ const ReportButton: React.FC<ReportButtonProps> = ({ contentType, contentId, cla
 							onChange={(e) => setDetails(e.target.value)}
 							placeholder="Add more information..."
 							disabled={isSubmitting}
+							// Same limit as REPORT_DETAILS_MAX_LENGTH in lib/validations/report.ts (that module
+							// imports the DB schema, so it is not imported into this client component).
+							maxLength={2000}
 						/>
 					</div>
 					

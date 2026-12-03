@@ -45,9 +45,9 @@ Authenticated users can report items or comments for inappropriate content. Each
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `contentType` | string | Yes | Type of content: `"item"` or `"comment"` |
-| `contentId` | string | Yes | ID or slug of the content being reported |
+| `contentId` | string | Yes | ID or slug of the content being reported; trimmed, 1 to 255 characters, no NUL character |
 | `reason` | string | Yes | One of: `"spam"`, `"harassment"`, `"inappropriate"`, `"other"` |
-| `details` | string | No | Additional context about the report |
+| `details` | string | No | Additional context about the report; trimmed, at most 2000 characters, no NUL character. A blank or non-string value is ignored |
 
 **Success Response (200):**
 
@@ -70,7 +70,7 @@ Authenticated users can report items or comments for inappropriate content. Each
 
 | Status | Condition |
 |---|---|
-| 400 | Invalid content type, missing content ID, or invalid reason |
+| 400 | Malformed JSON body (`Invalid JSON body`), a body that is not a JSON object, invalid content type, a content ID that is missing, not a string, blank after trimming (`Content ID is required`), too long or NUL-holding, invalid reason, or too long or NUL-holding details. The body is read only after the 401/403/404 checks below |
 | 401 | User not authenticated |
 | 403 | Client profile required, or user is suspended/banned |
 | 404 | Client profile not found |
