@@ -4,6 +4,7 @@ import { CheckoutData } from '@/lib/payment/types/payment-types';
 import { serverClient, apiUtils } from '@/lib/api/server-api-client';
 import {
   shouldRetryCheckoutList,
+  checkoutListFocusRefetch,
   toCheckoutListError,
   type CheckoutListError,
 } from '@/lib/payment/checkout-list-error';
@@ -188,6 +189,9 @@ export function useLemonSqueezyCheckouts(
     gcTime: cacheTime,
     // A 4xx answer (for example 403 EMAIL_NOT_VERIFIED) cannot succeed on repeat: do not retry it.
     retry: (failureCount, err) => shouldRetryCheckoutList(failureCount, err, retry),
+    // After 403 EMAIL_NOT_VERIFIED, ask again when the tab regains focus, so verifying the email in
+    // another tab clears the notice without a reload (focus refetch is otherwise off app-wide).
+    refetchOnWindowFocus: (query) => checkoutListFocusRefetch(query.state.error),
     retryDelay,
     refetchInterval,
   });

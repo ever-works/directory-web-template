@@ -34,7 +34,7 @@ export function EmailVerificationNotice() {
 
 	return (
 		<div
-			role="alert"
+			role="status"
 			data-testid="billing-email-not-verified"
 			className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left dark:border-amber-500/20 dark:bg-amber-500/10"
 		>

@@ -39,7 +39,11 @@ export function toCheckoutListError(failure: CheckoutListFailure): CheckoutListE
 	return error;
 }
 
-/** True for a 4xx answer: the request itself was refused, so repeating it cannot succeed. */
+/**
+ * True for a 4xx answer: the request itself was refused, so an immediate retry is not expected to
+ * succeed. Not retrying is a policy, not a proof: a 429 can succeed after its window, and the next
+ * page load, focus refetch or manual refresh asks again.
+ */
 export function isClientErrorStatus(status: unknown): boolean {
 	return typeof status === 'number' && status >= 400 && status < 500;
 }
@@ -58,4 +62,14 @@ export function shouldRetryCheckoutList(
 	if (maxRetries === false) return false;
 	if (maxRetries === true) return true;
 	return failureCount < maxRetries;
+}
+
+/**
+ * Window-focus refetch rule for the list query. The app's query client turns focus refetch off, so
+ * a user who verifies their email in another tab would keep seeing the verification notice until a
+ * reload. While the last answer was 403 `EMAIL_NOT_VERIFIED`, refetch on every focus ('always');
+ * otherwise keep the default (no focus refetch).
+ */
+export function checkoutListFocusRefetch(error: unknown): 'always' | false {
+	return (error as { code?: unknown } | null)?.code === EMAIL_NOT_VERIFIED_CODE ? 'always' : false;
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+	checkoutListFocusRefetch,
 	EMAIL_NOT_VERIFIED_CODE,
 	isClientErrorStatus,
 	shouldRetryCheckoutList,
@@ -76,4 +77,20 @@ test('isClientErrorStatus only accepts numbers in 400-499', () => {
 	assert.equal(isClientErrorStatus(500), false);
 	assert.equal(isClientErrorStatus('403'), false);
 	assert.equal(isClientErrorStatus(undefined), false);
+});
+
+test('focus refetch is on only while the last answer was EMAIL_NOT_VERIFIED', () => {
+	const notVerified = toCheckoutListError({
+		message: 'Verify your email',
+		code: EMAIL_NOT_VERIFIED_CODE,
+		status: 403
+	});
+	assert.equal(checkoutListFocusRefetch(notVerified), 'always');
+	// Any other failure, or no error at all, keeps the app default (no focus refetch).
+	const denied = toCheckoutListError({ message: 'Forbidden', code: 'ACCESS_DENIED', status: 403 });
+	assert.equal(checkoutListFocusRefetch(denied), false);
+	assert.equal(checkoutListFocusRefetch(toCheckoutListError({ error: 'HTTP 500: boom', status: 500 })), false);
+	assert.equal(checkoutListFocusRefetch(toCheckoutListError({ error: 'Request timeout after 30000ms' })), false);
+	assert.equal(checkoutListFocusRefetch(null), false);
+	assert.equal(checkoutListFocusRefetch(undefined), false);
 });
