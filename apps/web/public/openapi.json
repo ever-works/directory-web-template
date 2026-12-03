@@ -27587,7 +27587,7 @@
 						"description": "Unauthorized"
 					},
 					"403": {
-						"description": "Forbidden - Not the owner"
+						"description": "Forbidden - Not the owner, or the account is suspended or banned"
 					},
 					"404": {
 						"description": "Item not found"
@@ -31976,6 +31976,9 @@
 					"401": {
 						"description": "Unauthorized"
 					},
+					"403": {
+						"description": "The account is suspended or banned"
+					},
 					"500": {
 						"description": "Internal server error"
 					}
@@ -32011,6 +32014,9 @@
 					},
 					"401": {
 						"description": "Unauthorized"
+					},
+					"403": {
+						"description": "The account is suspended or banned"
 					},
 					"404": {
 						"description": "Project not found"
@@ -32084,6 +32090,9 @@
 					},
 					"401": {
 						"description": "Unauthorized"
+					},
+					"403": {
+						"description": "The account is suspended or banned"
 					}
 				}
 			}
@@ -32127,6 +32136,9 @@
 					},
 					"401": {
 						"description": "Unauthorized"
+					},
+					"403": {
+						"description": "The account is suspended or banned"
 					},
 					"500": {
 						"description": "Internal server error"

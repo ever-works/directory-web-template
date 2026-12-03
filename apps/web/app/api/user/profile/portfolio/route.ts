@@ -6,6 +6,7 @@ import {
 } from '@/lib/db/queries/portfolio.queries';
 import { portfolioProjectSchema } from '@/lib/validations/user-profile';
 import { Logger } from '@/lib/logger';
+import { blockedAccountResponse } from '@/lib/utils/blocked-account';
 
 const logger = Logger.create('userProfilePortfolio');
 
@@ -48,13 +49,18 @@ export async function GET() {
  *       201: { description: "Project created" }
  *       400: { description: "Validation error" }
  *       401: { description: "Unauthorized" }
+ *       403: { description: "The account is suspended or banned" }
  */
 export async function POST(request: NextRequest) {
 	try {
 		const session = await auth();
-		if (!session?.user?.clientProfileId) {
+		if (!session?.user?.clientProfileId || !session.user.id) {
 			return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		}
+
+		// A suspended or banned account must not add to its public portfolio (spec 068 R6)
+		const blocked = await blockedAccountResponse(session.user.id);
+		if (blocked) return blocked;
 
 		let body: unknown;
 		try {

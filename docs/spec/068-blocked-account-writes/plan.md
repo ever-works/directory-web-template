@@ -21,6 +21,13 @@ sidebar_label: 068 Plan
 - Order (R2): 401 first, then the block check, then any write. The rating route keeps its body validation
   first, so a malformed body still answers 400 there.
 - `GET` and `DELETE` routes are unchanged (R4).
+- R6 (T-3087): `POST /api/client/items/[id]/restore` calls `blockedAccountResponse(userId)` right after
+  `requireClientAuth`. The four profile and portfolio write routes (`PATCH /api/user/profile`,
+  `PATCH /api/user/profile/location`, `POST /api/user/profile/portfolio`,
+  `PATCH /api/user/profile/portfolio/[id]`) check `session.user.id` next to `clientProfileId`, then call
+  `blockedAccountResponse(session.user.id)` before the body, the ownership read and the write. All sit
+  inside the route's `try`, so a failed lookup answers 500 and writes nothing. `DELETE
+  .../portfolio/[id]`, the reads, favorites and follows are unchanged.
 
 ## Constitution Check
 

@@ -20,5 +20,10 @@ sidebar_label: 068 Tasks
   delete a comment.
 - [x] **T-005** `client-item-writes-cache.spec.ts` stubs the helper, because CI sets a `DATABASE_URL` with no
   database behind it.
-- [ ] **T-006** The writes listed in spec §5 (restore, profile and portfolio, favorites, follows, sponsor ads)
-  and ending sessions on suspension or ban (Q-068a).
+- [x] **T-006** (Q-068a, T-3087) Item restore and the public profile and portfolio writes (R6):
+  `POST /api/client/items/[id]/restore`, `PATCH /api/user/profile`, `PATCH /api/user/profile/location`,
+  `POST /api/user/profile/portfolio` and `PATCH /api/user/profile/portfolio/[id]` answer 403 before any
+  write; `apps/web/lib/__tests__/blocked-account-profile-restore.spec.ts` covers them.
+
+Not planned (Q-068a): favorites, follows and sponsor ads stay open by decision, and ending a blocked user's
+sessions is outside this spec.
