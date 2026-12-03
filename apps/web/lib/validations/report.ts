@@ -4,9 +4,14 @@ import {
 	type ReportContentTypeValues,
 	type ReportReasonValues
 } from '@/lib/db/schema';
+import { MAX_ITEM_SLUG_LENGTH } from '@/lib/item-slug';
 
-/** Longest content id (item slug or comment id) the reports API stores, in characters after trimming. */
-export const REPORT_CONTENT_ID_MAX_LENGTH = 200;
+/**
+ * Longest content id (item slug or comment id) the reports API stores, in characters after trimming.
+ * The item page serves every slug up to {@link MAX_ITEM_SLUG_LENGTH}, and its Report button sends that
+ * slug, so a lower cap would refuse reports on items people can open.
+ */
+export const REPORT_CONTENT_ID_MAX_LENGTH = MAX_ITEM_SLUG_LENGTH;
 /** Longest free-text detail the reports API stores, in characters after trimming. */
 export const REPORT_DETAILS_MAX_LENGTH = 2000;
 

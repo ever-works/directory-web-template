@@ -14,7 +14,7 @@ export const runtime = 'nodejs';
  *   post:
  *     tags: ["Reports"]
  *     summary: "Submit a content report"
- *     description: "Submit a report for inappropriate content (items or comments). Requires authentication. Users can only report the same content once. contentId is trimmed and limited to 200 characters and details to 2000; a malformed JSON body or an invalid field is a 400."
+ *     description: "Submit a report for inappropriate content (items or comments). Requires authentication. Users can only report the same content once. contentId is trimmed and limited to 255 characters (the longest item slug) and details to 2000; a malformed JSON body or an invalid field is a 400."
  *     security:
  *       - sessionAuth: []
  *     requestBody:

@@ -113,7 +113,7 @@ describe('POST /api/reports', () => {
 	it('answers 400 for a content id or details a Postgres text column cannot take or that is too long', async () => {
 		const bad = [
 			{ ...valid, contentId: 'a\u0000b' },
-			{ ...valid, contentId: 'x'.repeat(201) },
+			{ ...valid, contentId: 'x'.repeat(256) },
 			{ ...valid, details: 'note\u0000' },
 			{ ...valid, details: 'y'.repeat(2001) }
 		];
@@ -125,7 +125,14 @@ describe('POST /api/reports', () => {
 	});
 
 	it('still accepts the largest content id and details', async () => {
-		const response = await report({ ...valid, contentId: 'x'.repeat(200), details: 'y'.repeat(2000) });
+		const response = await report({ ...valid, contentId: 'x'.repeat(255), details: 'y'.repeat(2000) });
+		assert.equal(response.status, 200);
+		assert.equal(asked.created.length, 1);
+	});
+
+	it('accepts a report on the longest item slug the item page serves', async () => {
+		const { MAX_ITEM_SLUG_LENGTH } = require('../item-slug') as { MAX_ITEM_SLUG_LENGTH: number };
+		const response = await report({ ...valid, contentId: 'a'.repeat(MAX_ITEM_SLUG_LENGTH) });
 		assert.equal(response.status, 200);
 		assert.equal(asked.created.length, 1);
 	});
