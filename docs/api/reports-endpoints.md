@@ -70,7 +70,7 @@ Authenticated users can report items or comments for inappropriate content. Each
 
 | Status | Condition |
 |---|---|
-| 400 | Malformed JSON body (`Invalid JSON body`), a body that is not a JSON object, invalid content type, missing, too long or NUL-holding content ID, invalid reason, or too long or NUL-holding details. The body is read only after the 401/403/404 checks below |
+| 400 | Malformed JSON body (`Invalid JSON body`), a body that is not a JSON object, invalid content type, a content ID that is missing, not a string, blank after trimming (`Content ID is required`), too long or NUL-holding, invalid reason, or too long or NUL-holding details. The body is read only after the 401/403/404 checks below |
 | 401 | User not authenticated |
 | 403 | Client profile required, or user is suspended/banned |
 | 404 | Client profile not found |
