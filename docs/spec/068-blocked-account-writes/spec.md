@@ -90,8 +90,9 @@ moderation action (T-3048).
   and the real helper with the session, the database, the queries and the item repository stubbed. For
   each: 403 with the suspended and the banned message and no write, the write for an active account and
   for a user with no profile row, 401 when signed out, and 500 with no write when the lookup fails. The
-  profile and portfolio reads, `DELETE .../portfolio/[id]` and a write with no database still work for a
-  suspended account.
+  profile and portfolio reads and `DELETE .../portfolio/[id]` still work for a suspended account. Without
+  a database the helper skips its lookup, so the stubbed profile write still runs; the real write needs
+  the database.
 
 ## 5. Out of scope
 

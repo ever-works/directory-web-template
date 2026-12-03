@@ -24,5 +24,6 @@ sidebar_label: 068 Tasks
   `POST /api/client/items/[id]/restore`, `PATCH /api/user/profile`, `PATCH /api/user/profile/location`,
   `POST /api/user/profile/portfolio` and `PATCH /api/user/profile/portfolio/[id]` answer 403 before any
   write; `apps/web/lib/__tests__/blocked-account-profile-restore.spec.ts` covers them.
-- [ ] **T-007** Favorites, follows and sponsor ads stay open by decision (Q-068a); ending a blocked user's
-  sessions is not planned.
+
+Not planned (Q-068a): favorites, follows and sponsor ads stay open by decision, and ending a blocked user's
+sessions is outside this spec.
