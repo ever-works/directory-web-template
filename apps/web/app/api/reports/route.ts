@@ -4,18 +4,9 @@ import { createReport, getClientProfileById, hasUserReportedContent } from '@/li
 import { isUserBlocked, getBlockReasonMessage } from '@/lib/db/queries/moderation.queries';
 import { checkDatabaseAvailability } from '@/lib/utils/database-check';
 import { emitActivityEvent } from '@/lib/services/platform-activity-feed/push-client';
-import {
-	ReportContentType,
-	ReportReason,
-	type ReportContentTypeValues,
-	type ReportReasonValues
-} from '@/lib/db/schema';
+import { validateReportInput } from '@/lib/validations/report';
 
 export const runtime = 'nodejs';
-
-// Valid content types and reasons for validation
-const VALID_CONTENT_TYPES = Object.values(ReportContentType);
-const VALID_REASONS = Object.values(ReportReason);
 
 /**
  * @swagger
@@ -23,7 +14,7 @@ const VALID_REASONS = Object.values(ReportReason);
  *   post:
  *     tags: ["Reports"]
  *     summary: "Submit a content report"
- *     description: "Submit a report for inappropriate content (items or comments). Requires authentication. Users can only report the same content once."
+ *     description: "Submit a report for inappropriate content (items or comments). Requires authentication. Users can only report the same content once. contentId is trimmed and limited to 200 characters and details to 2000; a malformed JSON body or an invalid field is a 400."
  *     security:
  *       - sessionAuth: []
  *     requestBody:
@@ -99,36 +90,21 @@ export async function POST(request: Request) {
 		}
 
 		// Parse and validate request body
-		const body = await request.json();
-		const { contentType, contentId, reason, details } = body;
-
-		// Validate contentType
-		if (!contentType || !VALID_CONTENT_TYPES.includes(contentType)) {
-			return NextResponse.json(
-				{ success: false, error: `Invalid content type. Must be one of: ${VALID_CONTENT_TYPES.join(', ')}` },
-				{ status: 400 }
-			);
+		let body: unknown;
+		try {
+			body = await request.json();
+		} catch {
+			return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
 		}
 
-		// Validate contentId
-		if (!contentId || typeof contentId !== 'string' || !contentId.trim()) {
-			return NextResponse.json({ success: false, error: 'Content ID is required' }, { status: 400 });
+		const input = validateReportInput(body);
+		if (!input.ok) {
+			return NextResponse.json({ success: false, error: input.error }, { status: 400 });
 		}
-
-		// Validate reason
-		if (!reason || !VALID_REASONS.includes(reason)) {
-			return NextResponse.json(
-				{ success: false, error: `Invalid reason. Must be one of: ${VALID_REASONS.join(', ')}` },
-				{ status: 400 }
-			);
-		}
+		const { contentType, contentId, reason, details } = input.value;
 
 		// Check if user has already reported this content
-		const alreadyReported = await hasUserReportedContent(
-			clientProfile.id,
-			contentType as ReportContentTypeValues,
-			contentId.trim()
-		);
+		const alreadyReported = await hasUserReportedContent(clientProfile.id, contentType, contentId);
 
 		if (alreadyReported) {
 			return NextResponse.json(
@@ -139,10 +115,10 @@ export async function POST(request: Request) {
 
 		// Create the report
 		const report = await createReport({
-			contentType: contentType as ReportContentTypeValues,
-			contentId: contentId.trim(),
-			reason: reason as ReportReasonValues,
-			details: typeof details === 'string' ? details.trim() || undefined : undefined,
+			contentType,
+			contentId,
+			reason,
+			details,
 			reportedBy: clientProfile.id
 		});
 
