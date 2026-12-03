@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_ITEM_SLUG_LENGTH } from "../item-slug";
 
 export const companyStatus = ["active", "inactive"] as const;
 
@@ -52,7 +53,7 @@ export const assignCompanyToItemSchema = z.object({
   itemSlug: z
     .string()
     .min(1, "Item slug is required")
-    .max(255)
+    .max(MAX_ITEM_SLUG_LENGTH)
     .transform((val) => val.toLowerCase().trim()),
   companyId: z.string().uuid("Invalid company ID format"),
 });
@@ -64,7 +65,7 @@ export const removeCompanyFromItemSchema = z.object({
   itemSlug: z
     .string()
     .min(1, "Item slug is required")
-    .max(255)
+    .max(MAX_ITEM_SLUG_LENGTH)
     .transform((val) => val.toLowerCase().trim()),
 });
 

@@ -1,5 +1,10 @@
-/** Longest item slug the favorites API stores, in characters after trimming. */
-export const FAVORITE_SLUG_MAX_LENGTH = 200;
+import { MAX_ITEM_SLUG_LENGTH } from '../item-slug';
+
+/**
+ * Longest item slug the favorites API stores, in characters after trimming: every slug the
+ * item page serves ({@link MAX_ITEM_SLUG_LENGTH}), so no servable item is refused.
+ */
+export const FAVORITE_SLUG_MAX_LENGTH = MAX_ITEM_SLUG_LENGTH;
 /** Longest item name the favorites API stores, in characters after trimming. */
 export const FAVORITE_NAME_MAX_LENGTH = 300;
 /** Longest icon URL the favorites API stores (the common browser / CDN URL ceiling). */
