@@ -24231,6 +24231,26 @@
 							}
 						}
 					},
+					"403": {
+						"description": "The account is suspended or banned (the author may still delete the comment)",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Your account is currently suspended. You cannot perform this action."
+										}
+									}
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Comment not found or not authorized to update",
 						"content": {
@@ -27135,7 +27155,7 @@
 						"description": "Unauthorized"
 					},
 					"403": {
-						"description": "Forbidden - Not the owner"
+						"description": "Forbidden - Not the owner, or the account is suspended or banned"
 					},
 					"404": {
 						"description": "Item not found"
@@ -27397,6 +27417,9 @@
 					},
 					"401": {
 						"description": "Unauthorized - Authentication required"
+					},
+					"403": {
+						"description": "Forbidden - The account is suspended or banned"
 					},
 					"409": {
 						"description": "Conflict - A pending or approved item already uses this link (compared ignoring http/https, www, trailing slash, fragment and tracking parameters), or another request created an item with the same slug while this one was being saved"
