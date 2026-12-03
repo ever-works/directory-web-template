@@ -14,7 +14,7 @@ import { getCachedComparisons, getCachedConfig, getCachedItem, getCachedItems } 
 import { getSiteName } from '@/lib/seo/site-identity';
 import { getBaseUrl } from '@/lib/utils/url-cleaner';
 import { getHeaderSubmitEnabled } from '@/lib/utils/settings';
-import { isItemSlug } from '@/lib/item-slug';
+import { isItemSlug, MAX_ITEM_SLUG_LENGTH } from '@/lib/item-slug';
 import { getLocalizedUrl } from '@/lib/seo/hreflang';
 import { DEFAULT_LOCALE } from '@/lib/constants';
 import { buildCatalog, toDataset, type BuiltCatalog, type RawItem, type RawTaxonomy } from './dataset';
@@ -52,7 +52,7 @@ function publicDataRepository(): string | null {
  * listed item resolves at `/data/items/{slug}.json` (slugFromJsonSegment).
  */
 function isServableSlug(slug: unknown): boolean {
-	return typeof slug === 'string' && slug.length > 0 && slug.length <= 255 && isItemSlug(slug);
+	return typeof slug === 'string' && slug.length > 0 && slug.length <= MAX_ITEM_SLUG_LENGTH && isItemSlug(slug);
 }
 
 async function buildFromContent(): Promise<BuiltCatalog> {
