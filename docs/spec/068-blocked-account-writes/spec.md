@@ -13,8 +13,9 @@ sidebar_label: 068 Blocked account writes
 An admin suspends or bans a user from the moderation screens. That sets `clientProfiles.status` to
 `suspended` or `banned` (`suspendUser` / `banUser` in `apps/web/lib/db/queries/moderation.queries.ts`);
 the user's session stays valid. The five routes in R1 therefore check the status themselves, after the
-auth check, and answer **403** with `getBlockReasonMessage(status)` before any write (other writes are
-still open, see §5 and Q-068a). The check lives in one helper, `apps/web/lib/utils/blocked-account.ts`:
+auth check, and answer **403** with `getBlockReasonMessage(status)` before any write. R6 adds item
+restore and the public profile and portfolio writes; favorites, follows and sponsor ads stay open (§5,
+Q-068a). The check lives in one helper, `apps/web/lib/utils/blocked-account.ts`:
 
 - `blockedProfileResponse(profile)`: the 403 `NextResponse` for a suspended or banned profile, else
   `null`. For a route that has already loaded the client profile.
@@ -53,6 +54,28 @@ moderation action (T-3048).
 - **R4.** Reading and removing one's own content stay allowed: `GET` routes and `DELETE` (a comment or an
   item) are unchanged, so a blocked user can still take their content down.
 - **R5.** The status test and the message are the existing `isUserBlocked` and `getBlockReasonMessage`.
+- **R6.** (Q-068a, T-3087.) Five more writes put content back on public pages and answer 403 for a
+  suspended or banned account, with no write:
+  - `POST /api/client/items/[id]/restore` (a restored approved item is back on the public listing;
+    `restoreForUser` is not called and the caches are not cleared),
+  - `PATCH /api/user/profile` (public profile fields and visibility; `updateClientProfile` is not called),
+  - `PATCH /api/user/profile/location` (default location and its privacy; `updateClientProfile` is not
+    called),
+  - `POST /api/user/profile/portfolio` (add a portfolio project; `createPortfolioProject` is not called),
+  - `PATCH /api/user/profile/portfolio/[id]` (edit a portfolio project; `updatePortfolioProject` is not
+    called).
+
+  The order is R2's: 401 first, then the check through `blockedAccountResponse(userId)`, then the body,
+  the ownership read and the write, so a blocked account gets 403 even for a malformed body. The profile
+  routes answer 401 for a session without a user id as well as one without a client profile id. R3
+  applies unchanged: an active account or one with no profile row writes as before, no database means no
+  lookup, and a failing lookup answers 500 with no write. Per route:
+  - `GET /api/user/profile`, `GET /api/user/profile/location` and `GET /api/user/profile/portfolio`
+    are reads and stay open.
+  - `DELETE /api/user/profile/portfolio/[id]` only removes the user's own content, so it stays open
+    (R4).
+  - `POST` and `DELETE /api/user/profile/follow/[username]` and favorites stay open: they are private
+    to the user and put nothing on a public page.
 
 ## 4. Tests
 
@@ -63,10 +86,15 @@ moderation action (T-3048).
   without a query, with no database; a failing profile lookup answers 500 with no write on all five;
   a suspended author can still delete a comment (204). `client-item-writes-cache.spec.ts` stubs the
   helper, as CI sets a `DATABASE_URL` with no database behind it.
+- Unit (R6): `apps/web/lib/__tests__/blocked-account-profile-restore.spec.ts` loads the five real routes
+  and the real helper with the session, the database, the queries and the item repository stubbed. For
+  each: 403 with the suspended and the banned message and no write, the write for an active account and
+  for a user with no profile row, 401 when signed out, and 500 with no write when the lookup fails. The
+  profile and portfolio reads, `DELETE .../portfolio/[id]` and a write with no database still work for a
+  suspended account.
 
 ## 5. Out of scope
 
-- Other writes a blocked account can still make: restoring a deleted item
-  (`POST /api/client/items/[id]/restore`), the public profile and portfolio (`/api/user/profile/**`),
-  favorites, follows and sponsor ads. See Q-068a.
+- Other writes a blocked account can still make: favorites, follows (private to the user, Q-068a
+  resolved) and sponsor ads (their own billing spec).
 - Ending the user's sessions on suspension or ban.

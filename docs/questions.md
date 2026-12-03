@@ -1299,7 +1299,12 @@ confirm, override, or refine.
   (they put content back on public pages); leave favorites and follows open (private to the user), and
   sponsor ads to their own billing spec.
 - **Owner.** Maintainers.
-- **Status.** open
+- **Status.** resolved (T-3087): the default applies. Item restore and the profile, location and
+  portfolio writes (`PATCH /api/user/profile`, `PATCH /api/user/profile/location`,
+  `POST /api/user/profile/portfolio`, `PATCH /api/user/profile/portfolio/[id]`) answer 403 for a
+  suspended or banned account (spec 068 R6). Reads and `DELETE /api/user/profile/portfolio/[id]`
+  (removing one's own content) stay open; favorites and follows stay open; sponsor ads are left to
+  their billing spec.
 
 ## How to add a question
 
