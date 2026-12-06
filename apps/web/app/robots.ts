@@ -37,10 +37,12 @@ export default function robots(): MetadataRoute.Robots {
 		// Markdown mirrors of every public page (per https://llmstxt.org and
 		// the per-page .md mirror convention used by AI crawlers).
 		'/*.md',
-		// Agent Access Contract v1 (Spec 062): the JSON Read API, the MCP
-		// endpoint and the discovery documents. Never disallowed.
+		// Agent Access Contract v1 (Spec 062, 069): the JSON Read API, the MCP
+		// and A2A endpoints and the discovery documents (agent card, agent
+		// search). Never disallowed.
 		'/data/',
 		'/mcp',
+		'/a2a',
 		'/.well-known/'
 	];
 

@@ -1,12 +1,14 @@
 /**
  * Discovery documents of Agent Access Contract v1: the MCP server card
  * (`/.well-known/mcp.json`), the RFC 9727 API catalog
- * (`/.well-known/api-catalog`) and `/llms.txt` (https://llmstxt.org).
+ * (`/.well-known/api-catalog`) and `/llms.txt` (https://llmstxt.org). The A2A
+ * Agent Card is built in `a2a.ts`, the `agent:*` meta tags in `agent-search.ts`.
  */
 
 import type { CategoryEntry, DirectoryInfo } from './types';
 import { MCP_PROTOCOL_VERSIONS, MCP_SERVER_NAME, MCP_SERVER_VERSION, MCP_TOOL_NAMES } from './mcp';
 import { relationKey } from './dataset';
+import { A2A_SKILL_IDS } from './a2a';
 
 export const API_CATALOG_CONTENT_TYPE = 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"';
 
@@ -114,6 +116,20 @@ export function buildLlmsTxt({ info, categories, categoriesEnabled = true, maxCa
 		`- [Categories](${info.endpoints.categories}) and [tags](${info.endpoints.tags}) with item counts (JSON).`,
 		`- [OpenAPI 3.1 description](${info.endpoints.openapi}) of the Read API${info.endpoints.mcp ? ' and the MCP endpoint' : ''}.`
 	);
+	if (info.endpoints.search) {
+		lines.push(
+			`- [Agent search](${info.endpoints.search.replace('{query}', 'open+source')}): \`GET ${info.endpoints.search}\` ` +
+				`answers the best-matching ${items} as Markdown (URL-encode the query; optional \`&limit=1-50\`).`
+		);
+	}
+	if (info.endpoints.a2a && info.endpoints.agent_card) {
+		lines.push(
+			`- [A2A agent](${info.endpoints.agent_card}): Agent2Agent protocol, JSON-RPC at ${info.endpoints.a2a} ` +
+				`(\`SendMessage\` with \`A2A-Version: 1.0\`, or 0.3 \`message/send\`; stateless, no tasks). Send a question ` +
+				`as a text part; the reply is a Markdown text part plus the JSON result. Skills: ` +
+				`${A2A_SKILL_IDS.map((id) => `\`${id}\``).join(', ')}.`
+		);
+	}
 	if (info.endpoints.mcp) {
 		const tools = MCP_TOOL_NAMES.map((name) => `\`${name}\``).join(', ');
 		lines.push(

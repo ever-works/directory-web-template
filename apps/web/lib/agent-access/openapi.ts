@@ -1,6 +1,7 @@
 /**
- * OpenAPI 3.1 document of the Agent Access Read API (`/data/*`) and the MCP
- * endpoint (`/mcp`). Served at `/data/openapi.json`.
+ * OpenAPI 3.1 document of the Agent Access Read API (`/data/*`), the MCP
+ * endpoint (`/mcp`), the agent search (`/.well-known/search`) and the A2A
+ * endpoint (`/a2a`). Served at `/data/openapi.json`.
  *
  * Not to be confused with `public/openapi.json`, the template's own server API
  * spec (`/api/*`), which is generated separately and documents authenticated
@@ -9,6 +10,7 @@
 
 import type { DirectoryInfo } from './types';
 import { MCP_LATEST_PROTOCOL_VERSION, MCP_TOOL_NAMES } from './mcp';
+import { A2A_PROTOCOL_VERSIONS } from './a2a';
 
 const nullableString = { type: ['string', 'null'] };
 const stringArray = { type: 'array', items: { type: 'string' } };
@@ -53,7 +55,20 @@ const schemas = {
 			submit_url: { ...nullableString, description: 'Page where a new item can be submitted, when enabled.' },
 			endpoints: {
 				type: 'object',
-				required: ['items', 'item', 'categories', 'tags', 'openapi', 'llms', 'llms_full', 'sitemap', 'mcp'],
+				required: [
+					'items',
+					'item',
+					'categories',
+					'tags',
+					'openapi',
+					'llms',
+					'llms_full',
+					'sitemap',
+					'mcp',
+					'a2a',
+					'agent_card',
+					'search'
+				],
 				properties: {
 					items: { type: 'string' },
 					item: { type: 'string', description: 'URL template with a `{slug}` placeholder.' },
@@ -63,7 +78,13 @@ const schemas = {
 					llms: { type: 'string' },
 					llms_full: { type: 'string' },
 					sitemap: { type: 'string' },
-					mcp: nullableString
+					mcp: nullableString,
+					a2a: { ...nullableString, description: 'A2A JSON-RPC endpoint (protocol 1.0 and 0.3).' },
+					agent_card: { ...nullableString, description: 'A2A Agent Card.' },
+					search: {
+						...nullableString,
+						description: 'Agent search URL template with a `{query}` placeholder; answers Markdown.'
+					}
 				}
 			},
 			generator: { enum: ['ever-works-minimal', 'ever-works'] }
@@ -263,6 +284,54 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 		};
 	}
 
+	if (info.endpoints.search) {
+		paths['/.well-known/search'] = {
+			get: {
+				operationId: 'agentSearch',
+				summary: 'Search for agents (Markdown)',
+				description:
+					`Best-matching ${info.items_name.toLowerCase()} for a keyword or natural-language query, as Markdown ` +
+					`(retrieved entries with their page, website and JSON links; no generated answer). ` +
+					`Every page advertises it with <meta name="agent:endpoint">.`,
+				tags: ['Agents'],
+				parameters: [
+					{ name: 'q', in: 'query', required: true, schema: { type: 'string', maxLength: 500 } },
+					{ name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }
+				],
+				responses: {
+					'200': { description: 'Search results', content: { 'text/markdown': { schema: { type: 'string' } } } },
+					'400': { description: 'Missing `q`.', content: { 'text/markdown': { schema: { type: 'string' } } } }
+				}
+			}
+		};
+	}
+
+	if (info.endpoints.a2a) {
+		paths['/a2a'] = {
+			post: {
+				operationId: 'a2a',
+				summary: 'A2A agent (JSON-RPC, stateless)',
+				description:
+					`Agent2Agent protocol, JSON-RPC 2.0 binding: \`SendMessage\` (protocol ${A2A_PROTOCOL_VERSIONS[0]}, ` +
+					`\`A2A-Version: 1.0\` header) and \`message/send\` (0.3). Every reply is a direct Message with a ` +
+					`Markdown text part and a JSON data part; no streaming, tasks or push notifications. ` +
+					`Agent Card: ${info.endpoints.agent_card}.`,
+				tags: ['Agents'],
+				requestBody: {
+					required: true,
+					content: { 'application/json': { schema: { $ref: '#/components/schemas/JsonRpcMessage' } } }
+				},
+				responses: {
+					'200': {
+						description: 'JSON-RPC response',
+						content: { 'application/json': { schema: { $ref: '#/components/schemas/JsonRpcMessage' } } }
+					},
+					'400': { description: 'Invalid JSON or JSON-RPC envelope (batches are not supported).' }
+				}
+			}
+		};
+	}
+
 	return {
 		openapi: '3.1.0',
 		info: {
@@ -277,7 +346,8 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 		externalDocs: { description: 'llms.txt', url: info.endpoints.llms },
 		tags: [
 			{ name: 'Read API', description: 'Static, cacheable JSON documents.' },
-			{ name: 'MCP', description: 'Model Context Protocol endpoint for AI agents.' }
+			{ name: 'MCP', description: 'Model Context Protocol endpoint for AI agents.' },
+			{ name: 'Agents', description: 'Agent search (Markdown) and the A2A agent.' }
 		],
 		paths,
 		components: { schemas }

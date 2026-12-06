@@ -1,0 +1,52 @@
+---
+id: spec-069-agent-card-and-agent-search-plan
+title: Spec 069 — Plan
+sidebar_label: 069 Plan
+---
+
+# Plan — `069-agent-card-and-agent-search`
+
+## Architecture
+
+```text
+apps/web/lib/agent-access/          framework-free, unit-tested (tsx --test)
+  a2a.ts           buildAgentCard(info), handleA2aRequest(Request, loadDataset): Response
+  agent-search.ts  buildAgentSearchMeta(), handleAgentSearchRequest(Request, loadDataset): Response,
+                   renderAgentSearchMarkdown() (also the text part of an A2A search reply)
+  types.ts         DirectoryEndpoints + a2a, agent_card, search
+  dataset.ts       buildDirectoryInfo() fills them (null when mcpEnabled is false)
+  openapi.ts       GET /.well-known/search, POST /a2a
+  discovery.ts     llms.txt lines
+
+apps/web/app/a2a/route.ts                          POST/GET/OPTIONS -> handleA2aRequest
+apps/web/app/.well-known/agent-card.json/route.ts  buildAgentCard (404 when null)
+apps/web/app/.well-known/agent.json/route.ts       same card, earlier path
+apps/web/app/.well-known/search/route.ts           GET/HEAD/OPTIONS -> handleAgentSearchRequest
+apps/web/app/[locale]/layout.tsx                   <meta name="agent:*"> on every page
+apps/web/proxy.ts                                  matcher excludes /a2a
+apps/web/app/robots.ts                             Allow: /a2a
+```
+
+- **One card for two protocol lines.** A2A 1.0 moved the endpoint into `supportedInterfaces`
+  (with a per-interface `protocolVersion`) and dropped the top-level `url` / `preferredTransport` /
+  `protocolVersion` of 0.3. The card carries both: 1.0 clients read `supportedInterfaces` (1.0 first,
+  0.3 second, same URL), 0.3 clients read the top-level fields. Both specs say implementations should
+  ignore fields they do not know.
+- **Reply shape follows the method.** `SendMessage` is the 1.0 method and gets the 1.0 response
+  (`{ message }`, `ROLE_AGENT`, parts without `kind`); `message/send` is the 0.3 method and gets the
+  0.3 response. The `A2A-Version` header is only validated, so a 1.0 client that forgets it still works.
+- **No SDK, no state.** Like `/mcp`: a few hundred lines over the same `AgentDataset`, every reply a
+  direct Message, so there is no task store. Runtime Node.js, `dynamic = 'force-dynamic'`.
+- **Search for agents.** The `/.well-known/search` + `agent:*` meta convention comes from
+  Cloudflare's Search for Agents (Markdown answer, `q` parameter, `GET`). Here the directory answers
+  it itself from `searchSummaries`, so it works on any host; a site that turns on Cloudflare's own
+  feature gets Cloudflare's answer at the edge instead.
+- **Routing.** `/.well-known/*` contains a dot, so the i18n proxy already skips it; `/a2a` needs the
+  `a2a$` exclusion, as `/mcp` does.
+
+## Verification
+
+- `pnpm --filter @ever-works/web test:unit` (the agent-access specs: 90 tests).
+- `apps/web-e2e/tests/api/agent-access.spec.ts` against a running site.
+- On a deployed site: the scan's checks (`/.well-known/agent-card.json`, `/.well-known/agent.json`,
+  `/.well-known/search`, `<meta name="agent:endpoint">`).

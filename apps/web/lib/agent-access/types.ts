@@ -29,6 +29,12 @@ export interface DirectoryEndpoints {
 	sitemap: string;
 	/** Absolute URL of the MCP endpoint, or null when the deployment serves none. */
 	mcp: string | null;
+	/** Absolute URL of the A2A JSON-RPC endpoint (`/a2a`), or null when the deployment serves none. */
+	a2a: string | null;
+	/** Absolute URL of the A2A Agent Card (`/.well-known/agent-card.json`), or null with no A2A endpoint. */
+	agent_card: string | null;
+	/** Agent search URL template with a literal `{query}` placeholder (`/.well-known/search?q={query}`), or null. */
+	search: string | null;
 }
 
 export interface DirectoryCounts {

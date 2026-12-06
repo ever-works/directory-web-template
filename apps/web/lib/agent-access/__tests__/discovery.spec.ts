@@ -58,7 +58,7 @@ describe('API catalog (RFC 9727)', () => {
 describe('OpenAPI 3.1', () => {
 	const doc = buildOpenApiDocument(info) as Record<string, any>;
 
-	it('describes the five Read API endpoints and /mcp on the site origin', () => {
+	it('describes the five Read API endpoints, /mcp, the agent search and /a2a on the site origin', () => {
 		assert.equal(doc.openapi, '3.1.0');
 		assert.deepEqual(doc.servers, [{ url: 'https://tools.example.com' }]);
 		assert.deepEqual(Object.keys(doc.paths), [
@@ -67,9 +67,13 @@ describe('OpenAPI 3.1', () => {
 			'/data/items/{slug}.json',
 			'/data/categories.json',
 			'/data/tags.json',
-			'/mcp'
+			'/mcp',
+			'/.well-known/search',
+			'/a2a'
 		]);
 		assert.ok(doc.paths['/mcp'].post);
+		assert.ok(doc.paths['/a2a'].post);
+		assert.equal(doc.paths['/.well-known/search'].get.parameters[0].name, 'q');
 		assert.equal(doc.paths['/data/items/{slug}.json'].get.parameters[0].name, 'slug');
 	});
 
@@ -90,6 +94,8 @@ describe('OpenAPI 3.1', () => {
 	it('omits /mcp when there is no MCP endpoint', () => {
 		const noMcp = buildOpenApiDocument(buildCatalog({ ...fixtureInput, mcpEnabled: false }).info) as Record<string, any>;
 		assert.equal(noMcp.paths['/mcp'], undefined);
+		assert.equal(noMcp.paths['/a2a'], undefined);
+		assert.equal(noMcp.paths['/.well-known/search'], undefined);
 	});
 });
 
