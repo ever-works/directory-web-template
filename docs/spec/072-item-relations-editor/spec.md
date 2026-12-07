@@ -21,8 +21,8 @@ to", "Integrates with" and the five others) and a target: another item of the di
 a product outside the directory, by name and an optional website.
 
 The API routes check what an editor sends with the rules the item page applies, so what an editor saves is
-what the page shows. Entries the editor cannot show (a custom type, an extra key, a spelling it would
-change) stay in the YAML as written, and an unchanged list leaves the stored value untouched.
+what the page shows. Entries the editor cannot show (a custom type, an extra key) stay in the YAML as
+written, and an unchanged list leaves the stored value untouched, spelling included.
 
 ## 2. Motivation
 
@@ -38,15 +38,19 @@ change) stay in the YAML as written, and an unchanged list leaves the stored val
   outside product) with a remove button named after the target, then an add row: a type select with the
   seven known types, a target switch ("In this directory" or "Another product"), a search-as-you-type
   picker of the directory's published items or a name (at most 200 characters) and website field, and an
-  "Add relation" button. Enter in the add row adds the relation and never submits the surrounding form.
+  "Add relation" button. Enter in the add row adds the relation and never submits the surrounding form;
+  in the picker, Enter first picks the highlighted item, then adds it, and Escape closes the list without
+  closing the admin dialog around it. Enter that confirms an input method candidate does neither.
 - **R2. Checked as it is added.** Each addition is checked with the rules the routes apply (R5): a picked
   item is stored by the slug the directory spells it with, a website must be `http:` or `https:`, the item
   cannot point at itself, the same type and target cannot be listed twice (a name whose slug is an item's
   slug counts as that item), and the list holds at most 20 entries. A refusal says what to do next.
 - **R3. States.** While the item list loads, the picker shows a loading line. When it fails to load, or
   when no other item is published, the editor says so and only offers "Another product".
-- **R4. What the editor shows.** From a stored list, the editor shows the entries it can write back
-  exactly: a known type and either `item` or `name` with an optional valid `url`, and no other key. Every
+- **R4. What the editor shows.** From a stored list, the editor shows the entries it can write back: a
+  known type in any letter case and either `item` or `name` with an optional valid `url`, and no other key.
+  It shows them as the item page reads them (`Alternative To` as "Alternative to", extra spaces dropped),
+  and a changed list writes them in that form. Every
   other entry is kept and counted ("Other relations kept as written in the data file: 2"). A stored value
   that is not a list is shown as a notice and cannot be changed.
 - **R5. Server check.** `POST /api/client/items`, `POST /api/admin/items` and `PUT /api/admin/items/{id}`
@@ -54,11 +58,15 @@ change) stay in the YAML as written, and an unchanged list leaves the stored val
   known type; a new `item` must be a published item; the item itself, duplicates and a list that grows past
   20 entries are refused. A refusal answers 400 with `relations[i]: <reason>` before anything is written.
   Entries already stored are accepted unchanged, so a relation to an item that was unpublished since can be
-  kept or removed.
+  kept or removed; each stored copy covers one entry, so a stored relation sent twice is a duplicate.
+  `null` reads as an empty list. The stored value sent back as read changes nothing, and a kept entry sent
+  back with the list is written once, after the edited entries.
 - **R6. Merge on update.** On an admin update, the list sent replaces the entries the editor showed, and
   the kept entries (R4) follow it unchanged. When the list sent is the one the editor showed, the stored
   value is left exactly as written (spelling included). An update that sends no `relations` never changes
-  them, and a `relations` value in the body is never passed to the repository unchecked.
+  them, and a `relations` value in the body is never passed to the repository unchecked. The admin editor
+  sends `relations` on an edit only when the list changed, so a save made from the copy loaded with the
+  list never drops relations written to the data file since.
 - **R7. Create.** A submission or an admin create with relations writes them to the new item's YAML; one
   without writes no `relations` key, as before.
 - **R8. Picker data.** The submit wizard reuses the published items its page already loads. The admin
@@ -79,11 +87,14 @@ change) stay in the YAML as written, and an unchanged list leaves the stored val
 ## 5. Acceptance
 
 - **AC-1.** The rules split a stored list, merge an edited one, refuse what the renderer would drop and
-  only write entries the renderer reads back the same (`lib/__tests__/item-relations-edit.spec.ts`).
+  only write entries the renderer reads back the same; they leave a value sent back as read unchanged,
+  read `null` as no relations and refuse a stored entry sent twice (`lib/__tests__/item-relations-edit.spec.ts`).
 - **AC-2.** The three routes store checked relations, answer 400 before writing for an unpublished item,
   the item itself or a bad website, keep an unchanged list as written, keep the other entries on an update,
   and the targets route lists slug and name only (`lib/__tests__/item-relations-editor-routes.spec.ts`).
 - **AC-3.** A created item keeps the relations sent, and an edit writes the merged list or removes the key
   for an empty one (`lib/services/__tests__/item-relations-admin-write.spec.ts`, a real git repository).
-- **AC-4.** Both forms show the editor, send the edited list, show it on their review step, never submit on
-  Enter, and every string exists in all 21 locales (`lib/__tests__/item-relations-editor-wiring.spec.ts`).
+- **AC-4.** Both forms show the editor, send the edited list (the admin editor only when it changed), show
+  it on their review step, never submit on Enter, open the picker's list over the step navigation, keep the
+  admin dialog open when Escape closes the list, and every string exists in all 21 locales
+  (`lib/__tests__/item-relations-editor-wiring.spec.ts`).
