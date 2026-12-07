@@ -213,6 +213,17 @@ describe('itemRelationSections', () => {
 		);
 	});
 
+	it('shows a custom type named like an object property under Related on both pages', () => {
+		const custom = buildRelationIndex([
+			{ slug: 'alpha', name: 'Alpha', relations: [{ type: 'constructor', item: 'beta' }] },
+			{ slug: 'beta', name: 'Beta', relations: [{ type: '__proto__', item: 'alpha' }] }
+		]);
+		for (const slug of ['alpha', 'beta']) {
+			const kinds = itemRelationSections(custom, slug).map((section) => section.kind);
+			assert.deepEqual(kinds, ['RELATED'], slug);
+		}
+	});
+
 	it('has no section for an item without relations', () => {
 		assert.deepEqual(itemRelationSections(index, 'plain'), []);
 		assert.deepEqual(itemRelationSections(buildRelationIndex([{ slug: 'solo', name: 'Solo' }]), 'solo'), []);

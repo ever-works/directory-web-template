@@ -314,6 +314,15 @@ const INCOMING_SECTION: Readonly<Record<string, RelationSectionKind>> = {
 	replaces: 'REPLACED_BY'
 };
 
+/**
+ * The card a relation type goes to; any other type goes to "Related". Own keys only: a custom
+ * type such as `constructor` must not read the object's prototype.
+ */
+function sectionKind(sections: Readonly<Record<string, RelationSectionKind>>, type: string): RelationSectionKind {
+	if (Object.prototype.hasOwnProperty.call(sections, type)) return sections[type];
+	return 'RELATED';
+}
+
 export interface RelationLink {
 	name: string;
 	/** Item of this directory: links to its page. */
@@ -361,7 +370,7 @@ export function itemRelationSections(index: RelationIndex, slug: string): Relati
 
 	const listedAsTargets = new Set<string>();
 	for (const relation of index.outgoing(slug)) {
-		const kind = OUTGOING_SECTION[relation.type] ?? 'RELATED';
+		const kind = sectionKind(OUTGOING_SECTION, relation.type);
 		add(kind, outgoingLink(relation));
 		const isAlternative = ALTERNATIVE_RELATION_TYPES.has(relation.type);
 		if (isAlternative && relation.target.itemSlug) listedAsTargets.add(relation.target.itemSlug);
@@ -369,7 +378,7 @@ export function itemRelationSections(index: RelationIndex, slug: string): Relati
 
 	for (const relation of index.incoming(slug)) {
 		if (ALTERNATIVE_RELATION_TYPES.has(relation.type)) continue;
-		const kind = INCOMING_SECTION[relation.type] ?? 'RELATED';
+		const kind = sectionKind(INCOMING_SECTION, relation.type);
 		const name = index.itemName(relation.from) ?? relation.from;
 		add(kind, { name, itemSlug: relation.from });
 	}
