@@ -5,7 +5,8 @@ import { stripeWebhookResponse } from '../stripe-webhook-response';
 
 /**
  * T-3031: what `POST /api/stripe/webhook` answers once `dispatchWebhookEvent` has run. Stripe
- * redelivers an event only after a non-2xx answer, so a failed handler must not be answered 200.
+ * redelivers an event only after a non-2xx answer or no answer in time, never after a 200, so a failed
+ * handler must not be answered 200.
  * Run with: `pnpm --filter @ever-works/web test:unit`
  */
 

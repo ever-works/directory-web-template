@@ -31,11 +31,20 @@ function readLimit(envValue: string | undefined, fallback: number): number {
 	return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-/** The first `x-forwarded-for` hop, else `x-real-ip`; callers that send neither share one bucket. */
+/**
+ * `x-real-ip`, else the first `x-forwarded-for` hop; callers that send neither share one bucket.
+ *
+ * `x-real-ip` comes first because the proxies this template documents set it to the address they
+ * see: Vercel, ingress-nginx and the nginx sample in `docs/deployment/ssl-domains.md`
+ * (`proxy_set_header X-Real-IP $remote_addr`). That sample appends to `x-forwarded-for`
+ * (`$proxy_add_x_forwarded_for`), so its first hop is whatever the caller sent, and a caller who
+ * changed it on each call got a new anonymous budget each time (cubic on #1277). Behind a proxy that
+ * sets neither header, or with no proxy, both are the caller's to write.
+ */
 function clientIp(request: Request): string {
 	return (
-		request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
 		request.headers.get('x-real-ip')?.trim() ||
+		request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
 		'unknown'
 	);
 }
@@ -58,7 +67,7 @@ const extractSchema = z.object({
  *   post:
  *     tags: ["Items"]
  *     summary: "Extract item metadata from URL"
- *     description: "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true). Only http and https URLs are accepted. Signing in is optional; calls are rate-limited per user when signed in (30 per minute, EXTRACT_RATE_LIMIT_AUTH) and per client IP otherwise (10 per minute, EXTRACT_RATE_LIMIT_ANON)."
+ *     description: "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true). Only http and https URLs are accepted. Signing in is optional; calls are rate-limited per user when signed in (30 per minute, EXTRACT_RATE_LIMIT_AUTH) and per client IP otherwise (10 per minute, EXTRACT_RATE_LIMIT_ANON). The client IP is x-real-ip, else the first x-forwarded-for entry, so the anonymous limit holds only behind a proxy that sets x-real-ip to the address it sees (Vercel, ingress-nginx, the nginx sample in the deployment guide); without one, a caller can send a new value on each call. Each server process counts on its own."
  *     requestBody:
  *       required: true
  *       content:

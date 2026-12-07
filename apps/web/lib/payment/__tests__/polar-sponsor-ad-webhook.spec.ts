@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { renewalBillingUpdate, sponsorAdRenewalCheckoutDecision } from '../sponsor-ad-lifecycle';
+import {
+	renewalBillingUpdate,
+	sponsorAdRenewalCheckoutDecision,
+	sponsorAdRenewalPaymentDecision
+} from '../sponsor-ad-lifecycle';
 
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
@@ -29,6 +33,9 @@ type Ad = {
 	subscriptionId: string | null;
 	customerId: string | null;
 	paymentProvider?: string;
+	/** The last renewal payment the ad applied (the real column), and how many periods were added. */
+	lastRenewalPaymentId?: string | null;
+	renewedPeriods?: number;
 };
 type Data = Record<string, unknown>;
 
@@ -64,13 +71,16 @@ const loadHandlers = async (service: Service): Promise<Handlers> => {
 /**
  * The sponsor-ad service methods the handlers call, on one in-memory ad. Like the real service,
  * a renewal writes the billing fields `renewalBillingUpdate` returns: the subscription it names,
- * its customer and its provider (T-2962).
+ * its customer and its provider (T-2962), and stores the payment it applied: the same payment
+ * arriving again leaves the ad as it is (`sponsorAdRenewalPaymentDecision`, T-2972).
  */
 function memoryService(initial: Ad) {
 	const ad: Ad = { ...initial };
 	const calls: unknown[][] = [];
 	/** The options of each cancelSponsorAd call, in order: the subscription the handler decided on (T-2972). */
 	const cancelOptions: unknown[] = [];
+	/** The payment each renewSponsorAd call named, in order (the Polar order or payment id). */
+	const renewalPayments: unknown[] = [];
 	const service = {
 		async getSponsorAdById(id: string) {
 			return id === ad.id ? { ...ad } : null;
@@ -106,14 +116,20 @@ function memoryService(initial: Ad) {
 			ad.status = 'cancelled';
 			return { ...ad };
 		},
-		async renewSponsorAd(id: string, billing?: Billing) {
+		async renewSponsorAd(id: string, billing?: Billing, paymentId?: string | null) {
 			calls.push(['renewSponsorAd', id, billing]);
+			renewalPayments.push(paymentId);
+			if (sponsorAdRenewalPaymentDecision(ad.lastRenewalPaymentId, paymentId) === 'already-applied') {
+				return { ...ad };
+			}
 			ad.status = 'active';
 			Object.assign(ad, renewalBillingUpdate(ad.subscriptionId, billing).fields);
+			ad.renewedPeriods = (ad.renewedPeriods ?? 0) + 1;
+			if (paymentId?.trim()) ad.lastRenewalPaymentId = paymentId.trim();
 			return { ...ad };
 		}
 	};
-	return { ad, calls, cancelOptions, service };
+	return { ad, calls, cancelOptions, renewalPayments, service };
 }
 
 /** Every console line a test writes, so an acknowledgement can be checked for both ids. */
@@ -383,6 +399,31 @@ test("Polar's paid order of a renewal subscription extends the ad and stores the
 	// Cancelling the subscription the renewal replaced keeps the renewed ad.
 	await handlers.subscriptionCancelled(subscriptionEvent('sub_first', 'cus_first', 'sponsor_ad'));
 	assert.equal(ad.status, 'active');
+});
+
+test('the same paid order delivered twice renews the ad once: the order id is the renewal payment (T-2972)', async () => {
+	for (const order of [
+		orderEvent('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create'),
+		orderEvent('sub_first', 'cus_first', 'sponsor_ad', 'subscription_cycle')
+	]) {
+		const start =
+			order.subscription_id === 'sub_renewal'
+				? expiredAd()
+				: { ...renewedAd(), subscriptionId: 'sub_first', customerId: 'cus_first' };
+		const { ad, renewalPayments, service } = memoryService(start);
+		const handlers = await loadHandlers(service);
+		const label = String(order.billing_reason);
+
+		assert.equal(await handlers.orderPaid(order), true, label);
+		const afterFirst = { ...ad };
+		assert.equal(afterFirst.renewedPeriods, 1, label);
+		assert.equal(afterFirst.lastRenewalPaymentId, order.id, `${label}: the order is not stored as the payment`);
+
+		// Polar redelivers an order whose 200 it did not get; the handler's cache is per process.
+		assert.equal(await handlers.orderPaid(order), true, `${label}: the redelivery is not acknowledged`);
+		assert.deepEqual(renewalPayments, [order.id, order.id], `${label}: the order id is not passed as the payment`);
+		assert.deepEqual({ ...ad }, afterFirst, `${label}: the redelivered order renewed the ad again`);
+	}
 });
 
 test("a Polar renewal of an ad bought through Stripe stores 'polar' as the ad's provider (T-2962)", async () => {

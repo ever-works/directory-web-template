@@ -1,10 +1,13 @@
-import { MAX_ITEM_SLUG_LENGTH } from '../item-slug';
+import { MAX_SERVABLE_ITEM_SLUG_LENGTH } from '../item-slug';
 
 /**
- * Longest item slug the favorites API stores, in characters after trimming: every slug the
- * item page serves ({@link MAX_ITEM_SLUG_LENGTH}), so no servable item is refused.
+ * Longest item slug the favorites API stores, in characters after trimming: the longest slug that
+ * can name an item ({@link MAX_SERVABLE_ITEM_SLUG_LENGTH}, 251), since the item file is
+ * `<slug>.yml` and a file name is at most 255 bytes. The item page lets a slug of up to 255
+ * characters past its length check, but one longer than 251 names no item, so no servable item is
+ * refused.
  */
-export const FAVORITE_SLUG_MAX_LENGTH = MAX_ITEM_SLUG_LENGTH;
+export const FAVORITE_SLUG_MAX_LENGTH = MAX_SERVABLE_ITEM_SLUG_LENGTH;
 /** Longest item name the favorites API stores, in characters after trimming. */
 export const FAVORITE_NAME_MAX_LENGTH = 300;
 /** Longest icon URL the favorites API stores (the common browser / CDN URL ceiling). */

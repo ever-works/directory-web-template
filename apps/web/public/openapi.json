@@ -7713,7 +7713,7 @@
 						}
 					},
 					"400": {
-						"description": "Bad request - dateFrom or dateTo is not YYYY-MM-DD or an ISO 8601 date-time with a time zone. A YYYY-MM-DD dateTo includes its whole UTC day.",
+						"description": "Bad request - dateFrom or dateTo is not YYYY-MM-DD or an ISO 8601 date-time with a time zone, or names a day or an instant outside the years 0001-9999 (UTC). An empty value is valid and sets no bound. A YYYY-MM-DD dateTo includes its whole UTC day.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -12640,7 +12640,7 @@
 			"post": {
 				"tags": ["Favorites"],
 				"summary": "Add item to favorites",
-				"description": "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Strings are trimmed and bounded (itemSlug 255, itemName 300, itemIconUrl 2048, itemCategory 200 characters); a malformed JSON body or an invalid field is a 400, and losing a race with a concurrent add of the same item is a 409. Requires user authentication.",
+				"description": "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Strings are trimmed and bounded (itemSlug 251, itemName 300, itemIconUrl 2048, itemCategory 200 characters); a malformed JSON body or an invalid field is a 400, and losing a race with a concurrent add of the same item is a 409. Requires user authentication.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -12656,23 +12656,27 @@
 									"itemSlug": {
 										"type": "string",
 										"minLength": 1,
+										"maxLength": 251,
 										"description": "Unique item slug identifier",
 										"example": "awesome-productivity-tool"
 									},
 									"itemName": {
 										"type": "string",
 										"minLength": 1,
+										"maxLength": 300,
 										"description": "Item display name",
 										"example": "Awesome Productivity Tool"
 									},
 									"itemIconUrl": {
 										"type": "string",
 										"format": "uri",
+										"maxLength": 2048,
 										"description": "Optional item icon URL",
 										"example": "https://example.com/icons/tool.png"
 									},
 									"itemCategory": {
 										"type": "string",
+										"maxLength": 200,
 										"description": "Optional item category",
 										"example": "productivity"
 									}
@@ -26181,6 +26185,7 @@
 											"subscription.updated",
 											"subscription.canceled",
 											"subscription.revoked",
+											"order.paid",
 											"invoice.paid",
 											"invoice.payment_failed"
 										],
@@ -29208,7 +29213,7 @@
 			"post": {
 				"tags": ["Items"],
 				"summary": "Extract item metadata from URL",
-				"description": "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true). Only http and https URLs are accepted. Signing in is optional; calls are rate-limited per user when signed in (30 per minute, EXTRACT_RATE_LIMIT_AUTH) and per client IP otherwise (10 per minute, EXTRACT_RATE_LIMIT_ANON).",
+				"description": "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true). Only http and https URLs are accepted. Signing in is optional; calls are rate-limited per user when signed in (30 per minute, EXTRACT_RATE_LIMIT_AUTH) and per client IP otherwise (10 per minute, EXTRACT_RATE_LIMIT_ANON). The client IP is x-real-ip, else the first x-forwarded-for entry, so the anonymous limit holds only behind a proxy that sets x-real-ip to the address it sees (Vercel, ingress-nginx, the nginx sample in the deployment guide); without one, a caller can send a new value on each call. Each server process counts on its own.",
 				"requestBody": {
 					"required": true,
 					"content": {

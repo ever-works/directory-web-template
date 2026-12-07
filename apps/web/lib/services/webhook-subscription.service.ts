@@ -157,7 +157,34 @@ export interface WebhookProcessingResult {
 		customer_name?: string;
 	};
 	error?: string;
+	/**
+	 * Set on a failure of a plan subscription write (the `handleSubscription*` handlers). `false` when
+	 * no redelivery of the event can fix it: the subscription row or the user the write needs does not
+	 * exist (`WebhookTargetMissingError`). `true` for any other failure (a database error), which a
+	 * redelivery can fix. The Stripe dispatcher answers 502 for a retryable failure and acknowledges the
+	 * other (`assertPlanWrite`, `lib/payment/relay-fulfilment.ts`). Other failure results (invalid data,
+	 * an unhandled event type, `handlePaymentSucceeded`, `handlePaymentFailed`) omit it, and
+	 * `assertPlanWrite` treats an omitted value as retryable.
+	 */
+	retryable?: boolean;
 	data?: any;
+}
+
+/**
+ * The row or the user a webhook write needs does not exist, and the event cannot create it, so a
+ * redelivery of the same event meets the same answer. Thrown inside the service and reported as
+ * `retryable: false`.
+ */
+class WebhookTargetMissingError extends Error {}
+
+/** The failure result every handler returns from its catch block. */
+function failure(message: string, error: unknown): WebhookProcessingResult {
+	return {
+		success: false,
+		message,
+		error: error instanceof Error ? error.message : 'Unknown error',
+		retryable: !(error instanceof WebhookTargetMissingError)
+	};
 }
 
 export class WebhookSubscriptionService {
@@ -194,7 +221,7 @@ export class WebhookSubscriptionService {
 			}
 			const userId = await this.findUserByCustomerData(response);
 			if (!userId) {
-				throw new Error(`User not found for customer: ${data.customerId}`);
+				throw new WebhookTargetMissingError(`User not found for customer: ${data.customerId}`);
 			}
 			const newSubscription: NewSubscription = {
 				userId: response.userId,
@@ -248,11 +275,7 @@ export class WebhookSubscriptionService {
 			};
 		} catch (error) {
 			console.error('❌ Error handling subscription created:', error);
-			return {
-				success: false,
-				message: 'Failed to create subscription',
-				error: error instanceof Error ? error.message : 'Unknown error'
-			};
+			return failure('Failed to create subscription', error);
 		}
 	}
 
@@ -353,11 +376,7 @@ export class WebhookSubscriptionService {
 			};
 		} catch (error) {
 			console.error('❌ Error handling subscription updated:', error);
-			return {
-				success: false,
-				message: 'Failed to update subscription',
-				error: error instanceof Error ? error.message : 'Unknown error'
-			};
+			return failure('Failed to update subscription', error);
 		}
 	}
 
@@ -377,7 +396,7 @@ export class WebhookSubscriptionService {
 			);
 
 			if (!existingSubscription) {
-				throw new Error(`Subscription not found: ${data.subscriptionId}`);
+				throw new WebhookTargetMissingError(`Subscription not found: ${data.subscriptionId}`);
 			}
 
 			const previousStatus = existingSubscription.status;
@@ -435,11 +454,7 @@ export class WebhookSubscriptionService {
 			};
 		} catch (error) {
 			console.error('❌ Error handling subscription cancelled:', error);
-			return {
-				success: false,
-				message: 'Failed to cancel subscription',
-				error: error instanceof Error ? error.message : 'Unknown error'
-			};
+			return failure('Failed to cancel subscription', error);
 		}
 	}
 
@@ -524,11 +539,7 @@ export class WebhookSubscriptionService {
 			};
 		} catch (error) {
 			console.error('❌ Error handling subscription payment succeeded:', error);
-			return {
-				success: false,
-				message: 'Failed to process subscription payment',
-				error: error instanceof Error ? error.message : 'Unknown error'
-			};
+			return failure('Failed to process subscription payment', error);
 		}
 	}
 
@@ -560,7 +571,7 @@ export class WebhookSubscriptionService {
 			}
 
 			if (!existingSubscription) {
-				throw new Error(`Subscription not found: ${data.subscriptionId}`);
+				throw new WebhookTargetMissingError(`Subscription not found: ${data.subscriptionId}`);
 			}
 
 			const previousStatus = existingSubscription.status;
@@ -613,11 +624,7 @@ export class WebhookSubscriptionService {
 			};
 		} catch (error) {
 			console.error('❌ Error handling subscription payment failed:', error);
-			return {
-				success: false,
-				message: 'Failed to process subscription payment failure',
-				error: error instanceof Error ? error.message : 'Unknown error'
-			};
+			return failure('Failed to process subscription payment failure', error);
 		}
 	}
 
@@ -689,7 +696,7 @@ export class WebhookSubscriptionService {
 			);
 
 			if (!existingSubscription) {
-				throw new Error(`Subscription not found: ${response.subscriptionId}`);
+				throw new WebhookTargetMissingError(`Subscription not found: ${response.subscriptionId}`);
 			}
 
 			// Log trial ending event
@@ -719,45 +726,39 @@ export class WebhookSubscriptionService {
 			};
 		} catch (error) {
 			console.error('❌ Error handling subscription trial ending:', error);
-			return {
-				success: false,
-				message: 'Failed to process subscription trial ending',
-				error: error instanceof Error ? error.message : 'Unknown error'
-			};
+			return failure('Failed to process subscription trial ending', error);
 		}
 	}
 
 	/**
-	 * Find user by customer data (customer ID or metadata)
+	 * Find user by customer data (customer ID or metadata). `null` only when no user matches; a
+	 * failed lookup (database error) is thrown, so the caller reports it as retryable instead of
+	 * as a missing user, which a redelivery could not fix. The lookups are the strict variants:
+	 * `getUserById` and `getUserByEmail` log a database error and answer `null` (review of #1278).
 	 */
 	private async findUserByCustomerData(response: any): Promise<string | null> {
 		const data = formatData(response, this.paymentProvider);
-		try {
-			// First try to find by userId in metadata
-			if (data.userId) {
-				const user = await queries.getUserById(data.userId);
-				if (user) return user.id;
-			}
-
-			// Try to find by metadata userId
-			if (data.metadata?.userId) {
-				const user = await queries.getUserById(data.metadata.userId);
-				if (user) return user.id;
-			}
-
-			// Try to find by customer email in metadata
-			if (data.customer_email) {
-				const user = await queries.getUserByEmail(data.customer_email);
-				if (user) return user.id;
-			}
-
-			// If no user found, this might be a new customer
-			console.warn(`⚠️ User not found for customer: ${data.customerId}`);
-			return null;
-		} catch (error) {
-			console.error('Error finding user by customer data:', error);
-			return null;
+		// First try to find by userId in metadata
+		if (data.userId) {
+			const user = await queries.getUserByIdStrict(data.userId);
+			if (user) return user.id;
 		}
+
+		// Try to find by metadata userId
+		if (data.metadata?.userId) {
+			const user = await queries.getUserByIdStrict(data.metadata.userId);
+			if (user) return user.id;
+		}
+
+		// Try to find by customer email in metadata
+		if (data.customer_email) {
+			const user = await queries.getUserByEmailStrict(data.customer_email);
+			if (user) return user.id;
+		}
+
+		// If no user found, this might be a new customer
+		console.warn(`⚠️ User not found for customer: ${data.customerId}`);
+		return null;
 	}
 
 	/**

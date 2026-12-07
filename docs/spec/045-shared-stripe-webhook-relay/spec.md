@@ -49,6 +49,9 @@ payment is not left unfulfilled.
 - [x] AC-6: the legacy direct Stripe endpoint remains present.
 - [x] AC-7: the direct Stripe endpoint answers 502 when dispatch reports a failed
       handler, so Stripe redelivers the event, as the relay route does (T-3031).
+- [x] AC-8: a plan subscription write that fails for a reason a redelivery can fix
+      (a database error) fails the dispatch, so both Stripe routes answer 502; a
+      write whose subscription row or user does not exist is acknowledged.
 
 ## 7. Out-of-Scope Considerations
 
@@ -74,10 +77,24 @@ channel.
 same dispatch result (T-3031): 200 `{ received: true }` when every handler
 succeeded, and 502 `{ received: false, retry: true }` when one failed, so Stripe
 redelivers the event. Before T-3031 it answered 200 whatever the dispatch
-reported. A missing or invalid Stripe signature still answers 400. A plan write
-that fails inside `WebhookSubscriptionService` is caught there and returns
-`{ success: false }`, which the dispatcher does not read, so it still answers 200
-on both Stripe routes (a follow-up must tell retryable failures from permanent ones).
+reported. A missing or invalid Stripe signature still answers 400.
+
+A plan write in `WebhookSubscriptionService` catches its own errors and returns
+`{ success: false }` with `retryable`. The dispatcher reads that result through
+`assertPlanWrite` (`lib/payment/relay-fulfilment.ts`). A failure marked
+`retryable: false` is logged and the event acknowledged, as before: the event names
+a subscription row (cancel, payment failed, trial ending) or a user (new
+subscription) that does not exist, and a redelivery would meet the same answer.
+Any other failure, such as a database error, or one that omits `retryable`, fails
+the dispatch, so both Stripe routes answer 502 and the relay does not remember the
+event. A failed write, retryable or not, stops the handler before its email. The
+exception is a failed payment: its write looks the row up by the invoice id, so its
+"not found" says nothing about the subscription, and the handler goes on (its
+billing issue opens only for a stored subscription). The email is attempted after
+a successful write; a send that fails is logged and the event still acknowledged
+(`reportNotificationFailure`), so that email can still be lost. Until the review of
+#1277 the dispatcher did not read this result, so a failed plan write was answered
+200, never retried, and its email still sent.
 
 ## 10. Plugin / Adapter Impact
 
@@ -93,7 +110,9 @@ fulfilment services.
 
 ## 12. Acceptance Test Plan
 
-Node tests cover retry/deduplication and amount formatting. Playwright API tests
+Node tests cover retry/deduplication and amount formatting;
+`lib/payment/__tests__/stripe-plan-write-dispatch.spec.ts` runs the real dispatcher
+and plan service over an in-memory database for AC-8. Playwright API tests
 prove unauthenticated and fabricated-HMAC relay requests fail closed.
 
 ## 13. References
