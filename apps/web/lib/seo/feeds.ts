@@ -245,14 +245,27 @@ function buildFeed(entries: ReadonlyArray<FeedEntry>, config: FeedConfig): Feed 
 	return feed;
 }
 
+/**
+ * Entries whose title and description can sit in a CDATA section. The `feed` library writes both
+ * as CDATA, and its XML writer (xml-js) splits only the first `]]>` of a section: a second one
+ * closed the section, and the rest of a submitted name or description was read as feed markup
+ * (`]]><item>…` added elements to the feed). Both XML feeds mark these fields as HTML, so
+ * `]]&gt;` reads as the same text. The JSON Feed keeps the text as it is.
+ */
+function xmlSafeEntries(entries: ReadonlyArray<FeedEntry>): FeedEntry[] {
+	// Only text is changed: a YAML value read as a number reaches the library as before.
+	const safe = (value: string) => (typeof value === 'string' ? value.replaceAll(']]>', ']]&gt;') : value);
+	return entries.map((entry) => ({ ...entry, title: safe(entry.title), description: safe(entry.description) }));
+}
+
 /** Generate an RSS 2.0 XML feed via the `feed` library. */
 export function generateRss(entries: ReadonlyArray<FeedEntry>, config: FeedConfig): string {
-	return buildFeed(entries, config).rss2();
+	return buildFeed(xmlSafeEntries(entries), config).rss2();
 }
 
 /** Generate an Atom 1.0 XML feed via the `feed` library. */
 export function generateAtom(entries: ReadonlyArray<FeedEntry>, config: FeedConfig): string {
-	return buildFeed(entries, config).atom1();
+	return buildFeed(xmlSafeEntries(entries), config).atom1();
 }
 
 /**

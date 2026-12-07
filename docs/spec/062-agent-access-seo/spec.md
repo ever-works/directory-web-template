@@ -93,7 +93,7 @@ shapes, tools and wire behaviour, except the date ordering and empty-slug matchi
   linkset: `service-desc`, `service-doc`, `service-meta`), `<head>` links (`alternate` JSON ->
   `/data/items.json`, `service-desc` -> `/data/openapi.json`, `alternate` text/plain -> `/llms.txt`).
   `/llms.txt`: absolute URLs; summary, how to query (Read API, OpenAPI, MCP with a client config and the
-  `claude mcp add` line), categories, canonical data, Markdown mirrors, feeds.
+  `claude mcp add` line), categories, items (R16), canonical data, Markdown mirrors, feeds.
 - **R6 Routing.** The agent URLs are app routes outside `[locale]`; `proxy.ts` skips `/mcp` (the other
   URLs contain a dot and were already skipped), so the i18n middleware never rewrites them.
 
@@ -120,6 +120,31 @@ SEO:
 - **R12 Internal links.** The similar-items rail is server-rendered and titled `Alternatives to
   <Item>` (all 21 locales).
 
+Open data, `llms.txt` and feed on every directory (owner request 2026-12-07: every directory site
+publishes its items as JSON, an `llms.txt` and an RSS feed, linked from the footer and the feed
+advertised in `<head>`):
+
+- **R13 Footer.** The footer of every page links `/items.json` ("Open data (JSON)", every item's public
+  fields; the name both templates already serve and keep), `/llms.txt` and `/feed.xml` ("RSS feed"),
+  next to the sitemap, in all 21 locales. Files at the site root are plain links: on `/fr` the sitemap
+  link pointed at `/fr/sitemap.xml`, which answers 404, and now points at `/sitemap.xml`.
+- **R14 `/feed.xml`.** RSS 2.0 of the items, newest `updated_at` first (undated items left out), the
+  same entries as `/rss.xml`, with `/feed.xml` as its self link. Advertised in `<head>`
+  (`alternate` `application/rss+xml`, after the `/rss.xml` link), allowed in robots.txt and listed
+  first in the llms.txt feeds. `/rss.xml`, `/atom.xml` and `/feed.json` stay. A `]]>` in an item's name
+  or description is written `]]&gt;` in the RSS and Atom feeds, so it cannot close the CDATA section the
+  `feed` library writes it in and add elements to the feed (both feeds mark these fields as HTML).
+- **R15 Feeds per request.** `/rss.xml`, `/atom.xml`, `/feed.json`, `/feed.xml`, `/blog/rss.xml` and
+  `/llms-full.txt` render per request and are cached by the CDN (`s-maxage`). They used
+  `revalidate`, so `next build` prerendered them before the content was cloned and the deployed sites
+  served that empty copy: no items, no site name.
+- **R16 Items in `/llms.txt`.** After the categories, a `## <Items>` section lists every item once as
+  `- [Name](absolute item URL): description`, the description on one line and cut at a word boundary
+  near 160 characters. Items are grouped under their first category, in the category order (`###`
+  headings); items whose first category is not listed close the section under `### Other <items>`.
+  With category pages off, or no category listed, the list has no headings. Past 5000 items the list stops with a link to
+  `/data/items.json`.
+
 ## 6. Acceptance Criteria
 
 - [x] AC-1: unit tests for the builders, ranking, MCP handler (initialize, tools/list, each tool,
@@ -128,6 +153,12 @@ SEO:
   (`apps/web/lib/seo/__tests__/{meta-text,structured-data,sitemap-urls}.spec.ts`).
 - [x] AC-3: e2e spec `apps/web-e2e/tests/api/agent-access.spec.ts` (Read API, discovery, MCP).
 - [ ] AC-4: verified on a deployed directory (MCP client connects, Rich Results Test passes).
+- [x] AC-5: unit tests for R13-R16 (`apps/web/lib/seo/__tests__/feed-routes.spec.ts`,
+  `apps/web/lib/utils/__tests__/footer-root-files.spec.ts`, the llms.txt items cases in
+  `apps/web/lib/agent-access/__tests__/discovery.spec.ts`).
+- [x] AC-6: e2e specs `apps/web-e2e/tests/public/feed-xml.spec.ts` and
+  `apps/web-e2e/tests/public/footer-open-data.spec.ts`.
+- [ ] AC-7: `/items.json`, `/llms.txt` and `/feed.xml` answer with items on every live directory.
 
 ## 7. Open questions
 
