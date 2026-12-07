@@ -9,6 +9,7 @@ import {
 	createRelationItemLookup,
 	relationEditErrorMessage,
 	splitStoredRelations,
+	submissionSelfSlugs,
 	toRelationTargetOptions,
 	type RelationEditContext
 } from '../item-relations-edit';
@@ -293,6 +294,29 @@ describe('relationEditErrorMessage', () => {
 			'relations[2]: The website of a relation must be an http or https URL'
 		);
 		assert.equal(relationEditErrorMessage({ code: 'NOT_A_LIST' }), 'relations must be a list');
+	});
+});
+
+describe('submissionSelfSlugs', () => {
+	const published = toRelationTargetOptions([
+		{ slug: 'taskmill', name: 'Taskmill' },
+		{ slug: 'Relaybox', name: 'Relaybox' }
+	]);
+
+	it('takes the slug of the typed name as the new item itself', () => {
+		assert.deepEqual(submissionSelfSlugs('Flow Pilot', published), ['flow-pilot']);
+	});
+
+	it('leaves a published item with the same slug pickable, since the submission gets a numbered slug', () => {
+		assert.deepEqual(submissionSelfSlugs('TaskMill', published), []);
+	});
+
+	it('matches the published slug exactly, as the server does when it numbers a slug', () => {
+		assert.deepEqual(submissionSelfSlugs('Relaybox', published), ['relaybox']);
+	});
+
+	it('has no self slug before a name is typed', () => {
+		assert.deepEqual(submissionSelfSlugs('  ', published), []);
 	});
 });
 

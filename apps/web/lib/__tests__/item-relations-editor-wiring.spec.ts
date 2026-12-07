@@ -37,7 +37,7 @@ describe('submit wizard', () => {
 		assert.match(step, /setFormData\(\(prev\) => \(\{ \.\.\.prev, relations \}\)\)/);
 		const fields = read('components/directory/details-form/components/relations-fields.tsx');
 		assert.match(fields, /splitStoredRelations\(relations\)\.edited/);
-		assert.match(fields, /useMemo\(\(\) => \[slugify\(itemName\)\], \[itemName\]\)/);
+		assert.match(fields, /useMemo\(\(\) => submissionSelfSlugs\(itemName, options\), \[itemName, options\]\)/);
 		assert.match(fields, /selfSlugs=\{selfSlugs\}/);
 	});
 

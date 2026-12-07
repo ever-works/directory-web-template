@@ -2,8 +2,12 @@
 
 import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
-import { slugify } from '@/lib/utils/slug';
-import { splitStoredRelations, type EditedRelation, type RelationTargetOption } from '@/lib/item-relations-edit';
+import {
+	splitStoredRelations,
+	submissionSelfSlugs,
+	type EditedRelation,
+	type RelationTargetOption
+} from '@/lib/item-relations-edit';
 import { ItemRelationsEditor } from '@/components/item-relations-editor/item-relations-editor';
 
 interface RelationsFieldsProps {
@@ -19,7 +23,7 @@ interface RelationsFieldsProps {
 export function RelationsFields({ relations, itemName, options, onChange }: RelationsFieldsProps) {
 	const t = useTranslations('itemRelationsEditor');
 	const value = useMemo(() => splitStoredRelations(relations).edited, [relations]);
-	const selfSlugs = useMemo(() => [slugify(itemName)], [itemName]);
+	const selfSlugs = useMemo(() => submissionSelfSlugs(itemName, options), [itemName, options]);
 
 	return (
 		<div className="space-y-4">

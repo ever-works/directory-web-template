@@ -21,6 +21,7 @@ import {
 	relationTargetSlug,
 	type KnownRelationType
 } from './item-relations';
+import { slugify } from './utils/slug';
 
 /** Most relations an editor writes for one item; a list stored longer than that may still shrink. */
 export const MAX_EDITED_RELATIONS = 20;
@@ -443,6 +444,20 @@ export function toRelationTargetOptions(
 		options.push({ slug: item.slug, name: optionName(item.name, item.slug) });
 	}
 	return options.sort((left, right) => left.name.localeCompare(right.name));
+}
+
+/**
+ * The slugs a new submission named `itemName` is stored under, as far as the submit wizard can tell.
+ * The server numbers the slug of a name a published item already has (`flowpilot-1`), so that item
+ * is another product and stays pickable; the numbered slug is known only once stored, and the
+ * submit route checks it then.
+ */
+export function submissionSelfSlugs(itemName: string, published: readonly RelationTargetOption[]): string[] {
+	const slug = slugify(itemName);
+	if (!slug) return [];
+	const taken = published.some((option) => option.slug === slug);
+	if (taken) return [];
+	return [slug];
 }
 
 const ERROR_MESSAGES: Record<RelationEditErrorCode, string> = {
