@@ -28,8 +28,8 @@ interface ClassificationStepProps {
   data: ClassificationData;
   onChange: (data: ClassificationData) => void;
   onValidationChange: (isValid: boolean) => void;
-  /** Slug of the item being edited or created, so it cannot be related to itself. */
-  itemSlug?: string;
+  /** Slugs of the item being edited or created, so it cannot be related to itself. */
+  itemSlugs?: readonly string[];
   storedRelations?: StoredRelationsNotice;
 }
 
@@ -57,7 +57,7 @@ export function ClassificationStep({
   data,
   onChange,
   onValidationChange,
-  itemSlug,
+  itemSlugs,
   storedRelations
 }: ClassificationStepProps) {
   const t = useTranslations('admin.ITEM_FORM');
@@ -354,7 +354,7 @@ export function ClassificationStep({
             onChange={(relations) => onChange({ ...data, relations })}
             options={relationTargets.data ?? []}
             optionsStatus={relationTargetsStatus}
-            selfSlug={itemSlug}
+            selfSlugs={itemSlugs}
             keptCount={storedRelations?.keptCount}
             unreadable={storedRelations?.unreadable}
           />

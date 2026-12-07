@@ -48,9 +48,11 @@ function addErrorKey(code: RelationEditErrorCode, target: TargetKind): AddErrorK
 	return 'ERROR_NAME_REQUIRED';
 }
 
-function isSameSlug(slug: string, other: string | undefined): boolean {
-	if (!other) return false;
-	return slug.toLowerCase() === other.toLowerCase();
+const NO_SELF_SLUGS: readonly string[] = [];
+
+function isOneOfSlugs(slug: string, slugs: readonly string[]): boolean {
+	const lower = slug.toLowerCase();
+	return slugs.some((other) => other.toLowerCase() === lower);
 }
 
 /** The host an outside website shows next to its name, or nothing for a value that is not a URL. */
@@ -90,8 +92,8 @@ export interface ItemRelationsEditorProps {
 	/** The directory's published items a relation can point at. */
 	options: RelationTargetOption[];
 	optionsStatus: RelationTargetOptionsStatus;
-	/** Slug of the item being written, so it cannot be related to itself. */
-	selfSlug?: string;
+	/** Slugs of the item being written, so it cannot be related to itself. */
+	selfSlugs?: readonly string[];
 	/** Stored entries this editor cannot show; the server keeps them as written. */
 	keptCount?: number;
 	/** The stored value is not a list, so nothing can be changed here. */
@@ -109,7 +111,7 @@ export function ItemRelationsEditor({
 	onChange,
 	options,
 	optionsStatus,
-	selfSlug,
+	selfSlugs = NO_SELF_SLUGS,
 	keptCount = 0,
 	unreadable = false,
 	className
@@ -127,8 +129,8 @@ export function ItemRelationsEditor({
 	const [error, setError] = useState<AddErrorKey | null>(null);
 
 	const pickable = useMemo(
-		() => options.filter((option) => !isSameSlug(option.slug, selfSlug)),
-		[options, selfSlug]
+		() => options.filter((option) => !isOneOfSlugs(option.slug, selfSlugs)),
+		[options, selfSlugs]
 	);
 	const lookup = useMemo(() => createRelationItemLookup(options.map((option) => option.slug)), [options]);
 	const relationName = useMemo(() => createRelationNameReader(options), [options]);
@@ -172,7 +174,7 @@ export function ItemRelationsEditor({
 
 	const addDraft = () => {
 		const candidate = toCandidate({ ...draft, target });
-		const result = checkRelationToAdd(candidate, value, { items: lookup, selfSlug });
+		const result = checkRelationToAdd(candidate, value, { items: lookup, selfSlugs });
 		if (!result.ok) {
 			setError(addErrorKey(result.code, target));
 			return;

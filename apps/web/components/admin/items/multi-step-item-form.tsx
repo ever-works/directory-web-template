@@ -314,6 +314,9 @@ export function MultiStepItemForm({
     return { keptCount: split.kept.length, unreadable: split.unreadable };
   }, [itemRelations]);
 
+  const itemSlug = formData.basicInfo.slug;
+  const itemSlugs = useMemo(() => [itemSlug], [itemSlug]);
+
   const canGoNext = stepValidation[currentStep];
   const canGoPrevious = !isFirstStep && !isLoading;
 
@@ -363,7 +366,7 @@ export function MultiStepItemForm({
               data={formData.classification}
               onChange={updateClassification}
               onValidationChange={handleClassificationValidation}
-              itemSlug={formData.basicInfo.slug}
+              itemSlugs={itemSlugs}
               storedRelations={storedRelations}
             />
           )}

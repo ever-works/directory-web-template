@@ -104,10 +104,10 @@ export async function getRelationItemLookup(): Promise<RelationItemLookup> {
 export async function prepareEditedRelations(
 	sent: unknown,
 	stored: unknown,
-	selfSlug: string | undefined
+	selfSlugs: readonly string[]
 ): Promise<unknown[] | undefined> {
 	const items = await getRelationItemLookup();
-	const result = checkEditedRelations(sent, stored, { items, selfSlug });
+	const result = checkEditedRelations(sent, stored, { items, selfSlugs });
 	if (!result.ok) throw new RelationEditRefusedError(result.error);
 	if (!result.changed) return undefined;
 	return result.relations;

@@ -117,7 +117,7 @@ export class ClientItemRepository {
     // Spec 072: refused with RelationEditRefusedError before anything is written
     let relations: unknown[] | undefined;
     if (data.relations !== undefined) {
-      relations = await prepareEditedRelations(data.relations, undefined, slug);
+      relations = await prepareEditedRelations(data.relations, undefined, [slug]);
     }
 
     // Normalize category to array or empty array

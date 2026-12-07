@@ -361,7 +361,7 @@ export async function PUT(
           { status: 404 }
         );
       }
-      const relations = await prepareEditedRelations(body.relations, existing.relations, existing.slug);
+      const relations = await prepareEditedRelations(body.relations, existing.relations, [existing.slug]);
       if (relations !== undefined) {
         updateData.relations = relations;
       }

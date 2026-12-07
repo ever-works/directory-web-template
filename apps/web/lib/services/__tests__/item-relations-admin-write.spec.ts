@@ -168,7 +168,7 @@ describe('relations written from an editor (spec 072)', () => {
 		const result = checkEditedRelations(
 			[{ type: 'integrates_with', name: 'Corekit' }],
 			readYaml(PLAIN).relations,
-			{ items: createRelationItemLookup(['plain', 'relaybox']), selfSlug: 'plain' }
+			{ items: createRelationItemLookup(['plain', 'relaybox']), selfSlugs: ['plain'] }
 		);
 		assert.ok(result.ok && result.changed);
 		await service.updateItem('plain', { id: 'plain', relations: result.relations });

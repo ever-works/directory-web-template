@@ -537,7 +537,7 @@ export async function POST(request: NextRequest) {
     // Spec 072: checked against the published items before anything is written (400 when refused)
     let relations: unknown[] | undefined;
     if (sentRelations !== undefined) {
-      relations = await prepareEditedRelations(sentRelations, undefined, slug);
+      relations = await prepareEditedRelations(sentRelations, undefined, [slug]);
     }
 
     // Create item with audit logging

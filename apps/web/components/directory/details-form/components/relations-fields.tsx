@@ -19,6 +19,7 @@ interface RelationsFieldsProps {
 export function RelationsFields({ relations, itemName, options, onChange }: RelationsFieldsProps) {
 	const t = useTranslations('itemRelationsEditor');
 	const value = useMemo(() => splitStoredRelations(relations).edited, [relations]);
+	const selfSlugs = useMemo(() => [slugify(itemName)], [itemName]);
 
 	return (
 		<div className="space-y-4">
@@ -31,7 +32,7 @@ export function RelationsFields({ relations, itemName, options, onChange }: Rela
 				onChange={onChange}
 				options={options}
 				optionsStatus="ready"
-				selfSlug={slugify(itemName)}
+				selfSlugs={selfSlugs}
 			/>
 		</div>
 	);

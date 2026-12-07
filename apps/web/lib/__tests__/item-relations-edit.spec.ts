@@ -21,7 +21,7 @@ import {
  */
 
 const items = createRelationItemLookup(['taskmill', 'Relaybox', 'acme-chat']);
-const context: RelationEditContext = { items, selfSlug: 'flowpilot' };
+const context: RelationEditContext = { items, selfSlugs: ['flowpilot'] };
 
 function changedRelations(sent: unknown, stored: unknown = undefined, ctx: RelationEditContext = context): unknown[] {
 	const result = checkEditedRelations(sent, stored, ctx);
@@ -161,7 +161,7 @@ describe('checkEditedRelations', () => {
 	});
 
 	it('refuses a relation to the item itself, by slug or by a name with its slug', () => {
-		const editing: RelationEditContext = { items, selfSlug: 'taskmill' };
+		const editing: RelationEditContext = { items, selfSlugs: ['taskmill'] };
 		assert.deepEqual(refusal([{ type: 'alternative_to', item: 'taskmill' }], undefined, editing), {
 			code: 'SELF',
 			index: 0

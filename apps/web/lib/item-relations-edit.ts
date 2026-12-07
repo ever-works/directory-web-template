@@ -71,8 +71,8 @@ export interface RelationItemLookup {
 export interface RelationEditContext {
 	/** The items an `item` relation may name: the directory's public items, as the renderer reads them. */
 	items: RelationItemLookup;
-	/** Slug of the item being edited or created, when known: a relation to it is refused. */
-	selfSlug?: string;
+	/** Slugs of the item being edited or created, when known: a relation to any of them is refused. */
+	selfSlugs?: readonly string[];
 }
 
 /** The stored `relations` value as an editor sees it. */
@@ -286,9 +286,14 @@ function relationIdentity(relation: EditedRelation, items: RelationItemLookup): 
 
 /** An item that is not public yet (a new submission) is matched by its slug as a page key too. */
 function pointsAtSelf(relation: EditedRelation, context: RelationEditContext): boolean {
-	if (!context.selfSlug) return false;
-	const self = context.selfSlug.toLowerCase();
+	const selves = (context.selfSlugs ?? []).filter(Boolean);
+	if (selves.length === 0) return false;
 	const target = targetIdentity(relation, context.items);
+	return selves.some((slug) => isSelfTarget(target, slug));
+}
+
+function isSelfTarget(target: string, slug: string): boolean {
+	const self = slug.toLowerCase();
 	return target === `item:${self}` || target === `key:${self}`;
 }
 

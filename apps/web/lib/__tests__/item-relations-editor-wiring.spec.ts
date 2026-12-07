@@ -37,7 +37,8 @@ describe('submit wizard', () => {
 		assert.match(step, /setFormData\(\(prev\) => \(\{ \.\.\.prev, relations \}\)\)/);
 		const fields = read('components/directory/details-form/components/relations-fields.tsx');
 		assert.match(fields, /splitStoredRelations\(relations\)\.edited/);
-		assert.match(fields, /selfSlug=\{slugify\(itemName\)\}/);
+		assert.match(fields, /useMemo\(\(\) => \[slugify\(itemName\)\], \[itemName\]\)/);
+		assert.match(fields, /selfSlugs=\{selfSlugs\}/);
 	});
 
 	it('sends the listed relations with the submission, and nothing when there are none', () => {
@@ -69,7 +70,10 @@ describe('admin item editor', () => {
 		assert.match(form, /relations: splitStoredRelations\(item\?\.relations\)\.edited/);
 		assert.match(form, /relations: splitStoredRelations\(item\.relations\)\.edited/);
 		assert.match(form, /keptCount: split\.kept\.length, unreadable: split\.unreadable/);
-		assert.match(form, /itemSlug=\{formData\.basicInfo\.slug\}\s*storedRelations=\{storedRelations\}/);
+		assert.match(form, /useMemo\(\(\) => \[itemSlug\], \[itemSlug\]\)/);
+		assert.match(form, /itemSlugs=\{itemSlugs\}\s*storedRelations=\{storedRelations\}/);
+		const step = read('components/admin/items/form-steps/classification-step.tsx');
+		assert.match(step, /selfSlugs=\{itemSlugs\}/);
 	});
 
 	it('sends the relations on a create, and on an edit only when the editor changed them', () => {
@@ -116,7 +120,7 @@ describe('relations editor', () => {
 	const picker = read('components/item-relations-editor/relation-item-picker.tsx');
 
 	it('checks each addition with the rules the routes apply', () => {
-		assert.match(editor, /checkRelationToAdd\(candidate, value, \{ items: lookup, selfSlug \}\)/);
+		assert.match(editor, /checkRelationToAdd\(candidate, value, \{ items: lookup, selfSlugs \}\)/);
 		assert.match(editor, /<option key=\{type\} value=\{type\}>/);
 		assert.match(editor, /KNOWN_RELATION_TYPES\.map\(/);
 	});
