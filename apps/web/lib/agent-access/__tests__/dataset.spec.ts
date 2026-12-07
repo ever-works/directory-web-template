@@ -131,7 +131,10 @@ describe('buildCatalog: categories, tags, info', () => {
 				llms: 'https://tools.example.com/llms.txt',
 				llms_full: 'https://tools.example.com/llms-full.txt',
 				sitemap: 'https://tools.example.com/sitemap.xml',
-				mcp: 'https://tools.example.com/mcp'
+				mcp: 'https://tools.example.com/mcp',
+				a2a: 'https://tools.example.com/a2a',
+				agent_card: 'https://tools.example.com/.well-known/agent-card.json',
+				search: 'https://tools.example.com/.well-known/search?q={query}'
 			},
 			generator: 'ever-works'
 		});
@@ -153,6 +156,9 @@ describe('buildCatalog: categories, tags, info', () => {
 		assert.equal(info.submit_url, null);
 		assert.equal(info.data_repository, null);
 		assert.equal(info.endpoints.mcp, null);
+		assert.equal(info.endpoints.a2a, null);
+		assert.equal(info.endpoints.agent_card, null);
+		assert.equal(info.endpoints.search, null);
 	});
 
 	it('wraps lists in versioned documents', () => {
