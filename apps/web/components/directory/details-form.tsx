@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import type { PaymentFlow } from '@/lib/constants';
 import { useDetailForm } from '@/hooks/use-detail-form';
@@ -20,6 +20,7 @@ import {
 	HEADER_CLASSES
 } from './details-form/validation/form-validators';
 import { GridBackground } from '../shared/decorative-bg';
+import { toRelationTargetOptions } from '@/lib/item-relations-edit';
 
 type ListingProps = {
 	categories?: Category[];
@@ -44,6 +45,8 @@ export function DetailsForm({
 }: DetailsFormProps) {
 	const t = useTranslations();
 	const editor = useEditor();
+	const listedItems = listingProps?.items;
+	const relationTargets = useMemo(() => toRelationTargetOptions(listedItems ?? []), [listedItems]);
 
 	const {
 		currentStep,
@@ -155,6 +158,7 @@ export function DetailsForm({
 								addLink={addLink}
 								removeLink={removeLink}
 								setFormData={setFormData}
+								relationTargets={relationTargets}
 							/>
 						)}
 
@@ -175,6 +179,7 @@ export function DetailsForm({
 							<ReviewStep
 								formData={formData}
 								t={t as (key: string, values?: Record<string, unknown>) => string}
+								relationTargets={relationTargets}
 							/>
 						)}
 

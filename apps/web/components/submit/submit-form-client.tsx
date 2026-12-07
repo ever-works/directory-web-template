@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import type { Category, ItemData, Tag as TagType } from '@/lib/content';
 import type { FormData } from '@/components/directory/details-form/validation/form-validators';
 import type { ClientCreateItemRequest, ClientCreateItemResponse } from '@/lib/types/client-item';
+import { splitStoredRelations } from '@/lib/item-relations-edit';
 import {
   SubmissionPaymentStatus,
   getSubmissionCheckoutPath,
@@ -73,6 +74,11 @@ export function SubmitFormClient({ initialData, locale }: SubmitFormClientProps)
         ...(data.location ? { location: data.location } : {}),
         ...getSubmissionPlanFields(data.selectedPlan, data.paymentFlow),
       };
+      // Spec 071: only the relations the editor can show are sent; a restored draft can hold anything
+      const relations = splitStoredRelations(data.relations).edited;
+      if (relations.length > 0) {
+        payload.relations = relations;
+      }
 
       const response = await fetch('/api/client/items', {
         method: 'POST',

@@ -27,6 +27,34 @@ function messages(locale: string): Record<string, Record<string, string>> {
 	return JSON.parse(read(`messages/${locale}.json`));
 }
 
+describe('submit wizard', () => {
+	it('shows the editor in step 1, fed with the published items the page already loads', () => {
+		const form = read('components/directory/details-form.tsx');
+		assert.match(form, /toRelationTargetOptions\(listedItems \?\? \[\]\)/);
+		assert.equal(form.match(/relationTargets=\{relationTargets\}/g)?.length, 2, 'step 1 and the review step');
+		const step = read('components/directory/details-form/steps/basic-info-step.tsx');
+		assert.match(step, /<RelationsFields\s+relations=\{formData\.relations\}\s+itemName=\{formData\.name\}/);
+		assert.match(step, /setFormData\(\(prev\) => \(\{ \.\.\.prev, relations \}\)\)/);
+		const fields = read('components/directory/details-form/components/relations-fields.tsx');
+		assert.match(fields, /splitStoredRelations\(relations\)\.edited/);
+		assert.match(fields, /selfSlug=\{slugify\(itemName\)\}/);
+	});
+
+	it('sends the listed relations with the submission, and nothing when there are none', () => {
+		const client = read('components/submit/submit-form-client.tsx');
+		assert.match(client, /const relations = splitStoredRelations\(data\.relations\)\.edited;/);
+		assert.match(client, /if \(relations\.length > 0\) \{\s*payload\.relations = relations;\s*\}/);
+		const sent = client.indexOf('payload.relations = relations');
+		const posted = client.indexOf("fetch('/api/client/items'");
+		assert.ok(sent > 0 && sent < posted, 'the relations are added before the request is sent');
+	});
+
+	it('lists the relations on the review step', () => {
+		const review = read('components/directory/details-form/steps/review-step.tsx');
+		assert.match(review, /<RelationSummary relations=\{relations\} options=\{relationTargets\} \/>/);
+	});
+});
+
 describe('relations editor', () => {
 	const editor = read('components/item-relations-editor/item-relations-editor.tsx');
 	const picker = read('components/item-relations-editor/relation-item-picker.tsx');
@@ -75,7 +103,8 @@ describe('itemRelationsEditor strings', () => {
 	const english = messages('en').itemRelationsEditor;
 	const used = [
 		read('components/item-relations-editor/item-relations-editor.tsx'),
-		read('components/item-relations-editor/relation-item-picker.tsx')
+		read('components/item-relations-editor/relation-item-picker.tsx'),
+		read('components/directory/details-form/components/relations-fields.tsx')
 	].join('\n');
 
 	it('has every key the editor uses', () => {

@@ -1,15 +1,19 @@
 'use client';
 
-import { Link, Tag, Type, FileText, MapPin, Globe, CheckCircle2, CreditCard, Clock } from 'lucide-react';
+import { Link, Link2, Tag, Type, FileText, MapPin, Globe, CheckCircle2, CreditCard, Clock } from 'lucide-react';
 import { PaymentFlow, PaymentPlan } from '@/lib/constants';
 import { usePricingFeatures } from '@/hooks/use-pricing-features';
 import { isPaidSubmissionPlan, toSubmissionPaymentFlow } from '@/lib/submit/submission-payment';
 import { STEP_CARD_CLASSES } from '../validation/form-validators';
 import type { FormData } from '../validation/form-validators';
+import { splitStoredRelations, type RelationTargetOption } from '@/lib/item-relations-edit';
+import { RelationSummary } from '@/components/item-relations-editor/relation-summary';
 
 interface ReviewStepProps {
 	formData: FormData;
 	t: (key: string, values?: Record<string, unknown>) => string;
+	/** Spec 071: names the items the relations point at. */
+	relationTargets?: RelationTargetOption[];
 }
 
 function ReviewField({
@@ -74,7 +78,9 @@ function ReviewPlanFields({ formData, t }: ReviewStepProps) {
 	);
 }
 
-export function ReviewStep({ formData, t }: ReviewStepProps) {
+export function ReviewStep({ formData, t, relationTargets = [] }: ReviewStepProps) {
+	const relations = splitStoredRelations(formData.relations).edited;
+
 	const categoryDisplay = (() => {
 		if (formData.category && formData.category.toString().trim()) return formData.category;
 		const cats = (formData as any).categories as string[] | undefined;
@@ -208,6 +214,12 @@ export function ReviewStep({ formData, t }: ReviewStepProps) {
 									)}
 								</>
 							)}
+						</ReviewField>
+					)}
+
+					{relations.length > 0 && (
+						<ReviewField icon={Link2} label={t('itemRelationsEditor.TITLE')}>
+							<RelationSummary relations={relations} options={relationTargets} />
 						</ReviewField>
 					)}
 
