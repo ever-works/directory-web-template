@@ -21,6 +21,7 @@ import { getTenantIdForSharedRender } from '@/lib/auth/tenant';
 import { extractHeadings } from '@/lib/utils/extract-headings';
 import { ratingWhenEnabled, summarizeRatings } from '@/lib/seo/aggregate-rating';
 import { getFeatureFlags } from '@/lib/config/feature-flags';
+import { getItemRelationSections } from '@/lib/item-relations-server';
 
 // Enable ISR with 10 minutes revalidation
 // Using dynamicParams allows on-demand generation without build-time MDX errors
@@ -234,6 +235,9 @@ export default async function ItemDetails({ params }: { params: Promise<{ slug: 
 		const similarItemsPromise = getCachedSimilarItems(meta, 6, { lang: locale }).then((items) =>
 			items.flatMap((similar) => similar.item)
 		);
+		// The relation cards read the whole item list too, so they stream the same way (spec 070).
+		// The promise never rejects: a failed read gives no cards.
+		const relationSectionsPromise = getItemRelationSections(slug, locale);
 
 		const metaWithVideo = {
 			...meta,
@@ -258,6 +262,7 @@ export default async function ItemDetails({ params }: { params: Promise<{ slug: 
 							headings={headings}
 							rating={rating}
 							siteUrl={appUrl}
+							relationSectionsPromise={relationSectionsPromise}
 						/>
 					</Container>
 				</div>
