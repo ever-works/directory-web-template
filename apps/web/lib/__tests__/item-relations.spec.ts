@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { normalizeRelationType, readItemRelations, relationTargetSlug } from '../item-relations';
+import { relationLinkKey } from '../item-relation-link';
 import {
 	buildRelationIndex,
 	getRelationIndex,
@@ -248,6 +249,17 @@ describe('itemRelationSections', () => {
 	it('has no section for an item without relations', () => {
 		assert.deepEqual(itemRelationSections(index, 'plain'), []);
 		assert.deepEqual(itemRelationSections(buildRelationIndex([{ slug: 'solo', name: 'Solo' }]), 'solo'), []);
+	});
+});
+
+describe('relationLinkKey', () => {
+	it('keeps an item slug, a page key and an outside name apart when they spell the same', () => {
+		const keys = [
+			relationLinkKey({ name: 'Relaybox', itemSlug: 'relaybox' }),
+			relationLinkKey({ name: 'Relaybox', alternativesKey: 'relaybox' }),
+			relationLinkKey({ name: 'relaybox' })
+		];
+		assert.equal(new Set(keys).size, 3);
 	});
 });
 

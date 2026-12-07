@@ -6,6 +6,7 @@ import { ExternalLink, GitFork, Layers, Link2, Plug, Repeat, Shuffle, Swords } f
 import { Link } from '@/i18n/navigation';
 import { getItemPath } from '@/lib/utils';
 import type { RelationLink, RelationSection, RelationSectionKind } from '@/lib/item-relation-index';
+import { relationLinkKey } from '@/lib/item-relation-link';
 
 /** Links shown per card; the alternatives card links its full page below them. */
 const MAX_LINKS_PER_SECTION = 12;
@@ -55,10 +56,6 @@ function internalHref(link: RelationLink): string | null {
 	if (link.alternativesKey) return `/alternatives/${encodeURIComponent(link.alternativesKey)}`;
 	if (link.itemSlug) return getItemPath(link.itemSlug);
 	return null;
-}
-
-function linkKey(link: RelationLink): string {
-	return link.itemSlug ?? link.alternativesKey ?? link.name;
 }
 
 function RelationChip({ link }: { link: RelationLink }) {
@@ -129,7 +126,7 @@ function RelationCard({ section, itemName, itemSlug }: { section: RelationSectio
 			</div>
 			<ul className="flex flex-wrap gap-2">
 				{shownLinks.map((link) => (
-					<li key={linkKey(link)}>
+					<li key={relationLinkKey(link)}>
 						<RelationChip link={link} />
 					</li>
 				))}

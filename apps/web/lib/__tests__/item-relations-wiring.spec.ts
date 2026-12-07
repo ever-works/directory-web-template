@@ -38,6 +38,13 @@ describe('item page relation cards', () => {
 		assert.match(detail, /itemName=\{similarRailItemName\(itemName, sections\)\}/);
 	});
 
+	it('keys each chip by the same identity the index de-duplicates with', () => {
+		const cards = read('components/item-detail/item-relations.tsx');
+		assert.match(cards, /<li key=\{relationLinkKey\(link\)\}>/);
+		const index = read('lib/item-relation-index.ts');
+		assert.match(index, /const identity = relationLinkKey\(link\);/);
+	});
+
 	it('links outside websites with nofollow, noopener and noreferrer', () => {
 		const cards = read('components/item-detail/item-relations.tsx');
 		assert.match(cards, /OUTSIDE_LINK_REL = 'nofollow noopener noreferrer'/);

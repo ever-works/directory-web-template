@@ -12,6 +12,7 @@ import {
 	relationTargetSlug,
 	type ItemRelationEntry
 } from './item-relations';
+import { relationLinkKey } from './item-relation-link';
 
 /** The fields of an item the index reads. */
 export interface RelationIndexItem {
@@ -353,12 +354,6 @@ export interface RelationSection {
 	links: RelationLink[];
 }
 
-function linkIdentity(link: RelationLink): string {
-	if (link.itemSlug) return `item:${link.itemSlug}`;
-	if (link.alternativesKey) return `key:${link.alternativesKey}`;
-	return `name:${link.name.toLowerCase()}`;
-}
-
 function outgoingLink(relation: ResolvedRelation): RelationLink {
 	const link: RelationLink = { name: relation.target.name };
 	if (relation.target.itemSlug) link.itemSlug = relation.target.itemSlug;
@@ -377,7 +372,7 @@ export function itemRelationSections(index: RelationIndex, slug: string): Relati
 	const sections = new Map<RelationSectionKind, Map<string, RelationLink>>();
 	const add = (kind: RelationSectionKind, link: RelationLink) => {
 		const links = sections.get(kind) ?? new Map<string, RelationLink>();
-		const identity = linkIdentity(link);
+		const identity = relationLinkKey(link);
 		if (!links.has(identity)) links.set(identity, link);
 		sections.set(kind, links);
 	};
