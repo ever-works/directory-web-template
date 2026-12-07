@@ -180,6 +180,13 @@ describe('relations editor', () => {
 		assert.match(toggle, /onChange\(true\)\}\s+disabled=\{disabled\}\s+aria-pressed=\{value\}/);
 	});
 
+	it('slides the switch indicator under the pressed side on a right-to-left page too', () => {
+		const toggle = read('components/ui/segmented-toggle.tsx');
+		assert.match(toggle, /let indicatorOffset = 'start-\[0\.125rem\]';/);
+		assert.match(toggle, /if \(value\) \{\s*indicatorOffset = 'start-\[calc\(50%\+0\.125rem\)\]';\s*\}/);
+		assert.doesNotMatch(toggle, /'left-\[/);
+	});
+
 	it('names every remove button after the relation it removes', () => {
 		assert.match(editor, /aria-label=\{t\('REMOVE', \{ name \}\)\}/);
 	});

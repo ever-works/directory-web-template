@@ -23,6 +23,12 @@ export function SegmentedToggle({
 	className,
 	labelledBy,
 }: SegmentedToggleProps) {
+	// Logical offsets: on a right-to-left page the first button is on the right, and so is the indicator
+	let indicatorOffset = 'start-[0.125rem]';
+	if (value) {
+		indicatorOffset = 'start-[calc(50%+0.125rem)]';
+	}
+
 	return (
 		<div
 			className={cn(
@@ -50,7 +56,7 @@ export function SegmentedToggle({
 					'shadow-lg shadow-theme-primary-500/30',
 					// Spring animation with bounce effect
 					'transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]',
-					value ? 'left-[calc(50%+0.125rem)]' : 'left-[0.125rem]'
+					indicatorOffset
 				)}
 				style={{
 					width: 'calc(50% - 0.25rem)', // Fixed width calculation
