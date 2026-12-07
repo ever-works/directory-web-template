@@ -7,6 +7,7 @@ import { safeErrorResponse } from '@/lib/utils/api-error';
 import { checkAdminAuth, requireAdminSession } from '@/lib/auth/admin-guard';
 import { isItemStatus, reviewNotesRuleForUpdate, validateReviewNotes } from '@/lib/utils/review-notes';
 import { invalidateContentCaches } from '@/lib/cache-invalidation';
+import { prepareEditedRelations, RelationEditRefusedError } from '@/lib/item-relations-server';
 
 const itemRepository = new ItemRepository();
 
@@ -203,6 +204,11 @@ export async function GET(
  *                 type: string
  *                 description: "Review notes the submitter reads, trimmed. Required (minimum 10 characters after trimming) when status changes the item to 'rejected', and whenever it is sent for an item that stays rejected (no status, or status 'rejected'), as it replaces the reason; optional otherwise. Maximum 2000 characters after trimming. A blank note on an item that does not end up rejected is stored as no note."
  *                 example: "The source URL does not lead to the product described."
+ *               relations:
+ *                 type: array
+ *                 description: "Optional (spec 072): the relations the editor shows, `{ type, item }` or `{ type, name, url? }`. They replace those entries; any entry an editor cannot show (another type, an extra key) is kept as written, and an unchanged list leaves the stored value as it is. A new relation must name a published item, must not point at the item itself or repeat one, and a list may not grow past 20 (400 otherwise)."
+ *                 items:
+ *                   type: object
  *     responses:
  *       200:
  *         description: "Item updated successfully"
@@ -343,6 +349,29 @@ export async function PUT(
       updateData.review_notes = notesResult.notes;
     }
 
+    // Spec 072: the relations sent replace the ones the editor showed and the others are kept as
+    // written; an unchanged list leaves the stored value as it is. Checked against the published
+    // items before anything is written (400 when refused).
+    delete updateData.relations;
+    if (body?.relations !== undefined) {
+      const existing = await itemRepository.findById(resolvedParams.id, true);
+      if (!existing) {
+        return NextResponse.json(
+          { success: false, error: "Item not found" },
+          { status: 404 }
+        );
+      }
+      // A save that also renames the item cannot relate it to its new slug either
+      const selfSlugs = [existing.slug];
+      if (typeof body.slug === "string") {
+        selfSlugs.push(body.slug);
+      }
+      const relations = await prepareEditedRelations(body.relations, existing.relations, selfSlugs);
+      if (relations !== undefined) {
+        updateData.relations = relations;
+      }
+    }
+
     // Pass audit user context for logging
     const auditUser = session.user.id
       ? { id: session.user.id, name: session.user.name ?? session.user.email ?? undefined }
@@ -432,6 +461,9 @@ export async function PUT(
     });
 
   } catch (error) {
+    if (error instanceof RelationEditRefusedError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
     return safeErrorResponse(error, 'Failed to update item');
   }
 }

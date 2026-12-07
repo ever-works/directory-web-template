@@ -22,6 +22,8 @@ export interface FormData {
 	/** Spec 066: when a paid plan is paid for, `pay_at_start` or `pay_at_end`. */
 	paymentFlow?: string;
 	location?: ItemLocationData;
+	/** Spec 072: the relations listed in step 1; a restored draft can hold anything, so read it with `splitStoredRelations`. */
+	relations?: unknown;
 	[key: string]: unknown;
 }
 
@@ -155,7 +157,9 @@ export const TAG_CLASSES = {
 };
 
 export const STEP_CARD_CLASSES = {
-	wrapper: 'relative animate-fade-in-up',
+	// The fade-in animation keeps a transform on the card and on the navigation below it, so each one
+	// is its own layer; z-10 keeps the card's open lists (relation picker, categories) above the buttons.
+	wrapper: 'relative z-10 animate-fade-in-up',
 	background: '',
 	content: 'relative rounded-xl border border-gray-200 dark:border-white/6 bg-white dark:bg-white/3 shadow-sm p-6 md:p-8',
 	header: {

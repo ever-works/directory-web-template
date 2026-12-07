@@ -10,6 +10,8 @@ interface SegmentedToggleProps {
 	leftLabel?: React.ReactNode;
 	rightLabel?: React.ReactNode;
 	className?: string;
+	/** Id of the visible label that names the choice, read out with the group. */
+	labelledBy?: string;
 }
 
 export function SegmentedToggle({
@@ -19,7 +21,14 @@ export function SegmentedToggle({
 	leftLabel,
 	rightLabel,
 	className,
+	labelledBy,
 }: SegmentedToggleProps) {
+	// Logical offsets: on a right-to-left page the first button is on the right, and so is the indicator
+	let indicatorOffset = 'start-[0.125rem]';
+	if (value) {
+		indicatorOffset = 'start-[calc(50%+0.125rem)]';
+	}
+
 	return (
 		<div
 			className={cn(
@@ -36,6 +45,7 @@ export function SegmentedToggle({
 				className
 			)}
 			role="group"
+			aria-labelledby={labelledBy}
 		>
 			{/* Sliding indicator with enhanced animation */}
 			<div
@@ -46,7 +56,7 @@ export function SegmentedToggle({
 					'shadow-lg shadow-theme-primary-500/30',
 					// Spring animation with bounce effect
 					'transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]',
-					value ? 'left-[calc(50%+0.125rem)]' : 'left-[0.125rem]'
+					indicatorOffset
 				)}
 				style={{
 					width: 'calc(50% - 0.25rem)', // Fixed width calculation
@@ -59,6 +69,7 @@ export function SegmentedToggle({
 				type="button"
 				onClick={() => !disabled && onChange(false)}
 				disabled={disabled}
+				aria-pressed={!value}
 				className={cn(
 					'relative z-10',
 					'px-4 py-2',
@@ -86,6 +97,7 @@ export function SegmentedToggle({
 				type="button"
 				onClick={() => !disabled && onChange(true)}
 				disabled={disabled}
+				aria-pressed={value}
 				className={cn(
 					'relative z-10',
 					'px-4 py-2',

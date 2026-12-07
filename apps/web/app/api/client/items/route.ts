@@ -3,6 +3,7 @@ import { requireClientAuth, serverErrorResponse, badRequestResponse } from '@/li
 import { blockedAccountResponse } from '@/lib/utils/blocked-account';
 import { getClientItemRepository, DuplicateSourceUrlError } from '@/lib/repositories/client-item.repository';
 import { DuplicateItemError } from '@/lib/services/item-git.service';
+import { RelationEditRefusedError } from '@/lib/item-relations-server';
 import { clientItemsListQuerySchema, clientCreateItemSchema } from '@/lib/validations/client-item';
 import { ClientCreateItemResponse } from '@/lib/types/client-item';
 import { recordSubmissionPayment, withSubmissionPayments } from '@/lib/services/submission-payment.service';
@@ -193,12 +194,28 @@ export async function GET(request: NextRequest) {
  *                 type: string
  *                 enum: ["pay_at_start", "pay_at_end"]
  *                 description: "When a paid plan is paid for: before the review, or once approved (default)."
+ *               relations:
+ *                 type: array
+ *                 maxItems: 20
+ *                 description: "Optional relations (spec 072): each `{ type, item }` for a published item of this directory, or `{ type, name, url? }` for a product outside it (`url` http or https). `type` is one of alternative_to, open_source_alternative_to, competitor_of, integrates_with, built_on, fork_of, replaces."
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     type:
+ *                       type: string
+ *                     item:
+ *                       type: string
+ *                     name:
+ *                       type: string
+ *                     url:
+ *                       type: string
+ *                       format: uri
  *             required: ["name", "description", "source_url"]
  *     responses:
  *       201:
  *         description: "Item created successfully. With a paid plan, `payment.status` is `due` (pay now), `after_approval` or `paid` (the submitter's plan already covers it)."
  *       400:
- *         description: "Bad request - Invalid input"
+ *         description: "Bad request - Invalid input, or a relation the item page could not show (an item that is not published, the item itself, the same relation twice, a website that is not http or https)"
  *       401:
  *         description: "Unauthorized - Authentication required"
  *       403:
@@ -267,6 +284,10 @@ export async function POST(request: NextRequest) {
         },
         { status: 409 }
       );
+    }
+    // Spec 072: a relation the item page could not show (unknown item, itself, twice, bad website)
+    if (error instanceof RelationEditRefusedError) {
+      return badRequestResponse(error.message);
     }
     // Another request (an import, an admin create) took the slug after createAsClient picked it
     if (error instanceof DuplicateItemError) {

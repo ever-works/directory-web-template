@@ -63,6 +63,11 @@ export interface CreateItemRequest {
   status?: 'draft' | 'pending' | 'approved' | 'rejected';
   submitted_by?: string;
   location?: ItemLocationData;
+  /**
+   * Spec 072: the relations to store, either the list `prepareEditedRelations` gives or the stored
+   * value an admin write passes on as written; omitted = unchanged.
+   */
+  relations?: unknown;
 }
 
 export interface UpdateItemRequest extends Partial<CreateItemRequest> {

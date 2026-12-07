@@ -12,6 +12,7 @@ import { slugify } from '@/lib/utils/slug';
 import { getViewsPerItem } from '@/lib/db/queries/item-view.queries';
 import { findItemBySourceUrl } from '@/lib/utils/source-url';
 import { createMutex } from '@/lib/utils/mutex';
+import { prepareEditedRelations } from '@/lib/item-relations-server';
 
 /**
  * Serialises "check the link and slug, then save" for new submissions within
@@ -113,6 +114,12 @@ export class ClientItemRepository {
     // Use slug as ID for consistency with git-based storage
     const id = slug;
 
+    // Spec 072: refused with RelationEditRefusedError before anything is written
+    let relations: unknown[] | undefined;
+    if (data.relations !== undefined) {
+      relations = await prepareEditedRelations(data.relations, undefined, [slug]);
+    }
+
     // Normalize category to array or empty array
     const category = data.category
       ? Array.isArray(data.category)
@@ -133,6 +140,7 @@ export class ClientItemRepository {
       status: 'pending', // Always pending for client submissions
       submitted_by: userId,
       location: data.location,
+      relations,
     };
 
     const item = await this.itemRepository.create(createRequest);

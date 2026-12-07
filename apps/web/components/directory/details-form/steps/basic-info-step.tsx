@@ -10,6 +10,8 @@ import { LinkInput } from '../components/link-input';
 import type { Category, Tag as TagType } from '@/lib/content';
 import type { FormData } from '../validation/form-validators';
 import { LocationFields } from '@/components/directory/location-fields';
+import type { RelationTargetOption } from '@/lib/item-relations-edit';
+import { RelationsFields } from '../components/relations-fields';
 import { useCategoriesEnabled } from '@/hooks/use-categories-enabled';
 import { useTagsEnabled } from '@/hooks/use-tags-enabled';
 import {
@@ -39,6 +41,8 @@ interface BasicInfoStepProps {
 	addLink: () => void;
 	removeLink: (id: string) => void;
 	setFormData?: React.Dispatch<React.SetStateAction<FormData>>;
+	/** Spec 072: the published items a relation can point at. */
+	relationTargets?: RelationTargetOption[];
 }
 
 export function BasicInfoStep({
@@ -57,7 +61,8 @@ export function BasicInfoStep({
 	t,
 	addLink,
 	removeLink,
-	setFormData
+	setFormData,
+	relationTargets = []
 }: BasicInfoStepProps) {
 	const { categoriesEnabled } = useCategoriesEnabled();
 	const { tagsEnabled } = useTagsEnabled();
@@ -545,6 +550,17 @@ export function BasicInfoStep({
 							location={formData.location}
 							onLocationChange={(location) => {
 								setFormData((prev) => ({ ...prev, location }));
+							}}
+						/>
+					)}
+
+					{setFormData && (
+						<RelationsFields
+							relations={formData.relations}
+							itemName={formData.name}
+							options={relationTargets}
+							onChange={(relations) => {
+								setFormData((prev) => ({ ...prev, relations }));
 							}}
 						/>
 					)}

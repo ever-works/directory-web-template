@@ -18,6 +18,7 @@ import {
 import { ItemData, CreateItemRequest, UpdateItemRequest, ITEM_STATUSES } from '@/lib/types/item';
 import { useLocationSettings } from '@/hooks/use-location-settings';
 import { useTranslations } from 'next-intl';
+import { sameRelations, splitStoredRelations } from '@/lib/item-relations-edit';
 
 interface MultiStepItemFormProps {
   item?: ItemData;
@@ -103,7 +104,8 @@ export function MultiStepItemForm({
     },
     classification: {
       category: Array.isArray(item?.category) ? item.category : [],
-      tags: Array.isArray(item?.tags) ? item.tags : []
+      tags: Array.isArray(item?.tags) ? item.tags : [],
+      relations: splitStoredRelations(item?.relations).edited
     },
     location: {
       address: item?.location?.address,
@@ -243,16 +245,25 @@ export function MultiStepItemForm({
   // Form submission
   function handleFormSubmit() {
     const { review_notes: reviewNotes, ...review } = formData.review;
+    const { relations, ...classification } = formData.classification;
     const combinedData = {
       ...formData.basicInfo,
       ...formData.mediaLinks,
-      ...formData.classification,
+      ...classification,
       ...review,
       // Only that rejection sends the reason; other saves leave the stored review notes as they are
       ...(rejectionReasonRequired ? { review_notes: reviewNotes } : {}),
       // Include location data if location feature is enabled and data exists
       ...(locationEnabled && hasLocationData(formData.location) ? { location: formData.location } : {}),
     } as CreateItemRequest | UpdateItemRequest;
+
+    // Spec 072: an edit sends relations only when the editor changed them, so a save made from the
+    // copy loaded with the list never drops relations written to the data file since
+    const shownRelations = splitStoredRelations(item?.relations).edited;
+    const relationsUnchanged = mode === 'edit' && sameRelations(relations, shownRelations);
+    if (!relationsUnchanged) {
+      combinedData.relations = relations;
+    }
 
     onSubmit(combinedData);
   }
@@ -273,7 +284,8 @@ export function MultiStepItemForm({
         },
         classification: {
           category: Array.isArray(item.category) ? item.category : [],
-          tags: Array.isArray(item.tags) ? item.tags : []
+          tags: Array.isArray(item.tags) ? item.tags : [],
+          relations: splitStoredRelations(item.relations).edited
         },
         location: {
           address: item.location?.address,
@@ -294,6 +306,24 @@ export function MultiStepItemForm({
       });
     }
   }, [item, mode]);
+
+  // Spec 072: the stored relations the editor cannot show, which every save keeps as written
+  const itemRelations = item?.relations;
+  const storedRelations = useMemo(() => {
+    const split = splitStoredRelations(itemRelations);
+    return { kept: split.kept, unreadable: split.unreadable };
+  }, [itemRelations]);
+
+  const itemSlug = formData.basicInfo.slug;
+  const storedSlug = item?.slug;
+  const itemSlugs = useMemo(() => {
+    // An item renamed in this editor still has its stored slug until the save, so both are itself
+    const slugs = [itemSlug];
+    if (storedSlug) {
+      slugs.push(storedSlug);
+    }
+    return slugs;
+  }, [itemSlug, storedSlug]);
 
   const canGoNext = stepValidation[currentStep];
   const canGoPrevious = !isFirstStep && !isLoading;
@@ -344,6 +374,8 @@ export function MultiStepItemForm({
               data={formData.classification}
               onChange={updateClassification}
               onValidationChange={handleClassificationValidation}
+              itemSlugs={itemSlugs}
+              storedRelations={storedRelations}
             />
           )}
 

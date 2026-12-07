@@ -8,12 +8,15 @@ import { Select, SelectItem } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { Star, ExternalLink, Hash, Folder, Image as ImageIcon, FileText, Link as LinkIcon, MapPin, Wifi } from 'lucide-react';
+import { Star, ExternalLink, Hash, Folder, Image as ImageIcon, FileText, Link as LinkIcon, Link2, MapPin, Wifi } from 'lucide-react';
 import { ITEM_STATUSES, ItemStatus } from '@/lib/types/item';
 import { useTranslations } from 'next-intl';
 import { ItemCompanyManager } from '@/components/admin/items/item-company-manager';
 import { useCompaniesEnabled } from '@/hooks/use-companies-enabled';
 import type { LocationStepData } from './location-step';
+import type { EditedRelation } from '@/lib/item-relations-edit';
+import { useRelationTargetOptions } from '@/hooks/use-relation-target-options';
+import { RelationSummary } from '@/components/item-relations-editor/relation-summary';
 import { REJECTION_REASON_MIN_LENGTH, REVIEW_NOTES_MAX_LENGTH } from '@/lib/utils/review-notes';
 
 export interface ReviewData {
@@ -43,6 +46,7 @@ interface ReviewStepProps {
   classification: {
     category: string[];
     tags: string[];
+    relations?: EditedRelation[];
   };
   location?: LocationStepData;
 }
@@ -67,6 +71,9 @@ export function ReviewStep({
   const t = useTranslations('admin.ITEM_FORM');
   const tCompany = useTranslations('admin.ITEM_COMPANY');
   const tItems = useTranslations('admin.ADMIN_ITEMS_PAGE');
+  const tRelations = useTranslations('itemRelationsEditor');
+  const relationTargets = useRelationTargetOptions();
+  const relations = classification.relations ?? [];
   const { companiesEnabled } = useCompaniesEnabled();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touchedFields, setTouchedFields] = useState<Set<string>>(new Set());
@@ -357,6 +364,15 @@ export function ReviewStep({
                     )}
                   </div>
                 </div>
+                {relations.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Link2 className="w-4 h-4 text-gray-600 dark:text-gray-400" />
+                      <span className="text-xs font-medium text-gray-600 dark:text-gray-400">{tRelations('TITLE')}</span>
+                    </div>
+                    <RelationSummary relations={relations} options={relationTargets.data ?? []} />
+                  </div>
+                )}
               </div>
             </div>
 
