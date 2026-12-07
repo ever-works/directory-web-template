@@ -1331,6 +1331,40 @@ confirm, override, or refine.
 - **Owner.** Maintainers.
 - **Status.** open
 
+## Spec 071 — A failed subscription payment updates the right plan row
+
+### Q-071a The payment-success handler and the pre-2025 invoice shape
+
+- **Context.** Spec 071 reads a failed invoice's subscription from either Stripe shape
+  (`extractProviderSubscriptionId`). `handleSubscriptionPaymentSucceeded` still reads only
+  `parent.subscription_details.subscription` (API 2025 and later). On a webhook endpoint pinned to an
+  older API version the subscription is a top-level `subscription`, so the success handler looks the row
+  up with no subscription id and does not find it.
+- **Options.**
+  - Leave it (the SDK pins `2025-07-30.basil`, but a webhook endpoint keeps the API version it was
+    created with).
+  - Read the subscription with `extractProviderSubscriptionId` in the success handler too.
+- **Default.** **Read both shapes in the success handler, in a follow-up**, with its own test, since it
+  changes which row a paid invoice activates.
+- **Owner.** Maintainers.
+- **Status.** open
+
+### Q-071b Which subscription states pause a row on a failed payment
+
+- **Context.** A failed payment pauses an ACTIVE row only on `metadata.final_failure` or when the
+  subscription's own state is `past_due`, `unpaid` or `paused`. A Stripe invoice carries no subscription
+  state, so on Stripe the row stays ACTIVE until `customer.subscription.updated` (`past_due`) or
+  `.deleted` arrives. `mapProviderStatusToInternal` also maps Solidgate's `failed` to PAUSED.
+- **Options.**
+  - `past_due`, `unpaid`, `paused` (current).
+  - Every status `mapProviderStatusToInternal` maps to PAUSED, `failed` included.
+  - Also pause on Stripe's `next_payment_attempt: null` (no retry left).
+- **Default.** **`past_due`, `unpaid`, `paused`.** A `failed` status on a payment-failure event may be the
+  payment's own, so it would pause the row on the first attempt; the subscription event after Stripe's
+  last retry already carries the outcome.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ## How to add a question
 
 1. Pick the next available `Q-NNN…` id under the relevant spec.

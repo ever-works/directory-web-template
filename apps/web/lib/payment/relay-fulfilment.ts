@@ -31,8 +31,8 @@ export interface PlanWriteResult {
  *
  * Returns the line it logged for an acknowledged failure, `null` when the write succeeded. On a
  * non-null answer the plan handlers of `webhook-dispatch.ts` return before their emails: no plan row
- * was stored, so there is nothing to announce (review of #1278). The payment-failure handler goes on,
- * because its write looks the row up by the invoice id; see the comment there.
+ * was stored, so there is nothing to announce (review of #1278). The payment-failure handler goes on:
+ * the customer's payment failed whether or not a row is stored, so its email stays; see the comment there.
  */
 export function assertPlanWrite(result: PlanWriteResult, label: string): string | null {
 	if (result.success) return null;
