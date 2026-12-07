@@ -5,18 +5,32 @@ import { StepContainer } from '@/components/ui/multi-step-form';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { X, Plus, Hash, Folder } from 'lucide-react';
+import { X, Plus, Hash, Folder, Link2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import type { EditedRelation } from '@/lib/item-relations-edit';
+import { useRelationTargetOptions } from '@/hooks/use-relation-target-options';
+import { ItemRelationsEditor, type RelationTargetOptionsStatus } from '@/components/item-relations-editor/item-relations-editor';
 
 export interface ClassificationData {
   category: string[];
   tags: string[];
+  /** Spec 071: the stored relations the editor shows; the routes keep the others as written. */
+  relations: EditedRelation[];
+}
+
+/** What the editor cannot show of the stored relations (spec 071). */
+export interface StoredRelationsNotice {
+  keptCount: number;
+  unreadable: boolean;
 }
 
 interface ClassificationStepProps {
   data: ClassificationData;
   onChange: (data: ClassificationData) => void;
   onValidationChange: (isValid: boolean) => void;
+  /** Slug of the item being edited or created, so it cannot be related to itself. */
+  itemSlug?: string;
+  storedRelations?: StoredRelationsNotice;
 }
 
 const SUGGESTED_CATEGORIES = [
@@ -42,9 +56,20 @@ const SUGGESTED_TAGS = [
 export function ClassificationStep({
   data,
   onChange,
-  onValidationChange
+  onValidationChange,
+  itemSlug,
+  storedRelations
 }: ClassificationStepProps) {
   const t = useTranslations('admin.ITEM_FORM');
+  const tRelations = useTranslations('itemRelationsEditor');
+  const relationTargets = useRelationTargetOptions();
+  let relationTargetsStatus: RelationTargetOptionsStatus = 'ready';
+  if (relationTargets.isPending) {
+    relationTargetsStatus = 'loading';
+  }
+  if (relationTargets.isError) {
+    relationTargetsStatus = 'error';
+  }
   const [newCategory, setNewCategory] = useState('');
   const [newTag, setNewTag] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -313,6 +338,26 @@ export function ClassificationStep({
           {errors.tags && (
             <p className="text-sm text-red-600">{errors.tags}</p>
           )}
+        </div>
+
+        {/* Relations Section (spec 071) */}
+        <div className="space-y-4">
+          <div>
+            <Label className="text-sm font-medium">
+              <Link2 className="w-4 h-4 inline mr-2" />
+              {tRelations('TITLE')}
+            </Label>
+            <p className="text-xs text-gray-500 mt-1">{tRelations('HELP')}</p>
+          </div>
+          <ItemRelationsEditor
+            value={data.relations}
+            onChange={(relations) => onChange({ ...data, relations })}
+            options={relationTargets.data ?? []}
+            optionsStatus={relationTargetsStatus}
+            selfSlug={itemSlug}
+            keptCount={storedRelations?.keptCount}
+            unreadable={storedRelations?.unreadable}
+          />
         </div>
 
         {/* Tips Section */}

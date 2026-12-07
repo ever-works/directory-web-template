@@ -18,6 +18,7 @@ import {
 import { ItemData, CreateItemRequest, UpdateItemRequest, ITEM_STATUSES } from '@/lib/types/item';
 import { useLocationSettings } from '@/hooks/use-location-settings';
 import { useTranslations } from 'next-intl';
+import { splitStoredRelations } from '@/lib/item-relations-edit';
 
 interface MultiStepItemFormProps {
   item?: ItemData;
@@ -103,7 +104,8 @@ export function MultiStepItemForm({
     },
     classification: {
       category: Array.isArray(item?.category) ? item.category : [],
-      tags: Array.isArray(item?.tags) ? item.tags : []
+      tags: Array.isArray(item?.tags) ? item.tags : [],
+      relations: splitStoredRelations(item?.relations).edited
     },
     location: {
       address: item?.location?.address,
@@ -273,7 +275,8 @@ export function MultiStepItemForm({
         },
         classification: {
           category: Array.isArray(item.category) ? item.category : [],
-          tags: Array.isArray(item.tags) ? item.tags : []
+          tags: Array.isArray(item.tags) ? item.tags : [],
+          relations: splitStoredRelations(item.relations).edited
         },
         location: {
           address: item.location?.address,
@@ -294,6 +297,13 @@ export function MultiStepItemForm({
       });
     }
   }, [item, mode]);
+
+  // Spec 071: the stored relations the editor cannot show, which every save keeps as written
+  const itemRelations = item?.relations;
+  const storedRelations = useMemo(() => {
+    const split = splitStoredRelations(itemRelations);
+    return { keptCount: split.kept.length, unreadable: split.unreadable };
+  }, [itemRelations]);
 
   const canGoNext = stepValidation[currentStep];
   const canGoPrevious = !isFirstStep && !isLoading;
@@ -344,6 +354,8 @@ export function MultiStepItemForm({
               data={formData.classification}
               onChange={updateClassification}
               onValidationChange={handleClassificationValidation}
+              itemSlug={formData.basicInfo.slug}
+              storedRelations={storedRelations}
             />
           )}
 

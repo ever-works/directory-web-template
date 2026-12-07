@@ -55,6 +55,39 @@ describe('submit wizard', () => {
 	});
 });
 
+describe('admin item editor', () => {
+	it('starts from the stored relations the editor can show, in create and edit mode', () => {
+		const form = read('components/admin/items/multi-step-item-form.tsx');
+		assert.match(form, /relations: splitStoredRelations\(item\?\.relations\)\.edited/);
+		assert.match(form, /relations: splitStoredRelations\(item\.relations\)\.edited/);
+		assert.match(form, /keptCount: split\.kept\.length, unreadable: split\.unreadable/);
+		assert.match(form, /itemSlug=\{formData\.basicInfo\.slug\}\s*storedRelations=\{storedRelations\}/);
+	});
+
+	it('sends the edited relations with the rest of the classification', () => {
+		const form = read('components/admin/items/multi-step-item-form.tsx');
+		const submit = form.slice(form.indexOf('function handleFormSubmit'), form.indexOf('onSubmit(combinedData)'));
+		assert.match(submit, /\.\.\.formData\.classification,/);
+		const step = read('components/admin/items/form-steps/classification-step.tsx');
+		assert.match(step, /relations: EditedRelation\[\];/);
+		assert.match(step, /onChange=\{\(relations\) => onChange\(\{ \.\.\.data, relations \}\)\}/);
+	});
+
+	it('reads the picker items from the public route, with loading and error states', () => {
+		const step = read('components/admin/items/form-steps/classification-step.tsx');
+		assert.match(step, /const relationTargets = useRelationTargetOptions\(\);/);
+		assert.match(step, /relationTargets\.isPending[\s\S]*relationTargetsStatus = 'loading'/);
+		assert.match(step, /relationTargets\.isError[\s\S]*relationTargetsStatus = 'error'/);
+		const hook = read('hooks/use-relation-target-options.ts');
+		assert.match(hook, /\/api\/items\/relation-targets\?/);
+	});
+
+	it('lists the relations on the review step', () => {
+		const review = read('components/admin/items/form-steps/review-step.tsx');
+		assert.match(review, /<RelationSummary relations=\{relations\} options=\{relationTargets\.data \?\? \[\]\} \/>/);
+	});
+});
+
 describe('relations editor', () => {
 	const editor = read('components/item-relations-editor/item-relations-editor.tsx');
 	const picker = read('components/item-relations-editor/relation-item-picker.tsx');
