@@ -1,0 +1,25 @@
+---
+id: tasks-071-item-relations-editor
+title: Tasks 071 — Editing item relations in the submit form and the admin item editor
+sidebar_label: 071 Tasks
+---
+
+# Tasks — `071-item-relations-editor`
+
+> **Spec:** [`spec.md`](./spec.md) · **Plan:** [`plan.md`](./plan.md)
+
+- [x] **T-001** `apps/web/lib/item-relations-edit.ts`: split, add check, list check and merge (R2, R4 to R6,
+  AC-1, `lib/__tests__/item-relations-edit.spec.ts`).
+- [x] **T-002** `ItemGitService.createItem` writes the relations of a new item (R7, AC-3).
+- [x] **T-003** `POST /api/client/items` checks and stores relations (R5, R7, AC-2).
+- [x] **T-004** `POST /api/admin/items` and `PUT /api/admin/items/{id}` check, merge and store relations (R5
+  to R7, AC-2).
+- [x] **T-005** `GET /api/items/relation-targets` and `useRelationTargetOptions` (R8, AC-2).
+- [x] **T-006** `itemRelationsEditor` strings and the "Competitor of" label in all 21 locales (R10, AC-4).
+- [x] **T-007** `ItemRelationsEditor`, `RelationItemPicker`, `RelationSummary` (R1 to R4, AC-4).
+- [x] **T-008** Submit wizard: step 1 section, review step, request (R1, R7 to R9, AC-4).
+- [x] **T-009** Admin item editor: classification step, kept and unreadable notices, review step (R1, R4, R6,
+  R8, R9, AC-4).
+
+Not planned here: the submitter's edit dialog, the export and import columns (Q-070a), custom types in the
+editor.
