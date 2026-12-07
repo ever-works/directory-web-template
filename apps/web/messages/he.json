@@ -499,7 +499,7 @@
 		"COMMENTS_PLACEHOLDER": "הוסף תגובה..."
 	},
 	"itemRelations": {
-		"ALTERNATIVES_TO": "חלופות ל{name}",
+		"ALTERNATIVES_TO": "חלופות ל-{name}",
 		"ALTERNATIVE_TO": "חלופה עבור",
 		"OPEN_SOURCE_ALTERNATIVE_TO": "חלופת קוד פתוח עבור",
 		"COMPETITORS": "מתחרים",
@@ -514,13 +514,13 @@
 		"OPEN_SOURCE": "קוד פתוח",
 		"SEE_ALL_ALTERNATIVES": "כל החלופות",
 		"VISIT_WEBSITE_OF": "לאתר של {name}",
-		"PAGE_INTRO": "מוצרים בספרייה זו שרשומים כחלופות ל{name}.",
-		"VIEW_ITEM": "צפייה ב{name}",
+		"PAGE_INTRO": "מוצרים בספרייה זו שרשומים כחלופות ל-{name}.",
+		"VIEW_ITEM": "צפייה ב-{name}",
 		"INDEX_TITLE": "חלופות",
 		"INDEX_DESCRIPTION": "המוצרים והחלופות שהספרייה הזו מציגה לכל אחד מהם.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {חלופה אחת} two {שתי חלופות} other {# חלופות}}",
-		"PAGE_META_DESCRIPTION": "חלופות ל{name}: {names}.",
-		"OPEN_SOURCE_ALTERNATIVES_TO": "חלופות קוד פתוח ל{name}",
+		"PAGE_META_DESCRIPTION": "חלופות ל-{name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "חלופות קוד פתוח ל-{name}",
 		"OTHER_ALTERNATIVES": "חלופות נוספות"
 	},
 	"footer": {
