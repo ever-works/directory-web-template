@@ -90,8 +90,11 @@ export interface ItemDetailProps {
 	 * NEXT_PUBLIC_APP_URL, so the JSON-LD URLs use this when given.
 	 */
 	siteUrl?: string;
-	/** Relation cards built on the server from the directory's items (spec 070); none renders as before. */
-	relationSections?: RelationSection[];
+	/**
+	 * Relation cards built on the server from the directory's items (spec 070), streamed like the
+	 * similar items so the catalogue-wide read never blocks the first paint. None renders as before.
+	 */
+	relationSectionsPromise?: Promise<RelationSection[]>;
 }
 
 /** An absolute http(s) URL for an item image, or undefined. */
@@ -119,7 +122,7 @@ function ItemDetailContent({
 	headings = [],
 	rating,
 	siteUrl,
-	relationSections = []
+	relationSectionsPromise
 }: ItemDetailProps) {
 	const t = useTranslations();
 	const params = useParams();
@@ -135,11 +138,6 @@ function ItemDetailContent({
 	const containerWidth = useContainerWidth();
 	const isFluid = containerWidth === 'fluid';
 	const price = itemPriceFullText(meta.price);
-	// The similar-items rail is titled "Alternatives to <item>" (spec 062). When the data lists the
-	// item's alternatives, the sidebar card carries that title and the rail goes back to "Similar Products".
-	const listsAlternatives = relationSections.some((section) => section.kind === 'ALTERNATIVES');
-	let similarRailItemName: string | undefined = meta.name;
-	if (listsAlternatives) similarRailItemName = undefined;
 	// Tags without text or a usable path are left out rather than linked to `/tags/`.
 	const tagLinks = (Array.isArray(meta.tags) ? meta.tags : []).flatMap((tag) => {
 		const label = tagLabel(tag);
@@ -527,8 +525,14 @@ function ItemDetailContent({
 							</div>
 						)}
 
-						{meta.slug && (
-							<ItemRelations sections={relationSections} itemName={meta.name} itemSlug={meta.slug} />
+						{meta.slug && relationSectionsPromise && (
+							<Suspense fallback={null}>
+								<StreamedItemRelations
+									promise={relationSectionsPromise}
+									itemName={meta.name}
+									itemSlug={meta.slug}
+								/>
+							</Suspense>
 						)}
 
 						<ItemStatsSection itemSlug={meta.slug || meta.name} publishedAt={meta.updated_at} />
@@ -539,11 +543,13 @@ function ItemDetailContent({
 				    Streamed behind its own Suspense boundary so the catalogue-wide
 				    similarity scan never blocks the page's first paint. */}
 				<Suspense fallback={<SimilarProductsSkeleton />}>
-					{similarItemsPromise ? (
-						<SimilarProductsSection promise={similarItemsPromise} max={12} itemName={similarRailItemName} />
-					) : (
-						<SimilarProductsView items={meta.allItems ?? []} max={12} itemName={similarRailItemName} />
-					)}
+					<SimilarProductsSection
+						promise={similarItemsPromise}
+						fallbackItems={meta.allItems ?? []}
+						relationSectionsPromise={relationSectionsPromise}
+						max={12}
+						itemName={meta.name}
+					/>
 				</Suspense>
 			</Container>
 
@@ -565,7 +571,7 @@ export function ItemDetail({
 	headings,
 	rating,
 	siteUrl,
-	relationSections
+	relationSectionsPromise
 }: ItemDetailProps) {
 	return (
 		<Suspense fallback={<ItemDetailSkeleton />}>
@@ -577,7 +583,7 @@ export function ItemDetail({
 				headings={headings}
 				rating={rating}
 				siteUrl={siteUrl}
-				relationSections={relationSections}
+				relationSectionsPromise={relationSectionsPromise}
 			/>
 		</Suspense>
 	);
@@ -614,20 +620,53 @@ function SimilarProductsView({ items, max = 12, itemName }: { items: ItemData[];
 }
 
 /**
- * Suspense child that unwraps the streamed similar-items promise with `use()`.
+ * The rail is titled "Alternatives to <item>" (spec 062). When the data lists the item's
+ * alternatives (spec 070), the sidebar card carries that title and the rail goes back to
+ * "Similar Products".
+ */
+function similarRailItemName(itemName: string | undefined, sections: RelationSection[]): string | undefined {
+	const listsAlternatives = sections.some((section) => section.kind === 'ALTERNATIVES');
+	if (listsAlternatives) return undefined;
+	return itemName;
+}
+
+/**
+ * Suspense child that unwraps the streamed similar-items promise with `use()`, or shows the
+ * eager `fallbackItems` without one, and the relation sections that pick the rail's title.
  * Suspends only this subtree (the bottom carousel), not the whole page.
  */
 function SimilarProductsSection({
 	promise,
+	fallbackItems,
+	relationSectionsPromise,
 	max = 12,
 	itemName
 }: {
-	promise: Promise<ItemData[]>;
+	promise?: Promise<ItemData[]>;
+	fallbackItems: ItemData[];
+	relationSectionsPromise?: Promise<RelationSection[]>;
 	max?: number;
 	itemName?: string;
 }) {
-	const items = use(promise);
-	return <SimilarProductsView items={items} max={max} itemName={itemName} />;
+	let items = fallbackItems;
+	if (promise) items = use(promise);
+	let sections: RelationSection[] = [];
+	if (relationSectionsPromise) sections = use(relationSectionsPromise);
+	return <SimilarProductsView items={items} max={max} itemName={similarRailItemName(itemName, sections)} />;
+}
+
+/** Suspense child that unwraps the streamed relation sections into the sidebar cards. */
+function StreamedItemRelations({
+	promise,
+	itemName,
+	itemSlug
+}: {
+	promise: Promise<RelationSection[]>;
+	itemName: string;
+	itemSlug: string;
+}) {
+	const sections = use(promise);
+	return <ItemRelations sections={sections} itemName={itemName} itemSlug={itemSlug} />;
 }
 
 /** Lightweight skeleton shown while the similar-items rail streams in. */

@@ -22,17 +22,20 @@ function messages(locale: string): Record<string, Record<string, string>> {
 }
 
 describe('item page relation cards', () => {
-	it('loads the relation sections on the server and passes them to the detail view', () => {
+	it('streams the relation sections to the detail view without delaying the first paint', () => {
 		const page = read('app/[locale]/items/[slug]/page.tsx');
-		assert.match(page, /getItemRelationSections\(slug, locale\)/);
-		assert.match(page, /relationSections=\{relationSections\}/);
+		assert.match(page, /const relationSectionsPromise = getItemRelationSections\(slug, locale\);/);
+		assert.match(page, /relationSectionsPromise=\{relationSectionsPromise\}/);
+		const awaited = page.slice(page.indexOf('await Promise.all(['), page.indexOf('if (!item)'));
+		assert.doesNotMatch(awaited, /getItemRelationSections/, 'the item read does not wait for the relations');
 	});
 
-	it('renders the cards in the sidebar and retitles the similar rail when alternatives are listed', () => {
+	it('renders the cards in the sidebar behind Suspense and retitles the similar rail when alternatives are listed', () => {
 		const detail = read('components/item-detail/item-detail.tsx');
-		assert.match(detail, /<ItemRelations sections=\{relationSections\}/);
+		assert.match(detail, /<Suspense fallback=\{null\}>\s*<StreamedItemRelations/);
+		assert.match(detail, /const sections = use\(promise\);\s*return <ItemRelations sections=\{sections\}/);
 		assert.match(detail, /section\.kind === 'ALTERNATIVES'/);
-		assert.match(detail, /itemName=\{similarRailItemName\}/);
+		assert.match(detail, /itemName=\{similarRailItemName\(itemName, sections\)\}/);
 	});
 
 	it('links outside websites with nofollow, noopener and noreferrer', () => {

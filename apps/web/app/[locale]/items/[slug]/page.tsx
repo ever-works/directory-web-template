@@ -205,9 +205,8 @@ export default async function ItemDetails({ params }: { params: Promise<{ slug: 
 						})
 					: undefined
 			);
-		const [[item, t], relationSections] = await Promise.all([
+		const [[item, t]] = await Promise.all([
 			Promise.all([getCachedItem(slug, { lang: locale }), getTranslations('common')]),
-			getItemRelationSections(slug, locale),
 			commentsPrefetch,
 		]);
 
@@ -236,6 +235,9 @@ export default async function ItemDetails({ params }: { params: Promise<{ slug: 
 		const similarItemsPromise = getCachedSimilarItems(meta, 6, { lang: locale }).then((items) =>
 			items.flatMap((similar) => similar.item)
 		);
+		// The relation cards read the whole item list too, so they stream the same way (spec 070).
+		// The promise never rejects: a failed read gives no cards.
+		const relationSectionsPromise = getItemRelationSections(slug, locale);
 
 		const metaWithVideo = {
 			...meta,
@@ -260,7 +262,7 @@ export default async function ItemDetails({ params }: { params: Promise<{ slug: 
 							headings={headings}
 							rating={rating}
 							siteUrl={appUrl}
-							relationSections={relationSections}
+							relationSectionsPromise={relationSectionsPromise}
 						/>
 					</Container>
 				</div>
