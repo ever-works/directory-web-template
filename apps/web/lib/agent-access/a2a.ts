@@ -10,21 +10,34 @@
  *   never a Task. `SendMessage` (1.0) answers `{ message }` with 1.0 parts;
  *   `message/send` (0.3) answers the Message itself with `kind` discriminators.
  * - `A2A-Version` header (or `?A2A-Version=`): `1.0` and `0.3` are served; an
- *   empty or absent value means 0.3 (spec 3.6.2); another -> -32009.
+ *   empty or absent value means 0.3 (spec 3.6.2); another -> -32009. A version
+ *   that is named must match the send method (`SendMessage` is 1.0,
+ *   `message/send` 0.3), else -32601; with none named, the method decides, so a
+ *   1.0 client that leaves the header out still gets the 1.0 shape.
+ * - JSON-RPC 2.0 envelope: `"jsonrpc": "2.0"` is required; a request without an
+ *   `id` member is a notification (202, no body), `"id": null` is a request.
  * - What the agent does: a text part is a search query (the same ranking as the
  *   MCP `search_items` tool); a data part may name a skill explicitly:
  *   `{ "slug" }` -> get_item, `{ "query", "category", "tag", "limit" }` ->
  *   search_items, `{ "category" | "tag" | "featured", "offset", "limit" }` ->
- *   list_items. The reply holds a Markdown text part and a JSON data part (the
- *   same result object the MCP tool returns).
+ *   list_items. The reply holds a Markdown text part and, unless the request's
+ *   `acceptedOutputModes` rules JSON out, a JSON data part (the same result
+ *   object the MCP tool returns: `ItemDetail` for get_item).
  * - Streaming, tasks and push notifications are not supported: the spec's
  *   UnsupportedOperation (-32004), TaskNotFound (-32001) and
- *   PushNotificationNotSupported (-32003) errors.
+ *   PushNotificationNotSupported (-32003) errors. A message that names a
+ *   `taskId` refers to a task this agent cannot have: TaskNotFound.
  */
 
 import type { AgentDataset, DirectoryInfo, ItemDetail } from './types';
-import { filterSummaries, searchSummaries, sortSummaries } from './search';
-import { itemJsonUrl, itemMarkdownSection, renderAgentSearchMarkdown } from './agent-search';
+import { filterSummaries, sortSummaries } from './search';
+import {
+	AGENT_SEARCH_MAX_QUERY_LENGTH,
+	itemMarkdownSection,
+	quotedText,
+	renderAgentSearchMarkdown,
+	runAgentSearch
+} from './agent-search';
 
 /** A2A protocol versions served, newest first (`Major.Minor`, as in the `A2A-Version` header). */
 export const A2A_PROTOCOL_VERSIONS = ['1.0', '0.3'] as const;
@@ -191,12 +204,8 @@ function asObject(value: unknown): Record<string, unknown> {
 		: {};
 }
 
-/**
- * The protocol version a request asks for (`A2A-Version` header, else the
- * `A2A-Version` query parameter): `Major.Minor`, a patch is tolerated. Empty
- * or absent means 0.3. Null when the version is not served.
- */
-export function requestedA2aVersion(request: Request): A2aProtocolVersion | null {
+/** The `A2A-Version` a request names (header, else the query parameter), trimmed; '' when it names none. */
+function namedA2aVersion(request: Request): string {
 	let raw = request.headers.get('a2a-version');
 	if (raw === null) {
 		try {
@@ -205,7 +214,19 @@ export function requestedA2aVersion(request: Request): A2aProtocolVersion | null
 			raw = null;
 		}
 	}
-	const value = (raw ?? '').trim();
+	return (raw ?? '').trim();
+}
+
+/**
+ * The protocol version a request asks for (`A2A-Version` header, else the
+ * `A2A-Version` query parameter): `Major.Minor`, a patch is tolerated. Empty
+ * or absent means 0.3. Null when the version is not served.
+ */
+export function requestedA2aVersion(request: Request): A2aProtocolVersion | null {
+	return parseA2aVersion(namedA2aVersion(request));
+}
+
+function parseA2aVersion(value: string): A2aProtocolVersion | null {
 	if (!value) return '0.3';
 	const match = /^(\d+)\.(\d+)(?:\.\d+)?$/.exec(value);
 	if (!match) return null;
@@ -260,7 +281,8 @@ function integerField(input: Record<string, unknown>, key: string, fallback: num
 export interface A2aReply {
 	skill: A2aSkillId | null;
 	markdown: string;
-	data: Record<string, unknown>;
+	/** The data part: the MCP tool's result object (`ItemDetail` for get_item). */
+	data: object;
 }
 
 function itemMarkdown(info: DirectoryInfo, item: ItemDetail): string {
@@ -304,11 +326,12 @@ export async function answerMessage(incoming: IncomingMessage, dataset: AgentDat
 		if (!item) {
 			return {
 				skill: 'get_item',
-				markdown: `No ${info.item_name.toLowerCase()} with slug "${slug}". Search first to find valid slugs.\n`,
+				markdown: `No ${info.item_name.toLowerCase()} with slug "${quotedText(slug)}". Search first to find valid slugs.\n`,
 				data: { error: 'not_found', slug }
 			};
 		}
-		return { skill: 'get_item', markdown: itemMarkdown(info, item), data: { item, json: itemJsonUrl(info, slug) } };
+		// The MCP get_item result itself; its JSON URL is in the Markdown part (`- Details: …`).
+		return { skill: 'get_item', markdown: itemMarkdown(info, item), data: item };
 	}
 
 	const query = stringField(data, 'query') ?? (incoming.text || undefined);
@@ -321,7 +344,11 @@ export async function answerMessage(incoming: IncomingMessage, dataset: AgentDat
 		const filtered = filterSummaries(dataset.items, { category, tag, featured: data.featured === true });
 		const sorted = sortSummaries(filtered, 'featured');
 		const page = sorted.slice(offset, offset + limit);
-		const what = [category && `category "${category}"`, tag && `tag "${tag}"`, data.featured === true && 'featured']
+		const what = [
+			category && `category "${quotedText(category)}"`,
+			tag && `tag "${quotedText(tag)}"`,
+			data.featured === true && 'featured'
+		]
 			.filter(Boolean)
 			.join(', ');
 		const lines = [`# ${info.items_name}${what ? ` (${what})` : ''}`, ''];
@@ -341,8 +368,12 @@ export async function answerMessage(incoming: IncomingMessage, dataset: AgentDat
 
 	if (!query) return helpReply(info);
 	const limit = integerField(data, 'limit', 10, 1, 50);
-	const hits = searchSummaries(filterSummaries(dataset.items, { category, tag }), query.slice(0, 500));
-	const result = { query, total: hits.length, items: hits.slice(0, limit) };
+	// The ranking and the no-token rule of `/.well-known/search`, over the filtered items.
+	const result = runAgentSearch(
+		{ items: filterSummaries(dataset.items, { category, tag }) },
+		query.slice(0, AGENT_SEARCH_MAX_QUERY_LENGTH),
+		limit
+	);
 	return { skill: 'search_items', markdown: renderAgentSearchMarkdown(info, result), data: result };
 }
 
@@ -449,8 +480,14 @@ export async function handleA2aRequest(request: Request, loadDataset: () => Prom
 		return rpcError(null, A2A_ERRORS.INVALID_REQUEST, 'Batch requests are not supported', 400);
 	}
 	const rpc = asObject(message);
-	if (message === null || typeof message !== 'object' || ('jsonrpc' in rpc && rpc.jsonrpc !== '2.0')) {
-		return rpcError(null, A2A_ERRORS.INVALID_REQUEST, 'Invalid request: a JSON-RPC 2.0 object is expected', 400);
+	// JSON-RPC 2.0: "jsonrpc" MUST be exactly "2.0".
+	if (message === null || typeof message !== 'object' || rpc.jsonrpc !== '2.0') {
+		return rpcError(
+			null,
+			A2A_ERRORS.INVALID_REQUEST,
+			'Invalid request: a JSON-RPC 2.0 object with "jsonrpc": "2.0" is expected',
+			400
+		);
 	}
 	if ('id' in rpc && rpc.id !== null && typeof rpc.id !== 'string' && typeof rpc.id !== 'number') {
 		return rpcError(
@@ -460,15 +497,17 @@ export async function handleA2aRequest(request: Request, loadDataset: () => Prom
 			400
 		);
 	}
-	const hasId = typeof rpc.id === 'string' || typeof rpc.id === 'number';
-	const id: JsonRpcId = hasId ? (rpc.id as string | number) : null;
+	// A request is a message with an "id" member, null included; only its absence makes a notification.
+	const isRequest = 'id' in rpc;
+	const id: JsonRpcId = isRequest ? (rpc.id as JsonRpcId) : null;
 	if (typeof rpc.method !== 'string') {
 		return rpcError(id, A2A_ERRORS.INVALID_REQUEST, 'Invalid request: missing method', 400);
 	}
-	// A notification (no id) gets no JSON-RPC response.
-	if (!hasId) return new Response(null, { status: 202, headers: { ...A2A_CORS_HEADERS } });
+	// A notification gets no JSON-RPC response.
+	if (!isRequest) return new Response(null, { status: 202, headers: { ...A2A_CORS_HEADERS } });
 
-	const version = requestedA2aVersion(request);
+	const namedVersion = namedA2aVersion(request);
+	const version = parseA2aVersion(namedVersion);
 	if (version === null) {
 		return rpcError(
 			id,
@@ -500,11 +539,34 @@ export async function handleA2aRequest(request: Request, loadDataset: () => Prom
 	if (method !== SEND_V1 && method !== SEND_V03) {
 		return rpcError(id, A2A_ERRORS.METHOD_NOT_FOUND, `Method not found: ${method}`);
 	}
+	// Each protocol line has one send method, and the reply shape follows it. A version the request
+	// names must be that method's line (1.0 has no message/send, 0.3 no SendMessage); with none named,
+	// the method decides.
+	const methodVersion: A2aProtocolVersion = method === SEND_V1 ? '1.0' : '0.3';
+	if (namedVersion && version !== methodVersion) {
+		return rpcError(
+			id,
+			A2A_ERRORS.METHOD_NOT_FOUND,
+			`Method not found in A2A ${version}: ${method}. Use ${version === '1.0' ? SEND_V1 : SEND_V03}.`
+		);
+	}
 
 	const params = asObject(rpc.params);
 	const requestMessage = params.message;
 	if (requestMessage === null || typeof requestMessage !== 'object' || Array.isArray(requestMessage)) {
 		return rpcError(id, A2A_ERRORS.INVALID_PARAMS, 'Invalid params: "message" is required');
+	}
+	// This agent keeps no tasks, so a message that continues one names a task that does not exist.
+	const taskId = (requestMessage as Record<string, unknown>).taskId;
+	if (taskId !== undefined && taskId !== null && typeof taskId !== 'string') {
+		return rpcError(id, A2A_ERRORS.INVALID_PARAMS, 'Invalid params: "message.taskId" must be a string');
+	}
+	if (typeof taskId === 'string' && taskId.trim()) {
+		return rpcError(
+			id,
+			A2A_ERRORS.TASK_NOT_FOUND,
+			'Task not found: this agent keeps no tasks; send the message without a taskId'
+		);
 	}
 	const incoming = readIncomingMessage(requestMessage as Record<string, unknown>);
 	const includeData = wantsData(asObject(params.configuration));

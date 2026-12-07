@@ -65,13 +65,18 @@ curl -s https://<your-directory>/a2a -H 'Content-Type: application/json' -H 'A2A
 
 A text part is a search query. A data part can ask for more: `{ "slug": "<slug>" }` for one item,
 `{ "category": "<id or name>" }` (or `tag`, `featured: true`) to browse. The reply has a Markdown text
-part and a JSON data part (the same result as the MCP tool). A2A 0.3 clients send `message/send`
-(no `A2A-Version` header needed) and get the 0.3 message shape.
+part and a JSON data part (the same result as the MCP tool: for one item, the `ItemDetail` itself),
+left out when `configuration.acceptedOutputModes` names no JSON type. A2A 0.3 clients send
+`message/send` (no `A2A-Version` header needed) and get the 0.3 message shape. A request that names a
+version must use that version's method (`SendMessage` for `1.0`, `message/send` for `0.3`), else
+`-32601`. The agent keeps no tasks: a message with a `taskId` gets TaskNotFound (`-32001`).
 
 ## Agent search
 
 `GET /.well-known/search?q=<query>` (optional `limit`, 1-50) answers the best matches as Markdown:
-each with its page, website, categories, tags and JSON link. Every page advertises it in `<head>`:
+each with its page, website, categories, tags and JSON link. Only the first 500 characters of `q` are
+searched, and a query with no letter or digit matches nothing. CORS and caching are those of the Read
+API. Every page advertises it in `<head>`:
 
 ```html
 <meta name="agent:instructions" content="Use this search API to find … Results are returned in Markdown. …" />

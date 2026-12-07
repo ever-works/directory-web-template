@@ -34,7 +34,9 @@ apps/web/app/robots.ts                             Allow: /a2a
   ignore fields they do not know.
 - **Reply shape follows the method.** `SendMessage` is the 1.0 method and gets the 1.0 response
   (`{ message }`, `ROLE_AGENT`, parts without `kind`); `message/send` is the 0.3 method and gets the
-  0.3 response. The `A2A-Version` header is only validated, so a 1.0 client that forgets it still works.
+  0.3 response. A version the request names (`A2A-Version` header or query parameter) must be the
+  method's line, else `-32601`, so no client gets a shape it did not ask for; with no version named the
+  method decides, so a 1.0 client that forgets the header still works.
 - **No SDK, no state.** Like `/mcp`: a few hundred lines over the same `AgentDataset`, every reply a
   direct Message, so there is no task store. Runtime Node.js, `dynamic = 'force-dynamic'`.
 - **Search for agents.** The `/.well-known/search` + `agent:*` meta convention comes from
@@ -43,10 +45,34 @@ apps/web/app/robots.ts                             Allow: /a2a
   feature gets Cloudflare's answer at the edge instead.
 - **Routing.** `/.well-known/*` contains a dot, so the i18n proxy already skips it; `/a2a` needs the
   `a2a$` exclusion, as `/mcp` does.
+- **One HTTP policy.** `/.well-known/search` imports the Read API's CORS headers, preflight and
+  `Cache-Control` from `http.ts` instead of copying them, so a change there applies to every agent URL.
+
+## Constitution Check
+
+- [x] **I — Plugin-First** — core agent routes over the core content cache, next to the Spec 062 Read
+  API and `/mcp`; the handlers are framework-free (`Request` → `Response`) so they can move to a
+  package with the rest of `lib/agent-access/` (Q-062e). No plugin slot is needed.
+- [x] **II — TypeScript Everywhere** — all new source is TypeScript.
+- [x] **III — Spec Before Code** — this spec, plan and [tasks](./tasks.md).
+- [x] **IV — Documentation First-Class** — spec, plan, tasks, index row, `docs/log.md`,
+  `docs/features/agent-access.md`.
+- [x] **V — Performance Budget** — no client JS: four `<meta>` tags in the server-rendered `<head>`.
+  The agent routes read the memoised dataset only and touch no database.
+- [x] **VI — Latest Stable Frameworks** — no framework change.
+- [x] **VII — Reuse Before Build** — no new dependency (no A2A SDK); the ranking, dataset and HTTP
+  helpers of Spec 062 are reused.
+- [x] **VIII — No Removal Without Migration** — additive: three nullable `endpoints` fields, new routes;
+  nothing removed or renamed.
+- [x] **IX — Test Coverage Bar** — unit specs `a2a.spec.ts`, `agent-search.spec.ts` (and the OpenAPI
+  and llms.txt cases in `discovery.spec.ts`), e2e blocks in `apps/web-e2e/tests/api/agent-access.spec.ts`.
+- [x] **X — Modular Packages** — no package changes.
+
+Exceptions: none.
 
 ## Verification
 
-- `pnpm --filter @ever-works/web test:unit` (the agent-access specs: 90 tests).
+- `pnpm --filter @ever-works/web test:unit` (the agent-access specs: 113 tests after the review).
 - `apps/web-e2e/tests/api/agent-access.spec.ts` against a running site.
 - On a deployed site: the scan's checks (`/.well-known/agent-card.json`, `/.well-known/agent.json`,
   `/.well-known/search`, `<meta name="agent:endpoint">`).

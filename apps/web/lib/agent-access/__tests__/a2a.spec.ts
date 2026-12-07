@@ -150,11 +150,38 @@ describe('A2A JSON-RPC endpoint', () => {
 		const message = found.body.result.message;
 		assert.ok(message.parts[0].text.startsWith('# [Toggl](https://tools.example.com/items/toggl)'));
 		assert.ok(message.parts[0].text.includes('Track time.'));
-		assert.equal(message.parts[1].data.item.slug, 'toggl');
-		assert.equal(message.parts[1].data.json, 'https://tools.example.com/data/items/toggl.json');
+		assert.ok(message.parts[0].text.includes('https://tools.example.com/data/items/toggl.json (JSON)'));
 
 		const missing = await rpc(sendV1([{ data: { slug: 'nope' } }]));
 		assert.equal(missing.body.result.message.parts[1].data.error, 'not_found');
+	});
+
+	it('get_item data is the MCP get_item result itself (ItemDetail), in both protocol lines', async () => {
+		const detail = await fixtureDataset().getItem('toggl');
+		const v1 = (await rpc(sendV1([{ data: { slug: 'toggl' } }]))).body.result.message.parts[1].data;
+		assert.deepEqual(v1, JSON.parse(JSON.stringify(detail)));
+		assert.equal(v1.slug, 'toggl');
+		assert.equal(v1.markdown_url, 'https://tools.example.com/items/toggl.md');
+		assert.equal('item' in v1, false);
+		const v03 = (await rpc(sendV03([{ kind: 'data', data: { slug: 'toggl' } }]))).body.result.parts[1].data;
+		assert.deepEqual(v03, v1);
+	});
+
+	it('escapes caller text echoed in Markdown (category, tag, unknown slug)', async () => {
+		const listed = await rpc(sendV03([{ kind: 'data', data: { category: '[x](https://evil.example) "q"' } }]));
+		const heading = listed.body.result.parts[0].text.split('\n')[0];
+		assert.equal(heading, '# Tools (category "\\[x\\](https://evil.example) \\"q\\"")');
+		const missing = await rpc(sendV1([{ data: { slug: '<b>[x](y)' } }]));
+		assert.ok(missing.body.result.message.parts[0].text.includes('slug "\\<b\\>\\[x\\](y)"'));
+	});
+
+	it('a text with no letter or digit matches nothing rather than every item', async () => {
+		const { body } = await rpc(sendV1([{ text: '?' }]));
+		const message = body.result.message;
+		assert.deepEqual(message.metadata, { skill: 'search_items' });
+		assert.equal(message.parts[1].data.total, 0);
+		assert.deepEqual(message.parts[1].data.items, []);
+		assert.ok(message.parts[0].text.includes('No tools in Example Tools match'));
 	});
 
 	it('lists a category for a data part without a query', async () => {
@@ -198,13 +225,60 @@ describe('A2A JSON-RPC endpoint', () => {
 		assert.equal(body.error.code, -32009);
 	});
 
+	it('refuses the other protocol line’s send method when the request names a version', async () => {
+		const v03Method = await rpc(sendV03([{ kind: 'text', text: 'toggl' }]), { 'A2A-Version': '1.0' });
+		assert.equal(v03Method.body.error.code, -32601);
+		assert.ok(v03Method.body.error.message.includes('Use SendMessage'));
+		assert.equal('result' in v03Method.body, false);
+		const v1Method = await rpc(sendV1([{ text: 'toggl' }]), { 'A2A-Version': '0.3' });
+		assert.equal(v1Method.body.error.code, -32601);
+		assert.ok(v1Method.body.error.message.includes('Use message/send'));
+		const byQuery = await handleA2aRequest(
+			post(sendV03([{ kind: 'text', text: 'toggl' }]), {}, 'https://tools.example.com/a2a?A2A-Version=1.0'),
+			load
+		);
+		assert.equal(((await byQuery.json()) as Record<string, any>).error.code, -32601);
+	});
+
+	it('serves each send method in its own line, and a SendMessage that names no version as 1.0', async () => {
+		const v03 = await rpc(sendV03([{ kind: 'text', text: 'toggl' }]), { 'A2A-Version': '0.3' });
+		assert.equal(v03.body.result.kind, 'message');
+		const v1 = await rpc(sendV1([{ text: 'toggl' }]), { 'A2A-Version': '1.0.0' });
+		assert.equal(v1.body.result.message.role, 'ROLE_AGENT');
+		const unnamed = await rpc(sendV1([{ text: 'toggl' }]));
+		assert.equal(unnamed.body.result.message.role, 'ROLE_AGENT');
+	});
+
+	it('answers a message that names a task with TaskNotFound (-32001): this agent keeps no tasks', async () => {
+		const v1 = await rpc(sendV1([{ text: 'toggl' }], { taskId: 'task-1' }), { 'A2A-Version': '1.0' });
+		assert.equal(v1.body.error.code, -32001);
+		assert.equal(v1.body.id, 1);
+		const v03 = await rpc(sendV03([{ kind: 'text', text: 'toggl' }], { taskId: 'task-1' }));
+		assert.equal(v03.body.error.code, -32001);
+		assert.equal((await rpc(sendV1([{ text: 'toggl' }], { taskId: 7 }))).body.error.code, -32602);
+		// An empty taskId (a protobuf default) names no task.
+		assert.equal((await rpc(sendV1([{ text: 'toggl' }], { taskId: '' }))).body.result.message.role, 'ROLE_AGENT');
+	});
+
 	it('validates the envelope and params', async () => {
 		assert.equal((await rpc('{not json')).status, 400);
 		assert.equal((await rpc([sendV1([])])).body.error.code, -32600);
 		assert.equal((await rpc({ jsonrpc: '1.0', id: 1, method: 'SendMessage' })).body.error.code, -32600);
+		const noVersion = await rpc({ id: 1, method: 'SendMessage', params: { message: { parts: [{ text: 'x' }] } } });
+		assert.equal(noVersion.status, 400);
+		assert.equal(noVersion.body.error.code, -32600);
 		assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: {} })).body.error.code, -32602);
 		const notification = await handleA2aRequest(post({ jsonrpc: '2.0', method: 'SendMessage', params: {} }), load);
 		assert.equal(notification.status, 202);
+		assert.equal(await notification.text(), '');
+	});
+
+	it('answers a request whose id is null (it is not a notification)', async () => {
+		const request = { ...sendV1([{ text: 'toggl' }]), id: null };
+		const { status, body } = await rpc(request, { 'A2A-Version': '1.0' });
+		assert.equal(status, 200);
+		assert.equal(body.id, null);
+		assert.equal(body.result.message.parts[1].data.items[0].slug, 'toggl');
 	});
 
 	it('answers 405 to GET and 204 with CORS to OPTIONS', async () => {

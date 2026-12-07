@@ -11,6 +11,7 @@
 import type { DirectoryInfo } from './types';
 import { MCP_LATEST_PROTOCOL_VERSION, MCP_TOOL_NAMES } from './mcp';
 import { A2A_PROTOCOL_VERSIONS } from './a2a';
+import { AGENT_SEARCH_MAX_QUERY_LENGTH } from './agent-search';
 
 const nullableString = { type: ['string', 'null'] };
 const stringArray = { type: 'array', items: { type: 'string' } };
@@ -295,7 +296,13 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 					`Every page advertises it with <meta name="agent:endpoint">.`,
 				tags: ['Agents'],
 				parameters: [
-					{ name: 'q', in: 'query', required: true, schema: { type: 'string', maxLength: 500 } },
+					{
+						name: 'q',
+						in: 'query',
+						required: true,
+						description: `Search text (\`query\` is accepted too); only the first ${AGENT_SEARCH_MAX_QUERY_LENGTH} characters are used.`,
+						schema: { type: 'string' }
+					},
 					{ name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }
 				],
 				responses: {
@@ -314,7 +321,8 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 				description:
 					`Agent2Agent protocol, JSON-RPC 2.0 binding: \`SendMessage\` (protocol ${A2A_PROTOCOL_VERSIONS[0]}, ` +
 					`\`A2A-Version: 1.0\` header) and \`message/send\` (0.3). Every reply is a direct Message with a ` +
-					`Markdown text part and a JSON data part; no streaming, tasks or push notifications. ` +
+					`Markdown text part and, unless \`configuration.acceptedOutputModes\` leaves JSON out, a JSON data part; ` +
+					`no streaming, tasks or push notifications. ` +
 					`Agent Card: ${info.endpoints.agent_card}.`,
 				tags: ['Agents'],
 				requestBody: {
@@ -326,6 +334,7 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 						description: 'JSON-RPC response',
 						content: { 'application/json': { schema: { $ref: '#/components/schemas/JsonRpcMessage' } } }
 					},
+					'202': { description: 'Notification (a message without an `id` member) accepted (empty body).' },
 					'400': { description: 'Invalid JSON or JSON-RPC envelope (batches are not supported).' }
 				}
 			}

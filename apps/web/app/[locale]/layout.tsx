@@ -50,6 +50,7 @@ import {
 import { LocaleSuggestionBanner } from '@/components/i18n/locale-suggestion-banner';
 import { getBaseUrl } from '@/lib/utils/url-cleaner';
 import { buildAgentSearchMeta } from '@/lib/agent-access/agent-search';
+import { text as configText } from '@/lib/agent-access/dataset';
 import { generateHreflangAlternates } from '@/lib/seo/hreflang';
 import { DEFAULT_LOCALE } from '@/lib/constants';
 import { analyticsConfig } from '@/lib/config/config-service';
@@ -169,10 +170,12 @@ export default async function RootLayout({
 
 	// Agent search (Spec 069): the `agent:*` meta tags advertise `/.well-known/search`
 	// on every page. Same URLs as `buildDirectoryInfo()` (lib/agent-access/dataset.ts).
+	// `works.yml` values are not type-checked: `text()` reads a number as its digits and anything
+	// else that is not a string as empty, as `buildDirectoryInfo()` does, instead of throwing here.
 	const agentBase = appUrl.replace(/\/+$/, '');
 	const agentSearch = buildAgentSearchMeta({
-		name: config.company_name?.trim() || siteName,
-		items_name: config.items_name?.trim() || 'Items',
+		name: configText(config.company_name) || siteName,
+		items_name: configText(config.items_name) || 'Items',
 		endpoints: { search: `${agentBase}/.well-known/search?q={query}`, llms: `${agentBase}/llms.txt` }
 	});
 

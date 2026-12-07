@@ -77,6 +77,18 @@ describe('OpenAPI 3.1', () => {
 		assert.equal(doc.paths['/data/items/{slug}.json'].get.parameters[0].name, 'slug');
 	});
 
+	it('states the agent endpoints as they behave (Spec 069 review)', () => {
+		// q is truncated, not refused: no maxLength a generated client would enforce.
+		const q = doc.paths['/.well-known/search'].get.parameters[0];
+		assert.equal(q.schema.maxLength, undefined);
+		assert.ok(q.description.includes('first 500 characters'));
+		// /a2a answers a notification with an empty 202, as /mcp does.
+		const a2a = doc.paths['/a2a'].post;
+		assert.deepEqual(Object.keys(a2a.responses), ['200', '202', '400']);
+		assert.equal(a2a.responses['202'].content, undefined);
+		assert.ok(a2a.description.includes('unless `configuration.acceptedOutputModes` leaves JSON out'));
+	});
+
 	it('every $ref resolves to a component schema', () => {
 		const refs = JSON.stringify(doc).match(/#\/components\/schemas\/[A-Za-z]+/g) ?? [];
 		assert.ok(refs.length > 0);
