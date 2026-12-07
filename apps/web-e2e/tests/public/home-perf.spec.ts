@@ -1,5 +1,37 @@
+import fs from 'fs';
+import path from 'path';
 import { test, expect } from '@playwright/test';
 import { DiscoverPage } from '../../page-objects/public/discover.page';
+
+/**
+ * Page 1 of discover is cut at `PER_PAGE` (12, `apps/web/lib/paginate.ts`)
+ * whatever `pagination.itemsPerPage` says; a full page must show at least 10
+ * of them, a small safety margin under 12.
+ */
+const FULL_PAGE_MINIMUM = 10;
+
+/**
+ * The fewest distinct items page 1 must show. Against a full catalogue that is
+ * `FULL_PAGE_MINIMUM`. A small fixture is recognised only when the site under
+ * test is the local server that reads this checkout's content (`BASE_URL` on
+ * localhost, as in CI, where the e2e job seeds two approved items and one
+ * pending into `apps/web/.content/data`): page 1 must then show every approved
+ * seeded item, up to `FULL_PAGE_MINIMUM`. A remote `BASE_URL` never uses the
+ * checkout's content, so a seed there cannot lower the bar.
+ */
+function minItemsOnFirstPage(): number {
+	const baseUrl = process.env.BASE_URL ?? 'http://localhost:3000';
+	const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(baseUrl);
+	const data = path.resolve(__dirname, '../../../web/.content/data');
+	if (!local || !fs.existsSync(data)) return FULL_PAGE_MINIMUM;
+	let approved = 0;
+	for (const entry of fs.readdirSync(data, { withFileTypes: true })) {
+		if (!entry.isDirectory()) continue;
+		const file = path.join(data, entry.name, `${entry.name}.yml`);
+		if (fs.existsSync(file) && /^status:\s*approved\s*$/m.test(fs.readFileSync(file, 'utf8'))) approved++;
+	}
+	return approved > 0 ? Math.min(approved, FULL_PAGE_MINIMUM) : FULL_PAGE_MINIMUM;
+}
 
 /**
  * Home / discover-page performance & integrity contract — Spec 019.
@@ -25,13 +57,18 @@ test.describe('Public: Home / Discover — performance & integrity', () => {
 		await discoverPage.waitForPageReady();
 
 		// We don't hard-code the absolute item count (it grows over time).
-		// We assert it's at least the page size from `works.yml`
-		// (`pagination.itemsPerPage`), which today is 12. If `fetchItems`
-		// silently drops items due to an IO error (the symptom Spec 019
-		// closes), this falls below the threshold and the test fails loud.
-		const MIN_ITEMS_PER_PAGE = 10; // small safety margin under the 12-item config
-		const itemCount = await discoverPage.getItemCount();
-		expect(itemCount).toBeGreaterThanOrEqual(MIN_ITEMS_PER_PAGE);
+		// We assert page 1 is full, or shows every approved item of a small
+		// local fixture (see `minItemsOnFirstPage`). If `fetchItems` silently
+		// drops items due to an IO error (the symptom Spec 019 closes), this
+		// falls below the threshold and the test fails loud.
+		// Items are counted by their distinct `/items/<slug>` links: a
+		// card is one link, and other links to the same item (or the nested
+		// anchors that once split a card into several) must not count twice.
+		const hrefs = await discoverPage.itemLinks.evaluateAll((links) =>
+			links.map((link) => new URL((link as HTMLAnchorElement).href).pathname)
+		);
+		const items = new Set(hrefs.map((href) => href.replace(/\/$/, '')));
+		expect(items.size).toBeGreaterThanOrEqual(minItemsOnFirstPage());
 	});
 
 	test('home page renders an item count consistent across reloads', async ({ page }) => {
