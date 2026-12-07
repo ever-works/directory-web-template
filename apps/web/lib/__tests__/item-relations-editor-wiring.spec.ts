@@ -145,6 +145,13 @@ describe('relations editor', () => {
 		assert.match(editor, /onCommit=\{addDraft\}/);
 	});
 
+	it('marks the field at fault: the website for a website error, the name for any other', () => {
+		assert.match(editor, /const urlInvalid = error === 'ERROR_INVALID_URL';/);
+		assert.match(editor, /const nameInvalid = error !== null && !urlInvalid;/);
+		assert.match(editor, /aria-invalid=\{nameInvalid \|\| undefined\}\s*aria-describedby=\{nameDescribedBy\}/);
+		assert.match(editor, /aria-invalid=\{urlInvalid \|\| undefined\}\s*aria-describedby=\{urlDescribedBy\}/);
+	});
+
 	it('names every remove button after the relation it removes', () => {
 		assert.match(editor, /aria-label=\{t\('REMOVE', \{ name \}\)\}/);
 	});

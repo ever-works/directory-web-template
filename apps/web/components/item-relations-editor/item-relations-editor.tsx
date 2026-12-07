@@ -205,6 +205,17 @@ export function ItemRelationsEditor({
 		errorDescribedBy = ids.error;
 	}
 
+	// A website error points at the website field; every other error at the name or the picker
+	const urlInvalid = error === 'ERROR_INVALID_URL';
+	const nameInvalid = error !== null && !urlInvalid;
+	let nameDescribedBy: string | undefined;
+	let urlDescribedBy: string | undefined;
+	if (urlInvalid) {
+		urlDescribedBy = errorDescribedBy;
+	} else {
+		nameDescribedBy = errorDescribedBy;
+	}
+
 	const showItemPicker = target === 'item';
 	const optionsLoading = optionsStatus === 'loading';
 
@@ -333,8 +344,8 @@ export function ItemRelationsEditor({
 								maxLength={RELATION_TEXT_MAX_LENGTH}
 								onChange={(event) => updateDraft({ name: event.target.value })}
 								onKeyDown={addOnEnter}
-								aria-invalid={error !== null || undefined}
-								aria-describedby={errorDescribedBy}
+								aria-invalid={nameInvalid || undefined}
+								aria-describedby={nameDescribedBy}
 								className={FORM_FIELD_CLASSES.input.base}
 							/>
 						</div>
@@ -351,6 +362,8 @@ export function ItemRelationsEditor({
 								placeholder="https://"
 								onChange={(event) => updateDraft({ url: event.target.value })}
 								onKeyDown={addOnEnter}
+								aria-invalid={urlInvalid || undefined}
+								aria-describedby={urlDescribedBy}
 								className={FORM_FIELD_CLASSES.input.base}
 							/>
 						</div>
