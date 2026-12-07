@@ -51,8 +51,12 @@ a k8s deploy; this wires them into the running container.
   wrote are dropped. No value is a command-line argument, so another process
   on a shared self-hosted runner cannot read it from `ps` or
   `/proc/<pid>/cmdline` (#1244; the first version
-  used `--from-literal=KEY=<value>`, which put every value there). The Secret
-  holds the same bytes either way. With `K8S_INGRESS_HOST` set, a repository
+  used `--from-literal=KEY=<value>`, which put every value there). Each value
+  is read with `jq -r` inside command substitution (`val="$(...)"`), which
+  drops trailing newline characters: a secret that ends in a newline reaches
+  the Secret without it, and one made only of newlines is left out as empty.
+  The rest of the value is written to its file as `jq` printed it, with
+  `printf '%s'` (no newline added). With `K8S_INGRESS_HOST` set, a repository
   secret named `NEXT_PUBLIC_APP_URL` or `COOKIE_DOMAIN` is left out, so the
   value derived from the host wins instead of kubectl refusing the duplicate
   key (#1250).

@@ -85,11 +85,16 @@ A plan write in `WebhookSubscriptionService` catches its own errors and returns
 `retryable: false` is logged and the event acknowledged, as before: the event names
 a subscription row (cancel, payment failed, trial ending) or a user (new
 subscription) that does not exist, and a redelivery would meet the same answer.
-Any other failure, such as a database error, fails the dispatch, so both Stripe
-routes answer 502 and the relay does not remember the event. A retryable failure
-stops the handler before its email, which goes out on the delivery whose write
-succeeds. Until the review of #1277 the dispatcher did not read this result, so a
-failed plan write was answered 200, never retried, and its email still sent.
+Any other failure, such as a database error, or one that omits `retryable`, fails
+the dispatch, so both Stripe routes answer 502 and the relay does not remember the
+event. A failed write, retryable or not, stops the handler before its email. The
+exception is a failed payment: its write looks the row up by the invoice id, so its
+"not found" says nothing about the subscription, and the handler goes on (its
+billing issue opens only for a stored subscription). The email is attempted after
+a successful write; a send that fails is logged and the event still acknowledged
+(`reportNotificationFailure`), so that email can still be lost. Until the review of
+#1277 the dispatcher did not read this result, so a failed plan write was answered
+200, never retried, and its email still sent.
 
 ## 10. Plugin / Adapter Impact
 
