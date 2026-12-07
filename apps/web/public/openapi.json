@@ -12656,23 +12656,27 @@
 									"itemSlug": {
 										"type": "string",
 										"minLength": 1,
+										"maxLength": 251,
 										"description": "Unique item slug identifier",
 										"example": "awesome-productivity-tool"
 									},
 									"itemName": {
 										"type": "string",
 										"minLength": 1,
+										"maxLength": 300,
 										"description": "Item display name",
 										"example": "Awesome Productivity Tool"
 									},
 									"itemIconUrl": {
 										"type": "string",
 										"format": "uri",
+										"maxLength": 2048,
 										"description": "Optional item icon URL",
 										"example": "https://example.com/icons/tool.png"
 									},
 									"itemCategory": {
 										"type": "string",
+										"maxLength": 200,
 										"description": "Optional item category",
 										"example": "productivity"
 									}
