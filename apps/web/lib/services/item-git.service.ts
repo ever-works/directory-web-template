@@ -482,7 +482,10 @@ export class ItemGitService {
       }
 
       // Spec 070: an item's relations survive every admin write, as written in the data repository
-      if (Array.isArray(item.relations) && item.relations.length > 0) {
+      // (a value the site cannot read is kept too); only a missing value or an empty list gets no key.
+      const hasRelations = item.relations !== undefined && item.relations !== null;
+      const isEmptyList = Array.isArray(item.relations) && item.relations.length === 0;
+      if (hasRelations && !isEmptyList) {
         itemData.relations = item.relations;
       }
 

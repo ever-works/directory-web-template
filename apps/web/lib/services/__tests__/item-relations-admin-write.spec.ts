@@ -123,6 +123,12 @@ describe('an item relations list survives admin writes (spec 070)', () => {
 		assert.deepEqual(raw.find((item) => item.slug === 'relaybox')?.relations, RELATIONS);
 	});
 
+	it('an edit keeps a relations value the site cannot read, as written', async () => {
+		writeFile(PLAIN, yaml.stringify({ ...readYaml(PLAIN), relations: 'see the forks list' }));
+		await service.updateItem('plain', { description: 'Edited.' } as never);
+		assert.equal(readYaml(PLAIN).relations, 'see the forks list');
+	});
+
 	it('an item without relations gets no relations key', async () => {
 		await service.updateItem('plain', { description: 'Still no relations.' } as never);
 		assert.equal('relations' in readYaml(PLAIN), false);
