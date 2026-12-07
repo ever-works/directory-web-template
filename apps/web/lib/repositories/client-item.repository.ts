@@ -114,7 +114,7 @@ export class ClientItemRepository {
     // Use slug as ID for consistency with git-based storage
     const id = slug;
 
-    // Spec 071: refused with RelationEditRefusedError before anything is written
+    // Spec 072: refused with RelationEditRefusedError before anything is written
     let relations: unknown[] | undefined;
     if (data.relations !== undefined) {
       relations = await prepareEditedRelations(data.relations, undefined, slug);

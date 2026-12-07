@@ -16,7 +16,7 @@ const fetchRelationTargetOptions = async (locale: string): Promise<RelationTarge
 	return response.data.items;
 };
 
-/** The published items the admin editor's relation picker offers (spec 071), in the page's language. */
+/** The published items the admin editor's relation picker offers (spec 072), in the page's language. */
 export function useRelationTargetOptions(enabled = true) {
 	const locale = useLocale();
 	return useQuery({

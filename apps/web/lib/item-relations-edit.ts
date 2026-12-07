@@ -1,5 +1,5 @@
 /**
- * Relations as the editors write them (spec 071). The submit wizard and the admin item editor let a
+ * Relations as the editors write them (spec 072). The submit wizard and the admin item editor let a
  * person pick a relation type and a target: another item of the directory (stored as its slug) or
  * a product outside it (a name and an optional website). The server checks what they send with the
  * rules the renderer reads relations with (spec 070, `item-relations.ts`), so a saved relation is

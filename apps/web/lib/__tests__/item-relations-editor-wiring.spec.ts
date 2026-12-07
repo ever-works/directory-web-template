@@ -10,7 +10,7 @@ import {
 } from '../../components/item-relations-editor/relation-labels';
 
 /**
- * The relations editor (spec 071) is wired into the submit wizard and the admin item editor: both
+ * The relations editor (spec 072) is wired into the submit wizard and the admin item editor: both
  * show the relations the editor can write back, send the edited list with the item, and keep the
  * other stored entries out of reach. Every string it uses exists in all 21 locales.
  *

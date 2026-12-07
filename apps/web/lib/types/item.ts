@@ -64,7 +64,7 @@ export interface CreateItemRequest {
   submitted_by?: string;
   location?: ItemLocationData;
   /**
-   * Spec 071: the relations to store, either the list `prepareEditedRelations` gives or the stored
+   * Spec 072: the relations to store, either the list `prepareEditedRelations` gives or the stored
    * value an admin write passes on as written; omitted = unchanged.
    */
   relations?: unknown;

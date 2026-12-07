@@ -1,10 +1,10 @@
 ---
-id: plan-071-item-relations-editor
-title: Plan 071 — Editing item relations in the submit form and the admin item editor
-sidebar_label: 071 Plan
+id: plan-072-item-relations-editor
+title: 'Plan 072: Editing item relations in the submit form and the admin item editor'
+sidebar_label: 072 Plan
 ---
 
-# Plan — `071-item-relations-editor`
+# Plan: `072-item-relations-editor`
 
 > **Spec:** [`spec.md`](./spec.md) · **Tasks:** [`tasks.md`](./tasks.md)
 

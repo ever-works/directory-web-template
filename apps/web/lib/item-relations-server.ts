@@ -79,7 +79,7 @@ export async function getAlternativeTargets(locale: string): Promise<Alternative
 	return index.alternativeTargets();
 }
 
-/** Thrown when the relations an editor sent cannot be stored (spec 071); the routes answer 400 with its message. */
+/** Thrown when the relations an editor sent cannot be stored (spec 072); the routes answer 400 with its message. */
 export class RelationEditRefusedError extends Error {
 	readonly refusal: RelationEditError;
 
@@ -97,7 +97,7 @@ export async function getRelationItemLookup(): Promise<RelationItemLookup> {
 }
 
 /**
- * Checks the relations an editor sent for an item (spec 071) against the directory's public items.
+ * Checks the relations an editor sent for an item (spec 072) against the directory's public items.
  * Gives the `relations` value to store, or undefined when the stored value stays as it is; throws
  * {@link RelationEditRefusedError} when the list cannot be stored.
  */

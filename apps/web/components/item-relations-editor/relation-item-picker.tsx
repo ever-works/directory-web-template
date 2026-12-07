@@ -27,7 +27,7 @@ function matchingOptions(options: RelationTargetOption[], query: string): Relati
 	return matches.slice(0, MAX_VISIBLE_OPTIONS);
 }
 
-/** Search-as-you-type list of the directory's published items (spec 071). */
+/** Search-as-you-type list of the directory's published items (spec 072). */
 export function RelationItemPicker({ inputId, options, value, onChange, invalid, describedBy }: RelationItemPickerProps) {
 	const t = useTranslations('itemRelationsEditor');
 	const listId = useId();

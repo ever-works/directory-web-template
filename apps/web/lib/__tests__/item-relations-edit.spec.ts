@@ -14,7 +14,7 @@ import {
 } from '../item-relations-edit';
 
 /**
- * Relations written from the editors (spec 071): what an editor shows of a stored list, what it
+ * Relations written from the editors (spec 072): what an editor shows of a stored list, what it
  * keeps as written, and the checks the API routes apply to what it sends.
  *
  * Run with: `pnpm --filter @ever-works/web test:unit`

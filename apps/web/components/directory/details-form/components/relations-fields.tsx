@@ -15,7 +15,7 @@ interface RelationsFieldsProps {
 	onChange: (relations: EditedRelation[]) => void;
 }
 
-/** The submit wizard's relations section (spec 071), under the location fields of step 1. */
+/** The submit wizard's relations section (spec 072), under the location fields of step 1. */
 export function RelationsFields({ relations, itemName, options, onChange }: RelationsFieldsProps) {
 	const t = useTranslations('itemRelationsEditor');
 	const value = useMemo(() => splitStoredRelations(relations).edited, [relations]);

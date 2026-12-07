@@ -22,7 +22,7 @@ export interface FormData {
 	/** Spec 066: when a paid plan is paid for, `pay_at_start` or `pay_at_end`. */
 	paymentFlow?: string;
 	location?: ItemLocationData;
-	/** Spec 071: the relations listed in step 1; a restored draft can hold anything, so read it with `splitStoredRelations`. */
+	/** Spec 072: the relations listed in step 1; a restored draft can hold anything, so read it with `splitStoredRelations`. */
 	relations?: unknown;
 	[key: string]: unknown;
 }

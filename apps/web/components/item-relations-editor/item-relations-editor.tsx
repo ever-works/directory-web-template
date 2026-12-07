@@ -100,7 +100,7 @@ export interface ItemRelationsEditorProps {
 }
 
 /**
- * Lets a submitter or an admin list an item's relations (spec 071): a type, then another item of
+ * Lets a submitter or an admin list an item's relations (spec 072): a type, then another item of
  * the directory or an outside product by name and website. Each addition is checked with the rules
  * the API routes apply, so what is listed here is what the item page shows.
  */

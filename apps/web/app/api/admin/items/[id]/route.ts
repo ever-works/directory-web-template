@@ -206,7 +206,7 @@ export async function GET(
  *                 example: "The source URL does not lead to the product described."
  *               relations:
  *                 type: array
- *                 description: "Optional (spec 071): the relations the editor shows, `{ type, item }` or `{ type, name, url? }`. They replace those entries; any entry an editor cannot show (another type, an extra key) is kept as written, and an unchanged list leaves the stored value as it is. A new relation must name a published item, must not point at the item itself or repeat one, and a list may not grow past 20 (400 otherwise)."
+ *                 description: "Optional (spec 072): the relations the editor shows, `{ type, item }` or `{ type, name, url? }`. They replace those entries; any entry an editor cannot show (another type, an extra key) is kept as written, and an unchanged list leaves the stored value as it is. A new relation must name a published item, must not point at the item itself or repeat one, and a list may not grow past 20 (400 otherwise)."
  *                 items:
  *                   type: object
  *     responses:
@@ -349,7 +349,7 @@ export async function PUT(
       updateData.review_notes = notesResult.notes;
     }
 
-    // Spec 071: the relations sent replace the ones the editor showed and the others are kept as
+    // Spec 072: the relations sent replace the ones the editor showed and the others are kept as
     // written; an unchanged list leaves the stored value as it is. Checked against the published
     // items before anything is written (400 when refused).
     delete updateData.relations;

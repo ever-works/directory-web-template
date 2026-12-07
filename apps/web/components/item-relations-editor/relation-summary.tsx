@@ -10,7 +10,7 @@ interface RelationSummaryProps {
 	options: readonly RelationTargetOption[];
 }
 
-/** Read-only list of the relations about to be saved, for the review steps (spec 071). */
+/** Read-only list of the relations about to be saved, for the review steps (spec 072). */
 export function RelationSummary({ relations, options }: RelationSummaryProps) {
 	const t = useTranslations('itemRelations');
 	const readName = useMemo(() => createRelationNameReader(options), [options]);

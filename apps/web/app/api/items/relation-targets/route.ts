@@ -5,7 +5,7 @@ import { isSupportedLocale } from '@/lib/i18n/locale-names';
 import { toRelationTargetOptions, type RelationTargetOption } from '@/lib/item-relations-edit';
 
 /**
- * The items the admin editor's relation picker offers (spec 071): the published items, slug and
+ * The items the admin editor's relation picker offers (spec 072): the published items, slug and
  * name only, by name. The same public list the item page resolves relations against, so a picked
  * item is one the page can link to. Every slug and name here is already public (listing pages,
  * `/items.json`).

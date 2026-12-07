@@ -1,10 +1,10 @@
 ---
-id: spec-071-item-relations-editor
-title: Spec 071 — Editing item relations in the submit form and the admin item editor
-sidebar_label: 071 Relations editor
+id: spec-072-item-relations-editor
+title: 'Spec 072: Editing item relations in the submit form and the admin item editor'
+sidebar_label: 072 Relations editor
 ---
 
-# Feature spec — `071-item-relations-editor`
+# Feature spec: `072-item-relations-editor`
 
 > **Status:** in-progress · **Builds on:** [spec 070](../070-item-relations/spec.md) · **Code:**
 > `apps/web/lib/item-relations-edit.ts`, `apps/web/lib/item-relations-server.ts`,

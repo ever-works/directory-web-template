@@ -298,7 +298,7 @@ export function MultiStepItemForm({
     }
   }, [item, mode]);
 
-  // Spec 071: the stored relations the editor cannot show, which every save keeps as written
+  // Spec 072: the stored relations the editor cannot show, which every save keeps as written
   const itemRelations = item?.relations;
   const storedRelations = useMemo(() => {
     const split = splitStoredRelations(itemRelations);

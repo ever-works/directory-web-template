@@ -14,11 +14,11 @@ import { ItemRelationsEditor, type RelationTargetOptionsStatus } from '@/compone
 export interface ClassificationData {
   category: string[];
   tags: string[];
-  /** Spec 071: the stored relations the editor shows; the routes keep the others as written. */
+  /** Spec 072: the stored relations the editor shows; the routes keep the others as written. */
   relations: EditedRelation[];
 }
 
-/** What the editor cannot show of the stored relations (spec 071). */
+/** What the editor cannot show of the stored relations (spec 072). */
 export interface StoredRelationsNotice {
   keptCount: number;
   unreadable: boolean;
@@ -340,7 +340,7 @@ export function ClassificationStep({
           )}
         </div>
 
-        {/* Relations Section (spec 071) */}
+        {/* Relations Section (spec 072) */}
         <div className="space-y-4">
           <div>
             <Label className="text-sm font-medium">

@@ -382,7 +382,7 @@ export async function GET(request: NextRequest) {
  *               relations:
  *                 type: array
  *                 maxItems: 20
- *                 description: "Optional relations (spec 071): `{ type, item }` for a published item of this directory, or `{ type, name, url? }` for a product outside it. A relation the item page could not show answers 400."
+ *                 description: "Optional relations (spec 072): `{ type, item }` for a published item of this directory, or `{ type, name, url? }` for a product outside it. A relation the item page could not show answers 400."
  *                 items:
  *                   type: object
  *                 example: [{ "type": "alternative_to", "item": "taskmill" }, { "type": "integrates_with", "name": "Relaybox", "url": "https://relaybox.example.com" }]
@@ -534,7 +534,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Spec 071: checked against the published items before anything is written (400 when refused)
+    // Spec 072: checked against the published items before anything is written (400 when refused)
     let relations: unknown[] | undefined;
     if (sentRelations !== undefined) {
       relations = await prepareEditedRelations(sentRelations, undefined, slug);

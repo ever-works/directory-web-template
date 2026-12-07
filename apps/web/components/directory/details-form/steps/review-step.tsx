@@ -12,7 +12,7 @@ import { RelationSummary } from '@/components/item-relations-editor/relation-sum
 interface ReviewStepProps {
 	formData: FormData;
 	t: (key: string, values?: Record<string, unknown>) => string;
-	/** Spec 071: names the items the relations point at. */
+	/** Spec 072: names the items the relations point at. */
 	relationTargets?: RelationTargetOption[];
 }
 

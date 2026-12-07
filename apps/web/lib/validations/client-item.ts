@@ -121,7 +121,7 @@ export const clientCreateItemSchema = z.object({
   // A request without them is a free submission, as before.
   plan: z.enum(PaymentPlan).optional(),
   payment_flow: z.enum(PaymentFlow).optional(),
-  // Spec 071: checked by `checkEditedRelations` once the item's slug is known, with the rules the
+  // Spec 072: checked by `checkEditedRelations` once the item's slug is known, with the rules the
   // item page reads relations with. A request without it stores no relations, as before.
   relations: z.unknown().optional(),
 });

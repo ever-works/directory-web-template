@@ -41,7 +41,7 @@ interface BasicInfoStepProps {
 	addLink: () => void;
 	removeLink: (id: string) => void;
 	setFormData?: React.Dispatch<React.SetStateAction<FormData>>;
-	/** Spec 071: the published items a relation can point at. */
+	/** Spec 072: the published items a relation can point at. */
 	relationTargets?: RelationTargetOption[];
 }
 

@@ -74,7 +74,7 @@ export function SubmitFormClient({ initialData, locale }: SubmitFormClientProps)
         ...(data.location ? { location: data.location } : {}),
         ...getSubmissionPlanFields(data.selectedPlan, data.paymentFlow),
       };
-      // Spec 071: only the relations the editor can show are sent; a restored draft can hold anything
+      // Spec 072: only the relations the editor can show are sent; a restored draft can hold anything
       const relations = splitStoredRelations(data.relations).edited;
       if (relations.length > 0) {
         payload.relations = relations;

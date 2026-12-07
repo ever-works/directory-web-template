@@ -602,7 +602,7 @@ export class ItemGitService {
       submitted_by: data.submitted_by || 'anonymous',
       submitted_at: formatDateForYaml(),
       location: data.location,
-      relations: data.relations, // Spec 071: written only when the list has entries
+      relations: data.relations, // Spec 072: written only when the list has entries
     };
 
     try {

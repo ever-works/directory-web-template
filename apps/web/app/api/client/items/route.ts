@@ -197,7 +197,7 @@ export async function GET(request: NextRequest) {
  *               relations:
  *                 type: array
  *                 maxItems: 20
- *                 description: "Optional relations (spec 071): each `{ type, item }` for a published item of this directory, or `{ type, name, url? }` for a product outside it (`url` http or https). `type` is one of alternative_to, open_source_alternative_to, competitor_of, integrates_with, built_on, fork_of, replaces."
+ *                 description: "Optional relations (spec 072): each `{ type, item }` for a published item of this directory, or `{ type, name, url? }` for a product outside it (`url` http or https). `type` is one of alternative_to, open_source_alternative_to, competitor_of, integrates_with, built_on, fork_of, replaces."
  *                 items:
  *                   type: object
  *                   properties:
@@ -285,7 +285,7 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
-    // Spec 071: a relation the item page could not show (unknown item, itself, twice, bad website)
+    // Spec 072: a relation the item page could not show (unknown item, itself, twice, bad website)
     if (error instanceof RelationEditRefusedError) {
       return badRequestResponse(error.message);
     }

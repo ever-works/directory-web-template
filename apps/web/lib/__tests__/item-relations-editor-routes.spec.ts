@@ -5,7 +5,7 @@ import { beforeEach, describe, it } from 'node:test';
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
- * Spec 071: the submit route and the admin create and update routes take the relations an editor
+ * Spec 072: the submit route and the admin create and update routes take the relations an editor
  * sends, check them against the published items with the renderer's rules, and answer 400 before
  * anything is written when one cannot be shown. An admin update keeps the entries the editor did
  * not show, and an unchanged list leaves the stored value as it is. The admin picker reads the

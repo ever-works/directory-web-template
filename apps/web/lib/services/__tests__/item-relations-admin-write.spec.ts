@@ -136,7 +136,7 @@ describe('an item relations list survives admin writes (spec 070)', () => {
 	});
 });
 
-describe('relations written from an editor (spec 071)', () => {
+describe('relations written from an editor (spec 072)', () => {
 	const BASE = {
 		name: 'Taskmill',
 		slug: 'taskmill',
