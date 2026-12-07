@@ -18,7 +18,7 @@ import {
 import { ItemData, CreateItemRequest, UpdateItemRequest, ITEM_STATUSES } from '@/lib/types/item';
 import { useLocationSettings } from '@/hooks/use-location-settings';
 import { useTranslations } from 'next-intl';
-import { splitStoredRelations } from '@/lib/item-relations-edit';
+import { sameRelations, splitStoredRelations } from '@/lib/item-relations-edit';
 
 interface MultiStepItemFormProps {
   item?: ItemData;
@@ -245,16 +245,25 @@ export function MultiStepItemForm({
   // Form submission
   function handleFormSubmit() {
     const { review_notes: reviewNotes, ...review } = formData.review;
+    const { relations, ...classification } = formData.classification;
     const combinedData = {
       ...formData.basicInfo,
       ...formData.mediaLinks,
-      ...formData.classification,
+      ...classification,
       ...review,
       // Only that rejection sends the reason; other saves leave the stored review notes as they are
       ...(rejectionReasonRequired ? { review_notes: reviewNotes } : {}),
       // Include location data if location feature is enabled and data exists
       ...(locationEnabled && hasLocationData(formData.location) ? { location: formData.location } : {}),
     } as CreateItemRequest | UpdateItemRequest;
+
+    // Spec 072: an edit sends relations only when the editor changed them, so a save made from the
+    // copy loaded with the list never drops relations written to the data file since
+    const shownRelations = splitStoredRelations(item?.relations).edited;
+    const relationsUnchanged = mode === 'edit' && sameRelations(relations, shownRelations);
+    if (!relationsUnchanged) {
+      combinedData.relations = relations;
+    }
 
     onSubmit(combinedData);
   }

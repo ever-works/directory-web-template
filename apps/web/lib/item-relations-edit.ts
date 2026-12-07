@@ -234,7 +234,8 @@ function relationText(relation: EditedRelation): string {
 	return JSON.stringify(toStoredRelation(relation));
 }
 
-function sameRelations(left: readonly EditedRelation[], right: readonly EditedRelation[]): boolean {
+/** Whether two edited lists hold the same relations in the same order, as they would be written. */
+export function sameRelations(left: readonly EditedRelation[], right: readonly EditedRelation[]): boolean {
 	if (left.length !== right.length) return false;
 	return left.every((relation, index) => relationText(relation) === relationText(right[index]));
 }

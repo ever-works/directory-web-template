@@ -72,10 +72,15 @@ describe('admin item editor', () => {
 		assert.match(form, /itemSlug=\{formData\.basicInfo\.slug\}\s*storedRelations=\{storedRelations\}/);
 	});
 
-	it('sends the edited relations with the rest of the classification', () => {
+	it('sends the relations on a create, and on an edit only when the editor changed them', () => {
 		const form = read('components/admin/items/multi-step-item-form.tsx');
 		const submit = form.slice(form.indexOf('function handleFormSubmit'), form.indexOf('onSubmit(combinedData)'));
-		assert.match(submit, /\.\.\.formData\.classification,/);
+		assert.match(submit, /const \{ relations, \.\.\.classification \} = formData\.classification;/);
+		assert.match(submit, /\.\.\.classification,/);
+		assert.doesNotMatch(submit, /\.\.\.formData\.classification/, 'an unchanged list is not sent on an edit');
+		assert.match(submit, /const shownRelations = splitStoredRelations\(item\?\.relations\)\.edited;/);
+		assert.match(submit, /mode === 'edit' && sameRelations\(relations, shownRelations\)/);
+		assert.match(submit, /if \(!relationsUnchanged\) \{\s*combinedData\.relations = relations;\s*\}/);
 		const step = read('components/admin/items/form-steps/classification-step.tsx');
 		assert.match(step, /relations: EditedRelation\[\];/);
 		assert.match(step, /onChange=\{\(relations\) => onChange\(\{ \.\.\.data, relations \}\)\}/);
