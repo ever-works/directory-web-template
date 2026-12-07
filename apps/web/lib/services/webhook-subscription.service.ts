@@ -14,6 +14,7 @@ import {
 import { PaymentPlan, PaymentProvider } from '@/lib/constants';
 import { convertCentsToDecimal, convertNumberToDate, WebhookEventType } from '@/lib/payment/types/payment-types';
 import { toStoredAmount, updatedSubscriptionAmount } from '@/lib/payment/stored-amount';
+import { extractProviderSubscriptionId, readField } from '@/lib/payment/stripe-payload-refs';
 
 /**
  * The raw (pre-`formatData`) layout the service reads, for providers that adapt their events to it
@@ -185,6 +186,36 @@ function failure(message: string, error: unknown): WebhookProcessingResult {
 		error: error instanceof Error ? error.message : 'Unknown error',
 		retryable: !(error instanceof WebhookTargetMissingError)
 	};
+}
+
+/**
+ * Subscription states that pause an ACTIVE row on a failed payment: the ones `mapProviderStatusToInternal`
+ * maps to PAUSED, less Solidgate's `failed`. On a payment-failure event a `failed` status may be the
+ * payment's own, and reading it as the subscription's would pause the row on the first failed attempt
+ * instead of leaving it ACTIVE while the provider retries.
+ */
+const OVERDUE_SUBSCRIPTION_STATES: ReadonlySet<string> = new Set(['past_due', 'unpaid', 'paused']);
+
+/**
+ * The subscription's own state on a failed-payment event, or `undefined` when the event does not
+ * carry it (#1285).
+ *
+ * An invoice (Stripe's `object: 'invoice'`, or any payload that names its subscription) has a `status`
+ * of its own (`open`, `uncollectible`, ...), which says nothing about the subscription; only an
+ * expanded subscription object on it carries the subscription's state. Stripe never expands one in a
+ * webhook, so a Stripe `invoice.payment_failed` gives none. Any other payload (not an invoice and
+ * naming no subscription: a Polar or Solidgate subscription event) is the subscription itself, and its
+ * `status` is the state.
+ */
+function subscriptionStateOfFailedPayment(data: unknown): string | undefined {
+	const parentDetails = readField(readField(data, 'parent'), 'subscription_details');
+	for (const reference of [readField(data, 'subscription'), readField(parentDetails, 'subscription')]) {
+		const expanded = readField(reference, 'status');
+		if (typeof expanded === 'string' && expanded) return expanded;
+	}
+	if (readField(data, 'object') === 'invoice' || extractProviderSubscriptionId(data)) return undefined;
+	const own = readField(data, 'status');
+	return typeof own === 'string' && own ? own : undefined;
 }
 
 export class WebhookSubscriptionService {
@@ -546,71 +577,92 @@ export class WebhookSubscriptionService {
 	/**
 	 * Process subscription payment failed webhook
 	 * Updates subscription status and handles retry logic
+	 *
+	 * The row is looked up by the subscription the event names (#1285). A Stripe `invoice.payment_failed`
+	 * carries the invoice, whose `id` is the invoice id (`in_…`); its subscription is
+	 * `parent.subscription_details.subscription` (Stripe API 2025 and later) or `subscription` (earlier
+	 * versions), read by `extractProviderSubscriptionId`, as the billing issue does. LemonSqueezy's
+	 * adapter sets the first. When the payload names no subscription its own `id` is used, as before: for
+	 * a Polar or Solidgate subscription event that is the subscription id; for a Stripe invoice that names
+	 * no subscription (a one-off invoice) it is the invoice id, which normally matches no row (not found).
+	 *
+	 * The status rule (`failedPaymentStatus`) never moves a row to ACTIVE. A status change is written
+	 * with `updateSubscriptionIfStatus`, only while the row still holds the status the rule read.
 	 */
 	async handleSubscriptionPaymentFailed(
 		data: any,
 		options: SubscriptionWriteOptions = {}
 	): Promise<WebhookProcessingResult> {
 		const response = formatData(data, this.paymentProvider);
+		const providerSubscriptionId = extractProviderSubscriptionId(data) ?? response.subscriptionId;
 		try {
-			console.log(`🔄 Processing subscription payment failed: ${data.subscriptionId}`);
+			console.log(`🔄 Processing subscription payment failed: ${providerSubscriptionId}`);
 
 			// Find existing subscription
 			const existingSubscription = await queries.getSubscriptionByProviderSubscriptionId(
 				this.paymentProvider,
-				response.subscriptionId
+				providerSubscriptionId
 			);
 
 			// A failed payment never creates a row; with `createIfMissing: false` (LemonSqueezy) a missing
 			// one is not an error either: no retry can make it appear (spec 060 R15).
 			if (!existingSubscription && options.createIfMissing === false) {
 				console.log(
-					`⚠️ Subscription ${response.subscriptionId} not found for payment failure; nothing to update`
+					`⚠️ Subscription ${providerSubscriptionId} not found for payment failure; nothing to update`
 				);
 				return { success: true, message: 'Subscription not found; nothing to update' };
 			}
 
 			if (!existingSubscription) {
-				throw new WebhookTargetMissingError(`Subscription not found: ${data.subscriptionId}`);
+				throw new WebhookTargetMissingError(`Subscription not found: ${providerSubscriptionId}`);
 			}
 
 			const previousStatus = existingSubscription.status;
 			const failureReason = response.metadata?.failure_reason || 'Payment failed';
+			const newStatus = this.failedPaymentStatus(previousStatus, data);
 
-			// Determine new status based on failure context
-			let newStatus: SubscriptionStatusValues = SubscriptionStatus.ACTIVE; // Keep active for retry attempts
-
-			// If this is a final failure or subscription should be paused
-			if (data.metadata?.final_failure || data.status === 'past_due') {
-				newStatus = SubscriptionStatus.PAUSED;
+			// A status change is written only while the row still holds the status it was decided from
+			// (compare-and-set), so a cancellation stored between the read and this write keeps its
+			// CANCELLED. An unchanged status is not written at all, so this event cannot put back a status
+			// that a subscription event stored after the read.
+			const statusChange = newStatus !== previousStatus;
+			let updatedSubscription = statusChange
+				? await queries.updateSubscriptionIfStatus(existingSubscription.id, previousStatus, {
+						status: newStatus,
+						updatedAt: new Date()
+					})
+				: null;
+			const statusApplied = updatedSubscription !== null;
+			if (statusChange && !statusApplied) {
+				console.warn(
+					`⚠️ Subscription ${providerSubscriptionId} is no longer ${previousStatus}; the payment failure leaves its status as stored`
+				);
 			}
 
-			const updateData = {
-				status: newStatus,
+			updatedSubscription ??= await queries.updateSubscription(existingSubscription.id, {
 				updatedAt: new Date()
-			};
-
-			const updatedSubscription = await queries.updateSubscription(existingSubscription.id, updateData);
+			});
 
 			if (!updatedSubscription) {
 				throw new Error('Failed to update subscription after payment failure');
 			}
 
-			// Log payment failure
+			// Log payment failure: the status change this event made, none when it left the status as stored.
 			await queries.logSubscriptionChange(
 				existingSubscription.id,
 				'payment_failed',
-				previousStatus,
-				newStatus,
+				statusApplied ? previousStatus : updatedSubscription.status,
+				updatedSubscription.status,
 				existingSubscription.planId,
 				existingSubscription.planId,
 				failureReason,
 				{
-					provider: data.paymentProvider,
+					provider: response.paymentProvider,
 					webhookEvent: WebhookEventType.SUBSCRIPTION_PAYMENT_FAILED,
-					providerSubscriptionId: data.subscriptionId,
+					providerSubscriptionId,
 					failureReason,
-					retryAttempt: data.metadata?.retry_attempt || 1
+					// Stripe counts the attempts on the invoice (`attempt_count`).
+					retryAttempt: data.metadata?.retry_attempt || data.attempt_count || 1
 				}
 			);
 
@@ -759,6 +811,27 @@ export class WebhookSubscriptionService {
 		// If no user found, this might be a new customer
 		console.warn(`⚠️ User not found for customer: ${data.customerId}`);
 		return null;
+	}
+
+	/**
+	 * The status a failed payment leaves a stored row in (#1285).
+	 *
+	 * - A row that is not ACTIVE keeps its status. A failed payment never grants access back: before,
+	 *   every failure that was not a final one wrote ACTIVE, so an invoice event could reactivate a
+	 *   PAUSED, CANCELLED, EXPIRED or PENDING row.
+	 * - An ACTIVE row is PAUSED when the event marks the final attempt (`metadata.final_failure`) or
+	 *   when the subscription's own state is overdue or paused (`OVERDUE_SUBSCRIPTION_STATES`). The
+	 *   invoice's own `status` is never read as that state (`subscriptionStateOfFailedPayment`).
+	 * - Otherwise an ACTIVE row stays ACTIVE: the provider retries the payment, and the subscription
+	 *   events that follow (Stripe's `customer.subscription.updated` to `past_due`, `.deleted`) carry
+	 *   the outcome, which `handleSubscriptionUpdated` and `handleSubscriptionCancelled` store.
+	 */
+	private failedPaymentStatus(storedStatus: string, data: unknown): string {
+		if (storedStatus !== SubscriptionStatus.ACTIVE) return storedStatus;
+		const finalFailure = readField(readField(data, 'metadata'), 'final_failure');
+		const state = subscriptionStateOfFailedPayment(data)?.toLowerCase();
+		const overdue = !!state && OVERDUE_SUBSCRIPTION_STATES.has(state);
+		return finalFailure || overdue ? SubscriptionStatus.PAUSED : SubscriptionStatus.ACTIVE;
 	}
 
 	/**
