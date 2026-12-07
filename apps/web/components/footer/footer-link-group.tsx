@@ -1,4 +1,5 @@
 import { Link } from "@/i18n/navigation";
+import { isRootFilePath } from "@/lib/utils/footer-utils";
 
 export function FooterLinkGroup({
   links,
@@ -19,14 +20,9 @@ export function FooterLinkGroup({
         {categoryLabel}
       </h4>
       <ul className="space-y-2">
-        {links.map((link, _index) => (
-          <li key={link.href}>
-            <Link
-              href={link.href}
-              target={link.target}
-              rel={link.rel || (link.isExternal ? "noopener noreferrer" : undefined)}
-              className="group inline-flex items-center text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors duration-200"
-            >
+        {links.map((link) => {
+          const content = (
+            <>
               <span className="text-xs">{link.label}</span>
               {link.isExternal && (
                 <svg
@@ -44,9 +40,25 @@ export function FooterLinkGroup({
                   />
                 </svg>
               )}
-            </Link>
-          </li>
-        ))}
+            </>
+          );
+          const linkProps = {
+            href: link.href,
+            target: link.target,
+            rel: link.rel || (link.isExternal ? "noopener noreferrer" : undefined),
+            className:
+              "group inline-flex items-center text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors duration-200",
+          };
+          return (
+            <li key={link.href}>
+              {isRootFilePath(link.href) ? (
+                <a {...linkProps}>{content}</a>
+              ) : (
+                <Link {...linkProps}>{content}</Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

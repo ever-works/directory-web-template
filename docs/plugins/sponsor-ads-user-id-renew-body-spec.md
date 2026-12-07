@@ -157,7 +157,7 @@ exports only `POST`. The handler combines:
 
 | Route                                            | Body-parse contract                                | Validation chain                                                  | Outer catch                                                       |
 | ------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `POST /api/sponsor-ads/user/[id]/renew` (this)   | **Swallow-and-continue** (`try { ... } catch {}`)  | State-machine whitelist + `validateRedirectUrl` × 2 + provider switch | **Single-message** 500 `'Failed to create renewal checkout session'` |
+| `POST /api/sponsor-ads/user/[id]/renew` (this)   | **Swallow-and-continue** (`try { ... } catch {}`)  | `sponsorAdRenewalCheckoutDecision` gate (409 for an active ad that stores a subscription, 400 when not renewable) + `validateRedirectUrl` × 2 + provider switch | **Single-message** 500 `'Failed to create renewal checkout session'` |
 | `POST /api/sponsor-ads/user/[id]/cancel`         | Silent-coalesce-to-{} (`...catch(() => ({})) ?? {}`) | Conditional Zod `.omit({ id: true }).safeParse(body)`              | THREE-branch (404 / 400 / 500) outer catch                         |
 
 ## How the spec walks its scenario tree

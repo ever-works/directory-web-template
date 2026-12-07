@@ -32,6 +32,7 @@ export default function robots(): MetadataRoute.Robots {
 		'/items.json',
 		// Feeds (RSS 2.0, Atom 1.0, JSON Feed 1.1).
 		'/rss.xml',
+		'/feed.xml',
 		'/atom.xml',
 		'/feed.json',
 		// Markdown mirrors of every public page (per https://llmstxt.org and

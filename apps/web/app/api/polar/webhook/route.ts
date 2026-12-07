@@ -41,6 +41,7 @@ const WEBHOOK_ID_HEADER = 'webhook-id';
  *                   "subscription.updated",
  *                   "subscription.canceled",
  *                   "subscription.revoked",
+ *                   "order.paid",
  *                   "invoice.paid",
  *                   "invoice.payment_failed"
  *                 ]

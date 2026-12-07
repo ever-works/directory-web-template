@@ -276,7 +276,7 @@ const response = await fetch("/api/sponsor-ads/user/ad-123/cancel", {
 
 ### POST `/api/sponsor-ads/user/{id}/renew`
 
-Creates a checkout session (a new subscription) to renew an expired sponsor ad, or an active one that stores no `subscriptionId` (approved by an admin without payment). An active ad that stores a subscription already renews through it every cycle, so the request is refused with `409` and no checkout is created: a renewal would start a second subscription while the first keeps billing (T-2960). Any other status gets `400`. Rule: `sponsorAdRenewalCheckoutDecision` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
+Creates a checkout session (a new subscription) to renew an expired sponsor ad, or an active one that stores no `subscriptionId` (approved by an admin without payment). On Stripe and Polar, a checkout opened before that approval and paid after it stores its subscription on the ad (T-2970). On LemonSqueezy it does not, because the buyer can write the checkout's custom data: the subscription is only logged with the ad, so an active ad without `subscriptionId` may still have a paid LemonSqueezy subscription. That subscription does not renew the ad, `POST /api/sponsor-ads/user/{id}/cancel` does not stop it (cancel it in LemonSqueezy), and the ad stays eligible for Renew. An active ad that stores a subscription already renews through it every cycle, so the request is refused with `409` and no checkout is created: a renewal would start a second subscription while the first keeps billing (T-2960). Any other status gets `400`. Rule: `sponsorAdRenewalCheckoutDecision` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`.
 
 **Request**
 

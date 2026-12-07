@@ -70,7 +70,7 @@ The shape of `data` depends on the Platform API response -- it typically include
 When `PLATFORM_API_URL` is not set, the endpoint returns a `200` status with `featureDisabled: true` rather than an error. This allows the frontend to gracefully hide the extraction feature.
 :::
 
-**Status 400** -- Invalid request.
+**Status 400** -- Invalid request (only when extraction is enabled: with `PLATFORM_API_URL` unset, every POST gets the `200` feature-disabled answer above before the body is read).
 
 ```json
 {
@@ -79,7 +79,7 @@ When `PLATFORM_API_URL` is not set, the endpoint returns a `200` status with `fe
 }
 ```
 
-A URL with any other scheme (`file:`, `ftp:`, `data:`, ...) is refused with `"error": "URL must use http or https"`, and the Platform API is not called.
+When extraction is enabled, a URL with any other scheme (`file:`, `ftp:`, `data:`, ...) is refused with `"error": "URL must use http or https"`, and the Platform API is not called.
 
 **Status 429** -- Rate limit reached. The `Retry-After` header gives the seconds until the window resets, and the Platform API is not called.
 
@@ -117,8 +117,8 @@ Every call that reaches the Platform API spends the site's Platform API quota (t
 | Signed in (`auth()` returns a session) | `extract:user:<user id>` | 30 calls per 60 s |
 | Anonymous | `extract:ip:<client IP>` | 10 calls per 60 s |
 
-- The client IP is the first entry of `x-forwarded-for`, else `x-real-ip`. Callers that send neither share one bucket.
-- Both headers can be sent by the client. The anonymous limit holds only when the proxy in front of the app replaces `x-forwarded-for` with the address it sees (Vercel does this). A proxy that appends to the client's header keeps the client's own first entry: with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (the nginx sample in [SSL & Domains](../deployment/ssl-domains.md)), a caller who sends a different `x-forwarded-for` on each call gets a new anonymous budget each time. When nginx is the first proxy, set `proxy_set_header X-Forwarded-For $remote_addr;` instead.
+- The client IP is `x-real-ip`, else the first entry of `x-forwarded-for`. Callers that send neither share one bucket.
+- Both headers can be sent by the client, so the anonymous limit holds only behind a proxy that sets `x-real-ip` to the address it sees: Vercel, ingress-nginx, and the nginx sample in [SSL & Domains](../deployment/ssl-domains.md) (`proxy_set_header X-Real-IP $remote_addr;`) do. That sample appends to `x-forwarded-for` (`$proxy_add_x_forwarded_for`), so its first entry is whatever the caller sent; the route used to read it first, and a caller who sent a different `x-forwarded-for` on each call got a new anonymous budget each time. A proxy that sets neither header leaves both to the caller. Behind a CDN the proxy does not resolve to the visitor's address, `x-real-ip` is the CDN's address, and the callers it serves share one budget.
 - Signing in is not required: the submit form can be filled in before sign-in.
 - Over the limit the route answers `429` with a `Retry-After` header in seconds.
 - When `PLATFORM_API_URL` is not set, the feature-disabled answer comes first and spends nothing.

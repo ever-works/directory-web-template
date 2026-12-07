@@ -22,6 +22,9 @@ export function EmailVerificationNotice() {
 	}, [status]);
 
 	const handleResend = () => {
+		// Clear an earlier failure, so a second failure puts its text into the status region again and
+		// is announced again.
+		setStatus('idle');
 		startTransition(async () => {
 			try {
 				const result = await resendVerificationEmailAction();
@@ -33,8 +36,10 @@ export function EmailVerificationNotice() {
 	};
 
 	return (
+		// No live region here: a wrapping role="status" would announce the messages twice and read out
+		// the button label as it changes. The sent confirmation takes focus; the failure has its own
+		// status region below, mounted empty from the start (ARIA22).
 		<div
-			role="status"
 			data-testid="billing-email-not-verified"
 			className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left dark:border-amber-500/20 dark:bg-amber-500/10"
 		>
@@ -64,11 +69,12 @@ export function EmailVerificationNotice() {
 						>
 							{isPending ? t('RESENDING_VERIFICATION_EMAIL') : t('RESEND_VERIFICATION_EMAIL')}
 						</button>
-						{status === 'error' && (
-							<span role="status" className="text-xs text-red-600 dark:text-red-400">
-								{t('VERIFICATION_EMAIL_FAILED')}
-							</span>
-						)}
+						{/* Always mounted, empty until a resend fails: some screen readers do not announce a
+						    live region that is inserted together with its text (ARIA22). Only the message
+						    goes inside it; the button stays outside. */}
+						<span role="status" className="text-xs text-red-600 dark:text-red-400">
+							{status === 'error' ? t('VERIFICATION_EMAIL_FAILED') : null}
+						</span>
 					</div>
 				)}
 			</div>

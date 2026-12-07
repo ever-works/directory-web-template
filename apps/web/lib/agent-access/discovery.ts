@@ -5,7 +5,7 @@
  * Agent Card is built in `a2a.ts`, the `agent:*` meta tags in `agent-search.ts`.
  */
 
-import type { CategoryEntry, DirectoryInfo } from './types';
+import type { CategoryEntry, DirectoryInfo, ItemSummary } from './types';
 import { MCP_PROTOCOL_VERSIONS, MCP_SERVER_NAME, MCP_SERVER_VERSION, MCP_TOOL_NAMES } from './mcp';
 import { relationKey } from './dataset';
 import { A2A_SKILL_IDS } from './a2a';
@@ -87,14 +87,110 @@ export interface LlmsTxtInput {
 	categoriesEnabled?: boolean;
 	/** Cap on listed categories so a huge taxonomy does not bloat the index. */
 	maxCategories?: number;
+	/** Items listed with a link, grouped by their first category. None: no items section. */
+	items?: ReadonlyArray<ItemSummary>;
+	/** Cap on listed items; past it the section ends with a link to the full JSON list. */
+	maxItems?: number;
 }
+
+const ITEM_DESCRIPTION_MAX = 160;
 
 function oneLine(value: string): string {
 	return value.replace(/\s+/g, ' ').trim();
 }
 
-/** `/llms.txt`: summary, how to query (Read API, MCP, OpenAPI), categories, Markdown mirrors, feeds. */
-export function buildLlmsTxt({ info, categories, categoriesEnabled = true, maxCategories = 200 }: LlmsTxtInput): string {
+/** One line, cut at a word boundary so the index stays scannable. */
+function shortDescription(value: string): string {
+	const line = oneLine(value);
+	if (line.length <= ITEM_DESCRIPTION_MAX) return line;
+	const cut = line.slice(0, ITEM_DESCRIPTION_MAX);
+	let end = ITEM_DESCRIPTION_MAX;
+	const lastSpace = cut.lastIndexOf(' ');
+	if (lastSpace > ITEM_DESCRIPTION_MAX / 2) end = lastSpace;
+	const trimmed = cut.slice(0, end).replace(/[\s,;:.]+$/, '');
+	return `${trimmed}…`;
+}
+
+/**
+ * Item names and descriptions come from submissions: backslashes and brackets are escaped so a
+ * text cannot close the link label or form a link of its own.
+ */
+function markdownText(value: string): string {
+	return value.replace(/[\\[\]]/g, (character) => `\\${character}`);
+}
+
+function itemLine(item: ItemSummary): string {
+	const link = `- [${markdownText(oneLine(item.name))}](${item.url})`;
+	if (!item.description) return link;
+	return `${link}: ${markdownText(shortDescription(item.description))}`;
+}
+
+interface ItemGroup {
+	/** Category name; null for the closing group of items with no listed category. */
+	name: string | null;
+	items: ItemSummary[];
+}
+
+/**
+ * Items grouped under their first category, in the order of `categories`. An item whose first
+ * category is not listed goes to a closing group, so every item appears exactly once.
+ */
+function groupItemsByCategory(items: ReadonlyArray<ItemSummary>, categories: ReadonlyArray<CategoryEntry>): ItemGroup[] {
+	const byCategory = new Map<string, ItemSummary[]>();
+	for (const category of categories) byCategory.set(category.id, []);
+	const ungrouped: ItemSummary[] = [];
+	for (const item of items) {
+		const group = byCategory.get(item.category_ids[0] ?? '');
+		if (group) {
+			group.push(item);
+		} else {
+			ungrouped.push(item);
+		}
+	}
+	const groups: ItemGroup[] = [];
+	for (const category of categories) {
+		const group = byCategory.get(category.id) ?? [];
+		if (group.length > 0) groups.push({ name: category.name, items: group });
+	}
+	if (ungrouped.length > 0) groups.push({ name: null, items: ungrouped });
+	return groups;
+}
+
+function itemsSection(
+	info: DirectoryInfo,
+	items: ReadonlyArray<ItemSummary>,
+	categories: ReadonlyArray<CategoryEntry>,
+	maxItems: number
+): string[] {
+	if (items.length === 0) return [];
+	const listed = items.slice(0, maxItems);
+	const itemsName = info.items_name.toLowerCase();
+	const groups = groupItemsByCategory(listed, categories);
+	// Headings follow the `## Categories` list: none when it lists no category (or category pages are off).
+	const showHeadings = categories.length > 0;
+	const lines: string[] = [`## ${info.items_name}`, ''];
+	for (const group of groups) {
+		if (showHeadings) {
+			lines.push(`### ${group.name ?? `Other ${itemsName}`}`, '');
+		}
+		for (const item of group.items) lines.push(itemLine(item));
+		lines.push('');
+	}
+	if (items.length > listed.length) {
+		lines.push(`- All ${items.length} ${itemsName}: ${info.endpoints.items}`, '');
+	}
+	return lines;
+}
+
+/** `/llms.txt`: summary, how to query (Read API, MCP, OpenAPI), categories, items, Markdown mirrors, feeds. */
+export function buildLlmsTxt({
+	info,
+	categories,
+	categoriesEnabled = true,
+	maxCategories = 200,
+	items: itemSummaries = [],
+	maxItems = 5000
+}: LlmsTxtInput): string {
 	const base = info.url;
 	const items = info.items_name.toLowerCase();
 	const lines: string[] = [`# ${info.name}`, '', `> ${oneLine(info.description)}`, ''];
@@ -163,6 +259,9 @@ export function buildLlmsTxt({ info, categories, categoriesEnabled = true, maxCa
 		lines.push('');
 	}
 
+	// Items are grouped under the categories listed above only, so a category past the cap gets no heading.
+	lines.push(...itemsSection(info, itemSummaries, listed, maxItems));
+
 	lines.push(
 		'## Canonical data',
 		'',
@@ -186,9 +285,10 @@ export function buildLlmsTxt({ info, categories, categoriesEnabled = true, maxCa
 		'',
 		'## Feeds',
 		'',
+		`- [RSS 2.0](${base}/feed.xml)`,
 		`- [JSON Feed 1.1](${base}/feed.json)`,
 		`- [Atom](${base}/atom.xml)`,
-		`- [RSS 2.0](${base}/rss.xml)`,
+		`- [RSS 2.0, earlier URL](${base}/rss.xml)`,
 		''
 	);
 

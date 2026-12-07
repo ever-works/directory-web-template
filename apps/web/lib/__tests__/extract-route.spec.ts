@@ -13,7 +13,7 @@ import { resetRateLimit } from '../utils/rate-limit';
  * anyone could loop it without a cookie and have the platform fetcher asked for `file:///etc/passwd`.
  * It now accepts only `http:` and `https:` URLs, caps `existingCategories` (200 names of at most 100
  * characters) and throttles every call that reaches the platform: per user when `auth()` returns a
- * session, else per client IP (first `x-forwarded-for` hop, then `x-real-ip`), 10 per minute
+ * session, else per client IP (`x-real-ip`, then the first `x-forwarded-for` hop), 10 per minute
  * anonymous and 30 signed in by default, answered with 429 and `Retry-After` in seconds (T-3047).
  * Signing in stays optional: the submit form can be filled in before sign-in.
  *
@@ -208,6 +208,25 @@ describe('POST /api/extract', () => {
 		assert.equal(first.status, 200);
 		assert.equal(second.status, 429);
 		assert.equal(platformCalls.length, 1);
+	});
+
+	it('keys an anonymous caller on x-real-ip, so a new x-forwarded-for on each call gets no new budget', async () => {
+		// Behind the nginx sample in docs/deployment/ssl-domains.md: X-Real-IP is the address nginx sees,
+		// and X-Forwarded-For starts with whatever the caller sent (cubic on #1277).
+		process.env.EXTRACT_RATE_LIMIT_ANON = '2';
+		usedKeys.add('extract:ip:192.0.2.20');
+		const statuses: number[] = [];
+		for (const spoofed of ['198.51.100.101', '198.51.100.102', '198.51.100.103']) {
+			usedKeys.add(`extract:ip:${spoofed}`);
+			const response = await post(
+				{ url: 'https://example.com/tool' },
+				{ 'x-forwarded-for': `${spoofed}, 192.0.2.20`, 'x-real-ip': '192.0.2.20' }
+			);
+			statuses.push(response.status);
+		}
+
+		assert.deepEqual(statuses, [200, 200, 429]);
+		assert.equal(platformCalls.length, 2);
 	});
 
 	it('gives a signed-in user 30 calls a window, keyed on the user and not the IP', async () => {

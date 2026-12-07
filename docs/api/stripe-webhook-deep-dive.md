@@ -123,7 +123,7 @@ Handles failed one-time payments:
 
 Handles successful recurring subscription payments:
 
-1. Updates the database via `webhookSubscriptionService.handleSubscriptionPaymentSucceeded(data)`
+1. Updates the database via `webhookSubscriptionService.handleSubscriptionPaymentSucceeded(data)`. The plan row is found by the invoice's subscription (`parent.subscription_details.subscription`, or `subscription` on API versions before 2025-03-31) and given the invoice's top-level `period_end` as its period end (`endDate` and `periodEnd`), with the invoice's amounts and id. The row becomes `ACTIVE` unless it is `CANCELLED` or `EXPIRED`, which it keeps; the status is written by compare-and-set on the status read, so a cancellation stored in between is kept ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R8, R9)
 2. Extracts invoice and subscription details
 3. Sends a subscription payment receipt email
 
@@ -131,8 +131,9 @@ Handles successful recurring subscription payments:
 
 Handles failed recurring subscription payments:
 
-1. Updates the database via `webhookSubscriptionService.handleSubscriptionPaymentFailed(data)`
-2. Sends a failure notification with retry and payment update URLs
+1. Updates the database via `webhookSubscriptionService.handleSubscriptionPaymentFailed(data)`. The plan row is found by the invoice's subscription (`parent.subscription_details.subscription`, or `subscription` on API versions before 2025-03-31), not by the invoice id. A row that is not `ACTIVE` keeps its status; an `ACTIVE` one stays `ACTIVE` while Stripe retries, and the `customer.subscription.updated` (`past_due`) or `.deleted` event that follows carries the outcome ([spec 071](../spec/071-failed-payment-subscription-row/spec.md))
+2. Opens a billing issue for a stored subscription (spec 051)
+3. Sends a failure notification with retry and payment update URLs
 
 ### Trial Ending
 
@@ -200,7 +201,8 @@ const features: Record<string, string[]> = {
 The webhook endpoint follows a resilient pattern:
 
 - Each individual handler is wrapped in its own try/catch block
-- `dispatchWebhookEvent` never throws: it returns `false` when a handler failed, and the route then answers `502` with `{ received: false, retry: true }` so Stripe redelivers the event, as the relay route does (T-3031, `lib/payment/stripe-webhook-response.ts`). Before T-3031 a failed handler was only logged and the event was answered `200`, so Stripe never sent it again
+- `dispatchWebhookEvent` never throws: it returns `false` when a handler failed, and the route then answers `502` with `{ received: false, retry: true }` (T-3031, `lib/payment/stripe-webhook-response.ts`), as the relay route does. Stripe redelivers an event when the endpoint answers non-2xx or does not answer in time; in live mode it keeps trying for up to three days, and a sandbox retries fewer times over a few hours. Before T-3031 a failed handler was only logged and the event was answered `200`, so Stripe never sent it again
+- A plan subscription write that fails (`WebhookSubscriptionService` returns `{ success: false }`) is read through `assertPlanWrite`: a database error, or a failure that omits `retryable`, fails the event, so it is answered `502` and redelivered, and its email is not sent; a write whose subscription row or user does not exist (`retryable: false`) is logged, the handler sends no email, and the event is answered `200`, because a redelivery would meet the same answer. A failed payment whose write answers "not found" (`retryable: false`) is the one exception: the customer's payment did fail whether or not this app stored the subscription (the invoice names none, or its subscription event was not stored yet), so the handler still opens the billing issue (only for a stored subscription) and sends the email. Since #1285 that write looks the row up by the invoice's subscription, not by the invoice id. A database error on that write fails the event like any other
 - A failed email does not fail the event (`reportNotificationFailure`): it is logged and the event is answered `200`
 - The outer try/catch catches signature verification and parsing errors
 - Returns `400` for a missing or invalid signature
