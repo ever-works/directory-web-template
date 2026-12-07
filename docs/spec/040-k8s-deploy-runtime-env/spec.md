@@ -41,7 +41,10 @@ a k8s deploy; this wires them into the running container.
   command-line argument, so another process on a shared self-hosted runner
   cannot read it from `ps` or `/proc/<pid>/cmdline` (#1244; the first version
   used `--from-literal=KEY=<value>`, which put every value there). The Secret
-  holds the same bytes either way.
+  holds the same bytes either way. With `K8S_INGRESS_HOST` set, a repository
+  secret named `NEXT_PUBLIC_APP_URL` or `COOKIE_DOMAIN` is left out, so the
+  value derived from the host wins instead of kubectl refusing the duplicate
+  key (#1250).
 - `deployment.yaml`: container gains `envFrom: [{ secretRef: { name:
   ${WORK_SLUG}-runtime-env, optional: true } }]` (explicit `env` —
   NODE_ENV/PORT/HOSTNAME — still wins for those keys).

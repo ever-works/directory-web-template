@@ -535,6 +535,12 @@ jobs:
                   while IFS= read -r key; do
                       [[ -z "$key" ]] && continue
                       if [[ "$key" =~ $SKIP_RE ]]; then continue; fi
+                      # With an ingress host these two come from it (below). A repo
+                      # secret of the same name is left out, or kubectl refuses the
+                      # Secret for a duplicate key instead of the host value winning.
+                      if [[ -n "${INGRESS_HOST:-}" && ( "$key" == "NEXT_PUBLIC_APP_URL" || "$key" == "COOKIE_DOMAIN" ) ]]; then
+                          continue
+                      fi
                       val="$(printf '%s' "$ALL_SECRETS_JSON" | jq -r --arg k "$key" '.[$k] // empty')"
                       [[ -z "$val" ]] && continue
                       # DATA_REPOSITORY: the build-arg step composes a full URL
@@ -556,6 +562,7 @@ jobs:
                   if [[ -n "${INGRESS_HOST:-}" ]]; then
                       add_value NEXT_PUBLIC_APP_URL "https://${INGRESS_HOST}"
                       add_value COOKIE_DOMAIN "${INGRESS_HOST}"
+                      KEYS_FWD+=(NEXT_PUBLIC_APP_URL COOKIE_DOMAIN)
                   fi
                   if [[ ${#ARGS[@]} -gt 0 ]]; then
                       # 🛑 --server-side is REQUIRED here — see the note on the image-pull secret
