@@ -6,7 +6,9 @@ import { describe, it } from 'node:test';
 import { KNOWN_RELATION_TYPES } from '../item-relations';
 import {
 	RELATION_TYPE_LABEL_KEYS,
-	createRelationNameReader
+	createRelationNameReader,
+	optionMatches,
+	sharedOptionNames
 } from '../../components/item-relations-editor/relation-labels';
 
 /**
@@ -211,6 +213,27 @@ describe('relation labels', () => {
 		assert.equal(readName({ type: 'alternative_to', item: 'relaybox' }), 'Relaybox Cloud');
 		assert.equal(readName({ type: 'alternative_to', item: 'taskmill' }), 'taskmill');
 		assert.equal(readName({ type: 'built_on', name: 'Corekit', url: 'https://corekit.example.com' }), 'Corekit');
+	});
+});
+
+describe('relation item picker', () => {
+	const options = [
+		{ slug: 'taskmill', name: 'Taskmill' },
+		{ slug: 'taskmill-cloud', name: 'taskmill' },
+		{ slug: 'relaybox', name: 'Relaybox' }
+	];
+
+	it('finds an item by its name or its slug', () => {
+		assert.equal(optionMatches(options[2], 'relay'), true);
+		assert.equal(optionMatches(options[1], 'cloud'), true);
+		assert.equal(optionMatches(options[2], 'cloud'), false);
+	});
+
+	it('shows the slug of the items that share a name', () => {
+		assert.deepEqual([...sharedOptionNames(options)], ['taskmill']);
+		const picker = read('components/item-relations-editor/relation-item-picker.tsx');
+		assert.match(picker, /options\.filter\(\(option\) => optionMatches\(option, needle\)\)/);
+		assert.match(picker, /sharedNames\.has\(option\.name\.toLowerCase\(\)\) && \(\s*<span[^>]*>\{option\.slug\}<\/span>/);
 	});
 });
 

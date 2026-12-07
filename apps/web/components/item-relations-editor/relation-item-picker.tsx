@@ -6,6 +6,7 @@ import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { RelationTargetOption } from '@/lib/item-relations-edit';
 import { FORM_FIELD_CLASSES } from '@/components/directory/details-form/validation/form-validators';
+import { optionMatches, sharedOptionNames } from './relation-labels';
 
 /** Matches listed at once; a longer directory is narrowed by typing. */
 const MAX_VISIBLE_OPTIONS = 50;
@@ -25,7 +26,7 @@ interface RelationItemPickerProps {
 function matchingOptions(options: RelationTargetOption[], query: string): RelationTargetOption[] {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return options.slice(0, MAX_VISIBLE_OPTIONS);
-	const matches = options.filter((option) => option.name.toLowerCase().includes(needle));
+	const matches = options.filter((option) => optionMatches(option, needle));
 	return matches.slice(0, MAX_VISIBLE_OPTIONS);
 }
 
@@ -47,6 +48,7 @@ export function RelationItemPicker({
 
 	const picked = options.find((option) => option.slug === value);
 	const visible = useMemo(() => matchingOptions(options, query), [options, query]);
+	const sharedNames = useMemo(() => sharedOptionNames(options), [options]);
 	const activeOption = visible[activeIndex];
 
 	let inputText = query;
@@ -189,6 +191,9 @@ export function RelationItemPicker({
 							)}
 						>
 							{option.name}
+							{sharedNames.has(option.name.toLowerCase()) && (
+								<span className="ms-2 text-xs font-normal text-gray-500 dark:text-gray-400">{option.slug}</span>
+							)}
 						</li>
 					))}
 				</ul>
