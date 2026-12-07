@@ -1,5 +1,10 @@
 import type { KnownRelationType } from '@/lib/item-relations';
-import { isItemRelation, type EditedRelation, type RelationTargetOption } from '@/lib/item-relations-edit';
+import {
+	createRelationItemLookup,
+	isItemRelation,
+	type EditedRelation,
+	type RelationTargetOption
+} from '@/lib/item-relations-edit';
 
 /** `itemRelations` message key of each type's label, the headings the item page shows. */
 export const RELATION_TYPE_LABEL_KEYS = {
@@ -34,11 +39,17 @@ export function sharedOptionNames(options: readonly RelationTargetOption[]): Set
 
 /** Gives the name a relation shows: the item's name when it is listed, else its slug or the name written. */
 export function createRelationNameReader(options: readonly RelationTargetOption[]): (relation: EditedRelation) => string {
-	const namesBySlug = new Map(options.map((option) => [option.slug.toLowerCase(), option.name]));
+	// The item a slug names is found as the server finds it: the exact slug first, then any case
+	const lookup = createRelationItemLookup(options.map((option) => option.slug));
+	const namesBySlug = new Map(options.map((option) => [option.slug, option.name]));
 	return (relation) => {
-		if (isItemRelation(relation)) {
-			return namesBySlug.get(relation.item.toLowerCase()) ?? relation.item;
+		if (!isItemRelation(relation)) {
+			return relation.name;
 		}
-		return relation.name;
+		const slug = lookup.find(relation.item);
+		if (!slug) {
+			return relation.item;
+		}
+		return namesBySlug.get(slug) ?? relation.item;
 	};
 }

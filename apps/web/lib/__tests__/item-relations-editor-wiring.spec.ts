@@ -214,6 +214,17 @@ describe('relation labels', () => {
 		assert.equal(readName({ type: 'alternative_to', item: 'taskmill' }), 'taskmill');
 		assert.equal(readName({ type: 'built_on', name: 'Corekit', url: 'https://corekit.example.com' }), 'Corekit');
 	});
+
+	it('names an item by its exact slug before one that differs only in case, as the server finds it', () => {
+		const readName = createRelationNameReader([
+			{ slug: 'Relaybox', name: 'Relaybox Cloud' },
+			{ slug: 'relaybox', name: 'Relaybox Classic' },
+			{ slug: 'RELAYBOX', name: 'Relaybox Archive' }
+		]);
+		assert.equal(readName({ type: 'alternative_to', item: 'relaybox' }), 'Relaybox Classic');
+		assert.equal(readName({ type: 'alternative_to', item: 'Relaybox' }), 'Relaybox Cloud');
+		assert.equal(readName({ type: 'alternative_to', item: 'RelayBox' }), 'Relaybox Cloud');
+	});
 });
 
 describe('relation item picker', () => {
