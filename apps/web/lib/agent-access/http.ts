@@ -6,6 +6,9 @@
 /** Browsers revalidate after 5 minutes, a CDN after 15 (same header as the minimal template and `/items.json`). */
 export const AGENT_CACHE_CONTROL = 'public, max-age=300, s-maxage=900';
 
+/** A 4xx answer (not found, missing parameter) is cached for a minute only. */
+export const AGENT_ERROR_CACHE_CONTROL = 'public, max-age=60, s-maxage=60';
+
 export const AGENT_CORS_HEADERS: Readonly<Record<string, string>> = {
 	'Access-Control-Allow-Origin': '*',
 	'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
@@ -27,7 +30,7 @@ export function agentJson(
 }
 
 export function agentNotFound(message: string): Response {
-	return agentJson({ error: 'not_found', message }, { status: 404, cacheControl: 'public, max-age=60, s-maxage=60' });
+	return agentJson({ error: 'not_found', message }, { status: 404, cacheControl: AGENT_ERROR_CACHE_CONTROL });
 }
 
 /** 204 answer to a CORS preflight. */

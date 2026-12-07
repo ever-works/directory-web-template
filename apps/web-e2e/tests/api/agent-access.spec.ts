@@ -27,7 +27,7 @@ test.describe('Agent access: Read API (/data/*.json)', () => {
 	test('directory.json names every endpoint with absolute URLs', async ({ request }) => {
 		const info = await (await request.get('/data/directory.json')).json();
 		expect(info.generator).toBe('ever-works');
-		for (const key of ['items', 'item', 'categories', 'tags', 'openapi', 'llms', 'llms_full', 'sitemap', 'mcp']) {
+		for (const key of ['items', 'item', 'categories', 'tags', 'openapi', 'llms', 'llms_full', 'sitemap', 'mcp', 'a2a', 'agent_card', 'search']) {
 			expect(info.endpoints[key], key).toMatch(/^https?:\/\//);
 		}
 		expect(info.endpoints.item).toContain('{slug}');
@@ -100,7 +100,7 @@ test.describe('Agent access: discovery', () => {
 
 	test('robots.txt does not disallow the agent surfaces', async ({ request }) => {
 		const lines = (await (await request.get('/robots.txt')).text()).split('\n').map((line) => line.trim().toLowerCase());
-		for (const path of ['/data/', '/mcp', '/.well-known/', '/llms.txt', '/']) {
+		for (const path of ['/data/', '/mcp', '/a2a', '/.well-known/', '/llms.txt', '/']) {
 			expect(lines, path).not.toContain(`disallow: ${path}`);
 		}
 	});
@@ -157,5 +157,71 @@ test.describe('Agent access: MCP (/mcp)', () => {
 		expect((await call(request, { jsonrpc: '2.0', method: 'notifications/initialized' })).status()).toBe(202);
 		const unknown = await (await call(request, { jsonrpc: '2.0', id: 4, method: 'nope/nope' })).json();
 		expect(unknown.error.code).toBe(-32601);
+	});
+});
+
+/**
+ * Spec 069: the A2A Agent Card and endpoint, and the agent search with its
+ * `agent:*` meta tags (`apps/web/lib/agent-access/a2a.ts`, `agent-search.ts`).
+ */
+test.describe('Agent access: A2A agent (/.well-known/agent-card.json, /a2a)', () => {
+	for (const path of ['/.well-known/agent-card.json', '/.well-known/agent.json']) {
+		test(`GET ${path} is the Agent Card, for A2A 1.0 and 0.3 clients`, async ({ request }) => {
+			const response = await request.get(path);
+			expect(response.status()).toBe(200);
+			expect(response.headers()['content-type'] ?? '').toContain('application/json');
+			expect(response.headers()['access-control-allow-origin']).toBe('*');
+			const card = await response.json();
+			expect(card.supportedInterfaces.map((entry: { protocolVersion: string }) => entry.protocolVersion)).toEqual(['1.0', '0.3']);
+			expect(card.supportedInterfaces[0].protocolBinding).toBe('JSONRPC');
+			expect(card.supportedInterfaces[0].url).toMatch(/^https?:\/\/.+\/a2a$/);
+			expect(card.url).toBe(card.supportedInterfaces[0].url);
+			expect(card.preferredTransport).toBe('JSONRPC');
+			expect(card.skills.map((skill: { id: string }) => skill.id)).toEqual(['search_items', 'list_items', 'get_item']);
+		});
+	}
+
+	test('SendMessage (A2A 1.0) answers a direct message with Markdown and JSON parts', async ({ request }) => {
+		const response = await request.post('/a2a', {
+			headers: { 'Content-Type': 'application/json', 'A2A-Version': '1.0' },
+			data: { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { messageId: 'e2e-1', role: 'ROLE_USER', parts: [{ text: 'a' }] } } }
+		});
+		expect(response.status()).toBe(200);
+		const body = await response.json();
+		expect(body.result.message.role).toBe('ROLE_AGENT');
+		expect(body.result.message.parts[0].text).toContain('# Search results for: "a"');
+		expect(typeof body.result.message.parts[1].data.total).toBe('number');
+	});
+
+	test('message/send (A2A 0.3) answers the message itself; streaming is -32004', async ({ request }) => {
+		const send = await (
+			await request.post('/a2a', {
+				data: { jsonrpc: '2.0', id: 2, method: 'message/send', params: { message: { kind: 'message', messageId: 'e2e-2', role: 'user', parts: [{ kind: 'text', text: 'a' }] } } }
+			})
+		).json();
+		expect(send.result.kind).toBe('message');
+		expect(send.result.parts[0].kind).toBe('text');
+		const stream = await (await request.post('/a2a', { data: { jsonrpc: '2.0', id: 3, method: 'message/stream', params: {} } })).json();
+		expect(stream.error.code).toBe(-32004);
+		expect((await request.get('/a2a')).status()).toBe(405);
+	});
+});
+
+test.describe('Agent access: agent search (/.well-known/search)', () => {
+	test('GET with q answers Markdown with open CORS', async ({ request }) => {
+		const response = await request.get('/.well-known/search?q=a');
+		expect(response.status()).toBe(200);
+		expect(response.headers()['content-type'] ?? '').toContain('text/markdown');
+		expect(response.headers()['access-control-allow-origin']).toBe('*');
+		expect(await response.text()).toContain('# Search results for: "a"');
+		expect((await request.get('/.well-known/search')).status()).toBe(400);
+	});
+
+	test('every page advertises it with the agent:* meta tags', async ({ request }) => {
+		const html = await (await request.get('/')).text();
+		expect(html).toMatch(/<meta name="agent:endpoint" content="https?:\/\/[^"]+\/\.well-known\/search\?q=\{query\}"/);
+		expect(html).toContain('<meta name="agent:method" content="GET"');
+		expect(html).toContain('name="agent:instructions"');
+		expect(html).toMatch(/<meta name="agent:documentation" content="https?:\/\/[^"]+\/llms\.txt"/);
 	});
 });
