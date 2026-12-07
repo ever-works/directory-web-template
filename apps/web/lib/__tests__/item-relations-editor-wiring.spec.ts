@@ -53,6 +53,14 @@ describe('submit wizard', () => {
 		const review = read('components/directory/details-form/steps/review-step.tsx');
 		assert.match(review, /<RelationSummary relations=\{relations\} options=\{relationTargets\} \/>/);
 	});
+
+	it('opens the item list over the navigation buttons under the step card', () => {
+		const classes = read('components/directory/details-form/validation/form-validators.ts');
+		const wrapper = classes.match(/STEP_CARD_CLASSES = \{[\s\S]*?wrapper: '([^']*)'/)?.[1] ?? '';
+		const navigation = classes.match(/NAVIGATION_CLASSES = \{[\s\S]*?container: '([^']*)'/)?.[1] ?? '';
+		assert.match(navigation, /animate-fade-in-up/, 'the navigation is its own layer once its animation ends');
+		assert.match(wrapper, /(^| )z-\d+( |$)/, 'the step card stacks above the navigation that follows it');
+	});
 });
 
 describe('admin item editor', () => {
