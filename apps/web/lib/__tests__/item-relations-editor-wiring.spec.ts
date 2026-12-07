@@ -128,6 +128,12 @@ describe('relations editor', () => {
 		assert.equal(buttons.length, 2, 'remove and add are plain buttons');
 	});
 
+	it('adds the picked item on Enter, like the name and website fields', () => {
+		assert.match(picker, /if \(open && activeOption\) \{\s*pick\(activeOption\);\s*return;\s*\}/);
+		assert.match(picker, /if \(!open\) \{\s*onCommit\?\.\(\);\s*\}/);
+		assert.match(editor, /onCommit=\{addDraft\}/);
+	});
+
 	it('names every remove button after the relation it removes', () => {
 		assert.match(editor, /aria-label=\{t\('REMOVE', \{ name \}\)\}/);
 	});

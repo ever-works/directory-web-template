@@ -16,6 +16,8 @@ interface RelationItemPickerProps {
 	/** Slug of the picked item, or '' when none is picked. */
 	value: string;
 	onChange: (slug: string) => void;
+	/** Enter with the list closed: adds the picked item, like the other fields of the add row. */
+	onCommit?: () => void;
 	invalid?: boolean;
 	describedBy?: string;
 }
@@ -28,7 +30,15 @@ function matchingOptions(options: RelationTargetOption[], query: string): Relati
 }
 
 /** Search-as-you-type list of the directory's published items (spec 072). */
-export function RelationItemPicker({ inputId, options, value, onChange, invalid, describedBy }: RelationItemPickerProps) {
+export function RelationItemPicker({
+	inputId,
+	options,
+	value,
+	onChange,
+	onCommit,
+	invalid,
+	describedBy
+}: RelationItemPickerProps) {
 	const t = useTranslations('itemRelationsEditor');
 	const listId = useId();
 	const [query, setQuery] = useState('');
@@ -90,11 +100,15 @@ export function RelationItemPicker({ inputId, options, value, onChange, invalid,
 			closeList();
 			return;
 		}
-		// Enter picks the highlighted item and never submits the form around the editor
+		// Enter picks the highlighted item, then adds it, and never submits the form around the editor
 		if (event.key === 'Enter') {
 			event.preventDefault();
 			if (open && activeOption) {
 				pick(activeOption);
+				return;
+			}
+			if (!open) {
+				onCommit?.();
 			}
 		}
 	};

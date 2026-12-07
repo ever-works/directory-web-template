@@ -311,6 +311,7 @@ export function ItemRelationsEditor({
 							options={pickable}
 							value={draft.itemSlug}
 							onChange={(itemSlug) => updateDraft({ itemSlug })}
+							onCommit={addDraft}
 							invalid={error !== null}
 							describedBy={errorDescribedBy}
 						/>
