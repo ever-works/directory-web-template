@@ -177,6 +177,7 @@ export default async function RootLayout({
 				deep-merges — `alternates` when a child page defines it.
 			*/}
 			<link rel="alternate" type="application/rss+xml" href={`${appUrl}/rss.xml`} />
+			<link rel="alternate" type="application/rss+xml" title="RSS" href={`${appUrl}/feed.xml`} />
 			<link rel="alternate" type="application/atom+xml" href={`${appUrl}/atom.xml`} />
 			<link rel="alternate" type="application/feed+json" href={`${appUrl}/feed.json`} />
 			{/*

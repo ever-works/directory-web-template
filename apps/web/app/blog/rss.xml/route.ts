@@ -11,7 +11,10 @@ import { getCachedAllPostSummaries, getCachedConfig } from '@/lib/content';
 import { getBaseUrl } from '@/lib/utils/url-cleaner';
 import { buildPostFeedEntries, generateRss, resolveFeedConfig } from '@/lib/seo/feeds';
 
-export const revalidate = 600;
+// Rendered per request, never prerendered: the image is built before the content is
+// cloned, so the copy `next build` prerendered had no items and no site name, and the
+// cache kept serving it (x-nextjs-cache: STALE). CDN-cached through `s-maxage`.
+export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<NextResponse> {
 	const [config, posts] = await Promise.all([

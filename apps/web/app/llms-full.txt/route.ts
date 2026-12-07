@@ -45,7 +45,10 @@ import { getCanonicalOrigin } from '@/lib/utils/url-cleaner';
 // need every item should fall back to /items.json or per-page .md.
 const MAX_ITEMS_WITH_BODY = 500;
 
-export const revalidate = 600;
+// Rendered per request, never prerendered: the image is built before the content is
+// cloned, so the copy `next build` prerendered had no items and no site name, and the
+// cache kept serving it (x-nextjs-cache: STALE). CDN-cached through `s-maxage`.
+export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<NextResponse> {
 	const [config, fetched, comparisonsResult] = await Promise.all([
