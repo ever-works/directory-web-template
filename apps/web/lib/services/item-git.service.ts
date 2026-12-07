@@ -199,6 +199,7 @@ export class ItemGitService {
               review_notes: item.review_notes,
               deleted_at: item.deleted_at, // Include soft delete timestamp
               price: item.price, // Spec 064: kept so an admin write does not drop it
+              relations: item.relations, // Spec 070: kept so an admin write does not drop it
               // Parse location data if present
               location: item.location ? {
                 address: item.location.address,
@@ -281,6 +282,7 @@ export class ItemGitService {
           review_notes: item.review_notes,
           deleted_at: item.deleted_at,
           price: item.price, // Spec 064: kept so an admin write does not drop it
+          relations: item.relations, // Spec 070: kept so an admin write does not drop it
           collections: Array.isArray(item.collections) ? item.collections : (item.collections ? [item.collections] : []),
           // Parse location data if present
           location: item.location ? {
@@ -361,6 +363,7 @@ export class ItemGitService {
               review_notes: item.review_notes,
               deleted_at: item.deleted_at,
               price: item.price,
+              relations: item.relations, // Spec 070: kept so an admin write does not drop it
               location: item.location ? {
                 address: item.location.address,
                 city: item.location.city,
@@ -476,6 +479,11 @@ export class ItemGitService {
       // Spec 064: an item's price (display text) survives every admin write
       if (item.price !== undefined && item.price !== null && item.price !== '') {
         itemData.price = item.price;
+      }
+
+      // Spec 070: an item's relations survive every admin write, as written in the data repository
+      if (Array.isArray(item.relations) && item.relations.length > 0) {
+        itemData.relations = item.relations;
       }
 
       // Include extra YAML fields (brand, brand_logo_url, images, markdown)
