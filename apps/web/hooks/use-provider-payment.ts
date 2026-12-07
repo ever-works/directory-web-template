@@ -3,6 +3,7 @@ import { useLemonSqueezyCheckouts } from "./use-lemonsqueezy-checkouts";
 import { useBillingData } from "./use-billing-data";
 import { useMemo } from "react";
 import { PaymentProvider } from "@/lib/constants";
+import { EMAIL_NOT_VERIFIED_CODE } from "@/lib/payment/checkout-list-error";
 
 export function useProviderPayment() {
     const { pricing } = useConfig();
@@ -24,6 +25,8 @@ export function useProviderPayment() {
         isLoading: isLoadingCheckouts,
         isError,
         error,
+        errorCode,
+        errorMessage,
         updateFilters,
         refresh: refreshCheckouts,
         pagination,
@@ -135,7 +138,12 @@ export function useProviderPayment() {
         isLoadingCheckouts,
         isError,
         error,
-        
+        errorCode,
+        errorMessage,
+        // True when the purchase list was refused because the account's email is not verified
+        // (only meaningful for the provider whose list is served by that route).
+        emailVerificationRequired: provider === PaymentProvider.LEMONSQUEEZY && errorCode === EMAIL_NOT_VERIFIED_CODE,
+
         // Actions
         refresh,
         refreshSubscription,

@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { headers } from 'next/headers';
 import { getOrCreateStripeProvider } from '@/lib/auth';
 import { dispatchWebhookEvent } from '@/lib/payment/webhook-dispatch';
+import { stripeWebhookResponse } from '@/lib/payment/stripe-webhook-response';
 
+/**
+ * Direct Stripe webhook: Stripe signs the event, the provider verifies it, and the shared
+ * dispatcher (`lib/payment/webhook-dispatch.ts`) fulfils it, as for the relay route.
+ *
+ * A failed fulfilment answers 502 so Stripe redelivers the event (T-3031); see
+ * `lib/payment/stripe-webhook-response.ts`.
+ */
 export async function POST(request: NextRequest) {
 	try {
 		const body = await request.text();
@@ -20,9 +28,10 @@ export async function POST(request: NextRequest) {
 		if (!webhookResult.received) {
 			return NextResponse.json({ error: 'Webhook not processed' }, { status: 400 });
 		}
-		await dispatchWebhookEvent(webhookResult);
+		const fulfilled = await dispatchWebhookEvent(webhookResult);
 
-		return NextResponse.json({ received: true });
+		const answer = stripeWebhookResponse(fulfilled);
+		return NextResponse.json(answer.body, { status: answer.status });
 	} catch (error) {
 		console.error('Webhook error:', error);
 		return NextResponse.json({ error: 'Webhook processing failed' }, { status: 400 });

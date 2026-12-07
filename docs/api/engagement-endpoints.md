@@ -137,7 +137,7 @@ A debug/analytics endpoint that returns items sorted by their computed popularit
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `limit` | integer | No | `20` | Number of items to return (max 100) |
-| `locale` | string | No | `"en"` | Locale for fetching item data |
+| `locale` | string | No | `"en"` | Locale for fetching item data. A value outside the supported locales (`LOCALES` in `lib/i18n/locales.ts`) reads `en` |
 
 ### Scoring Algorithm
 

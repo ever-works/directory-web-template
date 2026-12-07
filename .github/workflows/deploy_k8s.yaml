@@ -388,7 +388,9 @@ jobs:
                   KUBE_CONTEXT: ${{ secrets.K8S_KUBE_CONTEXT }}
               run: |
                   set -euo pipefail
-                  KCFG="$(mktemp -d)/config"
+                  # Under RUNNER_TEMP, which the runner empties after every job (a
+                  # reused self-hosted runner keeps /tmp).
+                  KCFG="$(mktemp -d "${RUNNER_TEMP:-/tmp}/kube.XXXXXX")/config"
                   printf '%s' "$KUBECONFIG_YAML" > "$KCFG"
                   chmod 600 "$KCFG"
                   echo "KUBECONFIG=$KCFG" >> "$GITHUB_ENV"
@@ -432,13 +434,33 @@ jobs:
                   READ_TOKEN_PICKED: ${{ !secrets.REGISTRY_PASSWORD && secrets.REGISTRY_GHCR_READ_TOKEN != '' }}
                   JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
+                  set -euo pipefail
                   # GHCR refuses fine-grained PATs (`github_pat_...`): a pull secret
                   # holding one fails every pull, while the job token at least
                   # serves this rollout. Skip it (the message names no value).
+                  # REGISTRY_PASSWORD came from the step's env, so it stays
+                  # exported and jq below reads the new value.
                   if [[ "$READ_TOKEN_PICKED" == "true" && "$REGISTRY_PASSWORD" == github_pat_* ]]; then
                       echo "::warning::REGISTRY_GHCR_READ_TOKEN is a fine-grained token, which GHCR does not accept: the image-pull secret gets the workflow's own token, which expires after this run. Use a classic token with read:packages."
                       REGISTRY_PASSWORD="$JOB_TOKEN"
                   fi
+                  # The credential never goes on a command line: any process on a
+                  # shared runner can read another's arguments (/proc/<pid>/cmdline).
+                  # jq reads the values from its environment and writes the same
+                  # .dockerconfigjson `kubectl create secret docker-registry` builds
+                  # into a private directory under RUNNER_TEMP, removed when the
+                  # step ends. Like `docker-registry`, refuse an empty server, user
+                  # or password.
+                  for v in REGISTRY_HOST REGISTRY_USERNAME REGISTRY_PASSWORD; do
+                      [[ -n "${!v}" ]] || { echo "::error::$v is empty: no image-pull secret"; exit 1; }
+                  done
+                  umask 077
+                  CFG_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/pull.XXXXXX")"
+                  trap 'rm -rf -- "$CFG_DIR"' EXIT
+                  jq -n -c -j '{auths: {(env.REGISTRY_HOST): {username: env.REGISTRY_USERNAME,
+                      password: env.REGISTRY_PASSWORD,
+                      auth: ("\(env.REGISTRY_USERNAME):\(env.REGISTRY_PASSWORD)" | @base64)}}}' \
+                      > "$CFG_DIR/config.json"
                   # 🛑 --server-side is REQUIRED here, do not "simplify" it back to a plain
                   # `kubectl apply -f -`. Client-side apply stamps the ENTIRE object into a
                   # `kubectl.kubernetes.io/last-applied-configuration` annotation — for a Secret
@@ -449,10 +471,9 @@ jobs:
                   # ownership in `.metadata.managedFields` instead and writes no annotation.
                   # `replace --force` also avoids the annotation but deletes and recreates the
                   # object, leaving a window where a starting pod finds no pull secret.
-                  kubectl create secret docker-registry "${WORK_SLUG}-pull" \
-                      --docker-server="$REGISTRY_HOST" \
-                      --docker-username="$REGISTRY_USERNAME" \
-                      --docker-password="$REGISTRY_PASSWORD" \
+                  kubectl create secret generic "${WORK_SLUG}-pull" \
+                      --type=kubernetes.io/dockerconfigjson \
+                      --from-file=.dockerconfigjson="$CFG_DIR/config.json" \
                       -n "$NAMESPACE" \
                       --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
                   # A Secret made before the switch to --server-side (#1006) keeps
@@ -498,8 +519,19 @@ jobs:
                   # forwarded to the running pod via envFrom.
                   SKIP_RE='^(K8S_|REGISTRY_|DOCKERHUB_|DIGITALOCEAN_|GITHUB_|DEPLOY_|VERCEL_|CLOUDFLARE_|ACTIONS_|github_token$)'
                   REPO_OWNER_LC="$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+                  # Values reach kubectl in files, never as arguments (see the
+                  # image-pull secret above): one private file per entry, so the
+                  # Secret holds the same bytes `--from-literal` gave it.
+                  umask 077
+                  ENV_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/runtime-env.XXXXXX")"
+                  trap 'rm -rf -- "$ENV_DIR"' EXIT
                   ARGS=()
                   KEYS_FWD=()
+                  add_value() { # add_value KEY VALUE
+                      local file="${ENV_DIR}/${#ARGS[@]}"
+                      printf '%s' "$2" > "$file"
+                      ARGS+=(--from-file="${1}=${file}")
+                  }
                   while IFS= read -r key; do
                       [[ -z "$key" ]] && continue
                       if [[ "$key" =~ $SKIP_RE ]]; then continue; fi
@@ -521,15 +553,15 @@ jobs:
                       if [[ "$key" == "DATA_REPOSITORY" && ! "$val" =~ ^(https?://|git@) ]]; then
                           val="https://github.com/${REPO_OWNER_LC}/${val}"
                       fi
-                      ARGS+=(--from-literal="${key}=${val}")
+                      add_value "$key" "$val"
                       KEYS_FWD+=("$key")
                   done < <(printf '%s' "$ALL_SECRETS_JSON" | jq -r 'keys[]')
                   # Always derive these from the ingress host so the cluster's
                   # public hostname is the source of truth (overrides any value
                   # carried in repo secrets from a prior environment).
                   if [[ -n "${INGRESS_HOST:-}" ]]; then
-                      ARGS+=(--from-literal=NEXT_PUBLIC_APP_URL="https://${INGRESS_HOST}")
-                      ARGS+=(--from-literal=COOKIE_DOMAIN="${INGRESS_HOST}")
+                      add_value NEXT_PUBLIC_APP_URL "https://${INGRESS_HOST}"
+                      add_value COOKIE_DOMAIN "${INGRESS_HOST}"
                       KEYS_FWD+=(NEXT_PUBLIC_APP_URL COOKIE_DOMAIN)
                   fi
                   if [[ ${#ARGS[@]} -gt 0 ]]; then

@@ -27,6 +27,24 @@ confirm, override, or refine.
 
 ---
 
+## Spec 027 — Client notifications
+
+### Q-027a Notification date filter: UTC days or the viewer's days
+
+- **Context.** The notification filters send `dateFrom` / `dateTo` as `YYYY-MM-DD` from an
+  `<input type="date">`. Since T-3049 the list routes read a day as a UTC day, and a day-only
+  `dateTo` includes that whole UTC day. A viewer far from UTC sees the day cut at 00:00 UTC, not at
+  their own midnight: in New York, To = 30 November leaves out what arrived after 19:00 local time.
+- **Options.**
+  - UTC days (no client change).
+  - The client sends its time zone (or the day's bounds as ISO date-times with an offset, which the
+    routes already accept), and the routes cut days at the viewer's midnight.
+- **Default.** **UTC days** in T-3049; sending the viewer's day bounds is a follow-up.
+- **Owner.** Maintainers.
+- **Status.** open
+
+---
+
 ## Spec 063 — Location index visibility
 
 ### Q-063a Filter the public location routes by status at query time too
@@ -220,6 +238,34 @@ confirm, override, or refine.
 - **Owner.** Template maintainers.
 - **Status.** `open`.
 
+### Q-060f A LemonSqueezy sponsor-ad renewal paid under another email
+
+- **Context.** A renewal subscription's paid first invoice renews the ad only when the customer email is a
+  verified address of the ad's owner (spec 060 R18): the custom data that names the owner and the ad is the
+  buyer's to write (T-2970). An owner who types another address into the checkout, or whose account address is
+  not verified, pays and is not renewed; the refusal is logged with the subscription and the ad.
+- **Options.** Refuse and log (now); trust the custom data (a stranger's subscription could then end the ad when
+  it is cancelled, or replace the owner's); sign the custom data on the server and check the signature (needs a
+  secret and a change to the renew route).
+- **Default.** **Refuse and log.** The LemonSqueezy management routes already decide whose subscription it is by
+  the same verified address, and the renew route prefills the owner's address. That address is typed by the
+  buyer and LemonSqueezy does not verify it, so it narrows who can bind a renewal (they must know the owner's
+  user id and address, and pay) but does not prove the checkout is the owner's; only the signature would. Until
+  then an active ad that keeps another subscription is never rebound (spec 060 R18).
+- **Decision (T-3035).** **Sign the custom data on the server**, and keep the verified-address check. The renew
+  route writes `renewal_signature`, an HMAC-SHA256 of the renewal marker, the ad, the owner and the ad's interval
+  keyed from the auth secret (`getRuntimeAuthSecret`, no new env var) under a fixed purpose label, and gives the
+  checkout a 24-hour expiry. The webhook binds nothing unless the signature matches the ad and the user the custom
+  data names and the interval of the paid variant, so a stranger's buy link cannot bind a renewal any more. The
+  signature does not expire (the checkout does): whoever sees an owner's signed custom data could reuse it for
+  that same ad and interval, still under the owner's verified address (spec 060 section 4).
+  Renewal checkouts opened before the deploy carry no signature and never expire: a payment of one is refused,
+  logged and acknowledged like any other refusal (its subscription has to be cancelled in LemonSqueezy, and the
+  owner renews again from the app). An owner who pays under an address that is not their verified one is still
+  refused and logged, as before.
+- **Owner.** Template maintainers.
+- **Status.** `resolved` (T-3035).
+
 ---
 
 ## Spec 009 — Admin dashboard
@@ -316,6 +362,34 @@ confirm, override, or refine.
   rules in a future spec.
 - **Owner.** Template maintainers.
 - **Status.** `open`.
+
+---
+
+### Q-004b Which Polar event renews a sponsor ad?
+
+- **Context.** T-2961 renews a sponsor ad on the Polar subscription-payment handler
+  (`subscription_payment_succeeded`, `app/api/polar/webhook/handlers.ts`). The Polar provider
+  (`mapWebhookEventType` in `apps/web/lib/payment/lib/providers/polar-provider.ts`) maps only
+  `invoice.paid` and `subscription.payment_succeeded` to it, but Polar's documented webhook events
+  name a paid payment `order.paid` (also `order.created`). An `order.*` event is dropped by the
+  router as unknown, so on a live Polar account the payment handler may never run, for sponsor ads
+  and plans alike.
+- **Options.**
+    - Keep the mapping; renewals depend on an event Polar may not send.
+    - Map `order.paid` to `subscription_payment_succeeded`. The plan path then also receives orders:
+      it looks the subscription up by the invoice-style field it reads and creates a plan row when it
+      finds none, so it must read `subscription_id` first, and one-time orders must be kept out.
+    - Route `order.paid` to the sponsor-ad handlers only, and acknowledge every other order.
+- **Decision (T-2961 review).** The Polar SDK the app ships (`@polar-sh/sdk` 0.42) lists no
+  `invoice.*` and no `subscription.payment_*` webhook, so without `order.paid` a Polar renewal is
+  never extended. `app/api/polar/webhook/router.ts` now sends `order.paid` to `handleOrderPaid`,
+  which asks `polarSponsorAds.orderPaid`: it reads the order's `billing_reason` like a Stripe
+  invoice (`sponsorAdInvoiceAction`), so a cycle order and a renewal subscription's first order
+  renew the ad, and a first purchase's first order confirms nothing. Every other order is
+  acknowledged without changes, as before. Booking plan payments from `order.paid` (the plan-path
+  change above) is still a follow-up to verify against a Polar sandbox.
+- **Owner.** Template maintainers.
+- **Status.** `resolved` for sponsor ads; `open` for plan payments.
 
 ---
 
@@ -1209,6 +1283,28 @@ confirm, override, or refine.
 - **Default.** **Add it with the next change to the export columns**, so the column list changes once.
 - **Owner.** Maintainers.
 - **Status.** open
+
+## Spec 068 — Suspended and banned accounts cannot write content
+
+### Q-068a The other writes a blocked account can still make
+
+- **Context.** Spec 068 blocks a suspended or banned account on the comment edit and rating routes and
+  the client item submit, edit and import routes. It can still restore a deleted item
+  (`POST /api/client/items/[id]/restore`), edit its public profile and portfolio (`/api/user/profile/**`),
+  and add favorites, follows and sponsor ads.
+- **Options.**
+  - Keep the check on content writes only (current).
+  - Call `blockedAccountResponse` on every client write route as well, or in `requireClientAuth`.
+- **Default.** **Add the check to item restore and the public profile and portfolio routes in a follow-up**
+  (they put content back on public pages); leave favorites and follows open (private to the user), and
+  sponsor ads to their own billing spec.
+- **Owner.** Maintainers.
+- **Status.** resolved (T-3087): the default applies. Item restore and the profile, location and
+  portfolio writes (`PATCH /api/user/profile`, `PATCH /api/user/profile/location`,
+  `POST /api/user/profile/portfolio`, `PATCH /api/user/profile/portfolio/[id]`) answer 403 for a
+  suspended or banned account (spec 068 R6). Reads and `DELETE /api/user/profile/portfolio/[id]`
+  (removing one's own content) stay open; favorites and follows stay open; sponsor ads are left to
+  their billing spec.
 
 ## How to add a question
 

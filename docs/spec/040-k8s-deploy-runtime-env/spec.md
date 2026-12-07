@@ -32,10 +32,19 @@ a k8s deploy; this wires them into the running container.
 ## 4. Approach
 
 - `deploy_k8s.yaml`: new **Provision runtime-env secret** step (after the
-  image-pull-secret step) builds `--from-literal` args from the present
-  `AUTH_SECRET`/`COOKIE_SECRET`/`COOKIE_SECURE`/`DATABASE_URL` secrets (+
-  `NEXT_PUBLIC_APP_URL`/`COOKIE_DOMAIN` from `K8S_INGRESS_HOST`) and
-  `kubectl apply`s a `${WORK_SLUG}-runtime-env` Secret.
+  image-pull-secret step) writes each present
+  `AUTH_SECRET`/`COOKIE_SECRET`/`COOKIE_SECURE`/`DATABASE_URL` secret (+
+  `NEXT_PUBLIC_APP_URL`/`COOKIE_DOMAIN` from `K8S_INGRESS_HOST`) to its own
+  file in a private directory under `RUNNER_TEMP` (`umask 077`, removed when
+  the step ends), builds `--from-file=KEY=<file>` args from them and
+  `kubectl apply`s a `${WORK_SLUG}-runtime-env` Secret. No value is a
+  command-line argument, so another process on a shared self-hosted runner
+  cannot read it from `ps` or `/proc/<pid>/cmdline` (#1244; the first version
+  used `--from-literal=KEY=<value>`, which put every value there). The Secret
+  holds the same bytes either way. With `K8S_INGRESS_HOST` set, a repository
+  secret named `NEXT_PUBLIC_APP_URL` or `COOKIE_DOMAIN` is left out, so the
+  value derived from the host wins instead of kubectl refusing the duplicate
+  key (#1250).
 - `deployment.yaml`: container gains `envFrom: [{ secretRef: { name:
   ${WORK_SLUG}-runtime-env, optional: true } }]` (explicit `env` —
   NODE_ENV/PORT/HOSTNAME — still wins for those keys).

@@ -11,6 +11,11 @@ import {
 } from '@/lib/payment/config/payment-provider-manager';
 import type { CheckoutSessionParams } from '@/lib/payment/types/payment-types';
 import { sponsorAdRenewalCheckoutDecision } from '@/lib/payment/sponsor-ad-lifecycle';
+import {
+	SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS,
+	SPONSOR_AD_RENEWAL_SIGNATURE_FIELD,
+	signSponsorAdRenewal
+} from '@/lib/payment/sponsor-ad-renewal-signature';
 
 // Environment variables for sponsor ad price IDs
 const STRIPE_SPONSOR_WEEKLY_PRICE_ID = process.env.STRIPE_SPONSOR_WEEKLY_PRICE_ID;
@@ -361,7 +366,17 @@ async function createStripeRenewalCheckout(
 }
 
 /**
- * Create LemonSqueezy checkout session for renewal
+ * Create LemonSqueezy checkout session for renewal.
+ *
+ * A LemonSqueezy buy link accepts `checkout[custom][...]`, so anyone can write custom data naming an ad and
+ * its owner. The custom data is therefore signed for the ad, its owner and its interval
+ * (`renewal_signature`), and the webhook binds a renewal subscription to the ad only when that signature
+ * matches (T-3035, spec 060 R18). The checkout expires, so an old link cannot be paid much later.
+ *
+ * The LemonSqueezy SDK sends every camelCase key in snake_case, the custom-data keys included, so the keys
+ * the webhook reads back from `meta.custom_data` are written with no capital letters (T-3037,
+ * `lib/payment/lemonsqueezy-custom-data.ts`). `successUrl` (the redirect), `name` and `description` set the
+ * checkout page, and the provider does not use `cancelUrl`; the webhook reads none of them.
  */
 async function createLemonSqueezyRenewalCheckout(
 	user: { id?: string; email?: string | null; name?: string | null },
@@ -372,15 +387,28 @@ async function createLemonSqueezyRenewalCheckout(
 ): Promise<{ id: string; url: string | null }> {
 	const lemonProvider = getOrCreateLemonsqueezyProvider();
 
+	const userId = user.id || '';
+	const renewalSignature = signSponsorAdRenewal({
+		sponsorAdId: sponsorAd.id,
+		userId,
+		interval: sponsorAd.interval
+	});
+	if (!renewalSignature) {
+		// The webhook would refuse an unsigned renewal after the owner paid it, so none is sold.
+		throw new Error('A LemonSqueezy sponsor-ad renewal cannot be signed: AUTH_SECRET is not set');
+	}
+
 	const result = await lemonProvider.createSubscription({
 		variantId: Number(variantId),
 		email: user.email || undefined,
+		expiresAt: new Date(Date.now() + SPONSOR_AD_RENEWAL_CHECKOUT_TTL_MS).toISOString(),
 		metadata: {
-			userId: user.id || '',
-			sponsorAdId: sponsorAd.id,
-			itemSlug: sponsorAd.itemSlug,
+			user_id: userId,
+			sponsor_ad_id: sponsorAd.id,
+			item_slug: sponsorAd.itemSlug,
 			type: 'sponsor_ad_renewal',
-			isRenewal: 'true',
+			is_renewal: 'true',
+			[SPONSOR_AD_RENEWAL_SIGNATURE_FIELD]: renewalSignature,
 			successUrl: successUrl,
 			cancelUrl: cancelUrl,
 			name: sponsorAd.itemSlug,

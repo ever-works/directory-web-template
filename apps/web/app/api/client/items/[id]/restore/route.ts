@@ -9,6 +9,7 @@ import {
 import { getClientItemRepository } from '@/lib/repositories/client-item.repository';
 import { itemIdParamSchema } from '@/lib/validations/client-item';
 import { invalidateContentCaches } from '@/lib/cache-invalidation';
+import { blockedAccountResponse } from '@/lib/utils/blocked-account';
 
 interface RouteParams {
 	params: Promise<{ id: string }>;
@@ -51,7 +52,7 @@ interface RouteParams {
  *       401:
  *         description: "Unauthorized"
  *       403:
- *         description: "Forbidden - Not the owner"
+ *         description: "Forbidden - Not the owner, or the account is suspended or banned"
  *       404:
  *         description: "Item not found"
  *       500:
@@ -65,6 +66,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 			return authResult.response;
 		}
 		const { userId } = authResult;
+
+		// A suspended or banned account must not put an item back on the public listing (spec 068 R6)
+		const blocked = await blockedAccountResponse(userId);
+		if (blocked) return blocked;
 
 		const { id } = await params;
 		const paramResult = itemIdParamSchema.safeParse({ id });
