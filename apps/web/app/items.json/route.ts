@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCachedConfig, getCachedItems } from '@/lib/content';
 import { getCanonicalOrigin } from '@/lib/utils/url-cleaner';
+import { getRelationIndex, publishedRelations, type RelationIndexItem } from '@/lib/item-relation-index';
 
 /**
  * Public canonical-data endpoint that emits every directory item as JSON,
@@ -20,6 +21,10 @@ import { getCanonicalOrigin } from '@/lib/utils/url-cleaner';
  *   ]
  * }
  * ```
+ *
+ * An item that declares relations (spec 070) also carries `relations`: `{ type, item }` for an item
+ * of this directory, `{ type, name, url? }` for a product outside it. Items without relations keep
+ * the shape above.
  *
  * The route pairs with /llms.txt — the latter advertises this URL to LLM
  * agents, and this route returns the data they actually need.
@@ -47,6 +52,7 @@ export async function GET(): Promise<NextResponse> {
 		categories?: ReadonlyArray<string | NamedRef>;
 		tags?: ReadonlyArray<string | NamedRef>;
 		source_url?: string;
+		relations?: unknown;
 		meta?: {
 			source_url?: string;
 			url?: string;
@@ -82,6 +88,8 @@ export async function GET(): Promise<NextResponse> {
 
 	const items: ReadonlyArray<ItemShape> = ((fetchResult as { items?: ReadonlyArray<ItemShape> })
 		.items ?? []) as ReadonlyArray<ItemShape>;
+	// The index skips an entry without a slug; passing the cached array keeps the index cached too.
+	const relationIndex = getRelationIndex(items as ReadonlyArray<RelationIndexItem>);
 
 	const siteUrl = (getCanonicalOrigin() || config.app_url || process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
 	const description =
@@ -101,7 +109,7 @@ export async function GET(): Promise<NextResponse> {
 				item.meta?.categories ?? item.meta?.category ?? item.categories ?? item.category
 			);
 			const tags = toNameArray(item.meta?.tags ?? item.tags);
-			return {
+			const entry: Record<string, unknown> = {
 				slug: item.slug ?? item.id,
 				name: item.name ?? item.title,
 				url:
@@ -114,6 +122,10 @@ export async function GET(): Promise<NextResponse> {
 				categories,
 				tags
 			};
+			if (!item.slug) return entry;
+			const relations = publishedRelations(relationIndex, item.slug);
+			if (relations.length > 0) entry.relations = relations;
+			return entry;
 		})
 	};
 
