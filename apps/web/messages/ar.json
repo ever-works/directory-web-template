@@ -519,7 +519,9 @@
 		"INDEX_TITLE": "البدائل",
 		"INDEX_DESCRIPTION": "المنتجات والبدائل التي يدرجها هذا الدليل لكل منها.",
 		"ALTERNATIVES_COUNT": "{count, plural, zero {لا بدائل} one {بديل واحد} two {بديلان} few {# بدائل} many {# بديلًا} other {# بديل}}",
-		"PAGE_META_DESCRIPTION": "بدائل {name}: {names}."
+		"PAGE_META_DESCRIPTION": "بدائل {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "بدائل مفتوحة المصدر لـ {name}",
+		"OTHER_ALTERNATIVES": "بدائل أخرى"
 	},
 	"footer": {
 		"FAQ": "الأسئلة الشائعة",

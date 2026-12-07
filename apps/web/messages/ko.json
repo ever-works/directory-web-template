@@ -546,7 +546,9 @@
 		"INDEX_TITLE": "대안",
 		"INDEX_DESCRIPTION": "제품과 이 디렉터리가 각 제품에 등록한 대안입니다.",
 		"ALTERNATIVES_COUNT": "{count, plural, other {대안 #개}}",
-		"PAGE_META_DESCRIPTION": "{name} 대안: {names}."
+		"PAGE_META_DESCRIPTION": "{name} 대안: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "{name} 오픈 소스 대안",
+		"OTHER_ALTERNATIVES": "기타 대안"
 	},
 	"footer": {
 		"FAQ": "자주 묻는 질문",

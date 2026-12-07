@@ -546,7 +546,9 @@
 		"INDEX_TITLE": "Alternatifler",
 		"INDEX_DESCRIPTION": "Ürünler ve bu dizinin her biri için listelediği alternatifler.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# alternatif} other {# alternatif}}",
-		"PAGE_META_DESCRIPTION": "{name} alternatifleri: {names}."
+		"PAGE_META_DESCRIPTION": "{name} alternatifleri: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "{name} için açık kaynak alternatifler",
+		"OTHER_ALTERNATIVES": "Diğer alternatifler"
 	},
 	"footer": {
 		"FAQ": "SSS",

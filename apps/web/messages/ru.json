@@ -546,7 +546,9 @@
 		"INDEX_TITLE": "Альтернативы",
 		"INDEX_DESCRIPTION": "Продукты и альтернативы, которые этот каталог указывает для каждого из них.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# альтернатива} few {# альтернативы} many {# альтернатив} other {# альтернативы}}",
-		"PAGE_META_DESCRIPTION": "Альтернативы {name}: {names}."
+		"PAGE_META_DESCRIPTION": "Альтернативы {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Открытые альтернативы {name}",
+		"OTHER_ALTERNATIVES": "Другие альтернативы"
 	},
 	"footer": {
 		"FAQ": "Частые вопросы",

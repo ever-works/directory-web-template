@@ -546,7 +546,9 @@
 		"INDEX_TITLE": "Lựa chọn thay thế",
 		"INDEX_DESCRIPTION": "Các sản phẩm và lựa chọn thay thế mà danh mục này liệt kê cho từng sản phẩm.",
 		"ALTERNATIVES_COUNT": "{count, plural, other {# lựa chọn thay thế}}",
-		"PAGE_META_DESCRIPTION": "Các lựa chọn thay thế {name}: {names}."
+		"PAGE_META_DESCRIPTION": "Các lựa chọn thay thế {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Các lựa chọn mã nguồn mở thay thế {name}",
+		"OTHER_ALTERNATIVES": "Các lựa chọn thay thế khác"
 	},
 	"footer": {
 		"FAQ": "Câu hỏi thường gặp",

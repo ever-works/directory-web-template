@@ -521,7 +521,9 @@
 		"INDEX_TITLE": "Alternatives",
 		"INDEX_DESCRIPTION": "Les produits et les alternatives que cet annuaire liste pour chacun.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# alternative} other {# alternatives}}",
-		"PAGE_META_DESCRIPTION": "Alternatives à {name} : {names}."
+		"PAGE_META_DESCRIPTION": "Alternatives à {name} : {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Alternatives open source à {name}",
+		"OTHER_ALTERNATIVES": "Autres alternatives"
 	},
 	"footer": {
 		"FAQ": "FAQ",

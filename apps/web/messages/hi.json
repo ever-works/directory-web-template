@@ -520,7 +520,9 @@
 		"INDEX_TITLE": "विकल्प",
 		"INDEX_DESCRIPTION": "उत्पाद और हर एक के लिए इस निर्देशिका में सूचीबद्ध विकल्प।",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# विकल्प} other {# विकल्प}}",
-		"PAGE_META_DESCRIPTION": "{name} के विकल्प: {names}।"
+		"PAGE_META_DESCRIPTION": "{name} के विकल्प: {names}।",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "{name} के ओपन-सोर्स विकल्प",
+		"OTHER_ALTERNATIVES": "अन्य विकल्प"
 	},
 	"footer": {
 		"FAQ": "अक्सर पूछे जाने वाले प्रश्न",

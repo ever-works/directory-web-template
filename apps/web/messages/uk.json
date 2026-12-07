@@ -520,7 +520,9 @@
 		"INDEX_TITLE": "Альтернативи",
 		"INDEX_DESCRIPTION": "Продукти та альтернативи, які цей каталог указує для кожного з них.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# альтернатива} few {# альтернативи} many {# альтернатив} other {# альтернативи}}",
-		"PAGE_META_DESCRIPTION": "Альтернативи {name}: {names}."
+		"PAGE_META_DESCRIPTION": "Альтернативи {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Відкриті альтернативи {name}",
+		"OTHER_ALTERNATIVES": "Інші альтернативи"
 	},
 	"footer": {
 		"FAQ": "Часті запитання",

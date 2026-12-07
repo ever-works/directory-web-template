@@ -519,7 +519,9 @@
 		"INDEX_TITLE": "替代品",
 		"INDEX_DESCRIPTION": "各产品及本目录为其列出的替代品。",
 		"ALTERNATIVES_COUNT": "{count, plural, other {# 个替代品}}",
-		"PAGE_META_DESCRIPTION": "{name} 的替代品：{names}。"
+		"PAGE_META_DESCRIPTION": "{name} 的替代品：{names}。",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "{name} 的开源替代品",
+		"OTHER_ALTERNATIVES": "其他替代品"
 	},
 	"footer": {
 		"FAQ": "常见问题",

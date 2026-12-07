@@ -546,7 +546,9 @@
 		"INDEX_TITLE": "Alternatif",
 		"INDEX_DESCRIPTION": "Produk dan alternatif yang dicantumkan direktori ini untuk masing-masing.",
 		"ALTERNATIVES_COUNT": "{count, plural, other {# alternatif}}",
-		"PAGE_META_DESCRIPTION": "Alternatif untuk {name}: {names}."
+		"PAGE_META_DESCRIPTION": "Alternatif untuk {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Alternatif open source untuk {name}",
+		"OTHER_ALTERNATIVES": "Alternatif lainnya"
 	},
 	"footer": {
 		"FAQ": "FAQ",

@@ -520,7 +520,9 @@
 		"INDEX_TITLE": "Alternatieven",
 		"INDEX_DESCRIPTION": "Producten en de alternatieven die deze directory voor elk vermeldt.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# alternatief} other {# alternatieven}}",
-		"PAGE_META_DESCRIPTION": "Alternatieven voor {name}: {names}."
+		"PAGE_META_DESCRIPTION": "Alternatieven voor {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Open-source-alternatieven voor {name}",
+		"OTHER_ALTERNATIVES": "Andere alternatieven"
 	},
 	"footer": {
 		"FAQ": "Veelgestelde vragen",

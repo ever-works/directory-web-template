@@ -580,7 +580,9 @@
 		"INDEX_TITLE": "Alternatives",
 		"INDEX_DESCRIPTION": "Products and the alternatives this directory lists for each.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# alternative} other {# alternatives}}",
-		"PAGE_META_DESCRIPTION": "Alternatives to {name}: {names}."
+		"PAGE_META_DESCRIPTION": "Alternatives to {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Open-source alternatives to {name}",
+		"OTHER_ALTERNATIVES": "Other alternatives"
 	},
 	"footer": {
 		"FAQ": "FAQ",

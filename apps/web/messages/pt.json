@@ -520,7 +520,9 @@
 		"INDEX_TITLE": "Alternativas",
 		"INDEX_DESCRIPTION": "Produtos e as alternativas que este diretório lista para cada um.",
 		"ALTERNATIVES_COUNT": "{count, plural, one {# alternativa} other {# alternativas}}",
-		"PAGE_META_DESCRIPTION": "Alternativas a {name}: {names}."
+		"PAGE_META_DESCRIPTION": "Alternativas a {name}: {names}.",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "Alternativas de código aberto a {name}",
+		"OTHER_ALTERNATIVES": "Outras alternativas"
 	},
 	"footer": {
 		"FAQ": "Perguntas frequentes",

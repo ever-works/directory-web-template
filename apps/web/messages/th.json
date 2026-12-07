@@ -520,7 +520,9 @@
 		"INDEX_TITLE": "ทางเลือก",
 		"INDEX_DESCRIPTION": "ผลิตภัณฑ์และทางเลือกที่ไดเรกทอรีนี้ระบุไว้สำหรับแต่ละรายการ",
 		"ALTERNATIVES_COUNT": "{count, plural, other {# ทางเลือก}}",
-		"PAGE_META_DESCRIPTION": "ทางเลือกแทน {name}: {names}"
+		"PAGE_META_DESCRIPTION": "ทางเลือกแทน {name}: {names}",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "ทางเลือกโอเพนซอร์สแทน {name}",
+		"OTHER_ALTERNATIVES": "ทางเลือกอื่น"
 	},
 	"footer": {
 		"FAQ": "คำถามที่พบบ่อย",

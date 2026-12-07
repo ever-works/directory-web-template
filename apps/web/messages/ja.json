@@ -520,7 +520,9 @@
 		"INDEX_TITLE": "代替",
 		"INDEX_DESCRIPTION": "製品と、このディレクトリがそれぞれに掲載している代替です。",
 		"ALTERNATIVES_COUNT": "{count, plural, other {# 件の代替}}",
-		"PAGE_META_DESCRIPTION": "{name} の代替: {names}。"
+		"PAGE_META_DESCRIPTION": "{name} の代替: {names}。",
+		"OPEN_SOURCE_ALTERNATIVES_TO": "{name} のオープンソース代替",
+		"OTHER_ALTERNATIVES": "その他の代替"
 	},
 	"footer": {
 		"FAQ": "よくある質問",
