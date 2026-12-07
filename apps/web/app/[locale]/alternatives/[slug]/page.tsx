@@ -14,8 +14,8 @@ import { getItemPath } from '@/lib/utils';
 import type { ItemData } from '@/lib/content';
 import type { Locale } from '@/lib/constants';
 
-// Rendered on demand and kept for 10 minutes, like the item pages: the content is cloned at
-// runtime, so there is nothing to prerender at build time.
+// Rendered on demand and revalidated at most every 10 minutes, like the item pages (the item list it
+// reads has its own, shorter cache): the content is cloned at runtime, so nothing is prerendered.
 export const revalidate = 600;
 export const dynamicParams = true;
 

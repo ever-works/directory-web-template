@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
  *
  * The e2e data repository may or may not declare relations, so each check reads `/items.json`
  * first: with no relations anywhere the directory renders as before (no card, `/alternatives`
- * answers 404); with relations, the item that declares them shows its cards and the index exists.
+ * answers 404); with relations, the item that declares them shows its cards.
  */
 
 const PAGE_READY_TIMEOUT = 15_000;

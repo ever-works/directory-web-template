@@ -55,13 +55,15 @@ relations:
 - **R3.** Fallbacks: an `item` that is not a public item of the directory (a draft, a deleted item, a typo)
   falls back to `name` when the entry has one, and the entry is dropped otherwise. A `name` whose slug is a
   public item's slug points at that item. A `url` is kept only with `name`. Texts are trimmed, whitespace
-  collapsed and cut at 200 characters.
+  collapsed; a text longer than 200 characters is ignored (not cut), so its entry is skipped when no other
+  target remains.
 - **R4.** An entry that points at the item itself is skipped, and so is a second entry with the same type
   and target.
 
 ## 4. Requirements
 
-- **R5. Item page cards.** The item page sidebar shows one card per relation type, in a fixed order:
+- **R5. Item page cards.** The item page sidebar shows one card per relation type, streamed behind its own
+  Suspense boundary like the similar items so the first paint never waits for it, in a fixed order:
   alternatives to this item (from the other items' entries), alternative to, open-source alternative to,
   competitors, integrates with, built on, built on this item, fork of, forks of this item, replaces,
   replaced by, related. A card lists at most 12 links. An item of the directory links to its page; a

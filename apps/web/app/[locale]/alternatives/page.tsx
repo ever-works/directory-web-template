@@ -10,7 +10,8 @@ import { getLocalizedUrl } from '@/lib/seo/hreflang';
 import { generateBreadcrumbSchema, generateCollectionSchema, jsonLdScript } from '@/lib/seo/schema';
 import type { Locale } from '@/lib/constants';
 
-// Rendered on demand and kept for 10 minutes, like the item pages.
+// Rendered on demand and revalidated at most every 10 minutes, like the item pages; the item list it
+// reads has its own, shorter cache.
 export const revalidate = 600;
 
 type PageParams = Promise<{ locale: string }>;
