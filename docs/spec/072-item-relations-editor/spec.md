@@ -40,13 +40,18 @@ written, and an unchanged list leaves the stored value untouched, spelling inclu
   picker of the directory's published items or a name (at most 200 characters) and website field, and an
   "Add relation" button. Enter in the add row adds the relation and never submits the surrounding form;
   in the picker, Enter first picks the highlighted item, then adds it, and Escape closes the list without
-  closing the admin dialog around it. Enter that confirms an input method candidate does neither.
+  closing the admin dialog around it. Enter that confirms an input method candidate does neither. The
+  picker finds an item by name or slug, and items that share a name show their slug next to it.
 - **R2. Checked as it is added.** Each addition is checked with the rules the routes apply (R5): a picked
   item is stored by the slug the directory spells it with, a website must be `http:` or `https:`, the item
-  cannot point at itself, the same type and target cannot be listed twice (a name whose slug is an item's
-  slug counts as that item), and the list holds at most 20 entries. A refusal says what to do next.
+  cannot point at itself, the same type and target cannot be listed twice, nor repeat a kept entry (R4)
+  (a name whose slug is an item's slug counts as that item), and the list holds at most 20 entries. A
+  refusal says what to do next. In the admin editor the item itself is its stored slug and the slug being
+  typed. In the submit wizard it is the slug of the typed name, unless a published item already has that
+  slug: the server then gives the submission a numbered slug, so that item stays pickable.
 - **R3. States.** While the item list loads, the picker shows a loading line. When it fails to load, or
-  when no other item is published, the editor says so and only offers "Another product".
+  when no other item is published, the editor says so and only offers "Another product". A name or
+  website typed there stays in place when the item list loads later.
 - **R4. What the editor shows.** From a stored list, the editor shows the entries it can write back: a
   known type in any letter case and either `item` or `name` with an optional valid `url`, and no other key.
   It shows them as the item page reads them (`Alternative To` as "Alternative to", extra spaces dropped),
@@ -55,8 +60,10 @@ written, and an unchanged list leaves the stored value untouched, spelling inclu
   that is not a list is shown as a notice and cannot be changed.
 - **R5. Server check.** `POST /api/client/items`, `POST /api/admin/items` and `PUT /api/admin/items/{id}`
   accept an optional `relations` list. Each entry must be `{ type, item }` or `{ type, name, url? }` with a
-  known type; a new `item` must be a published item; the item itself, duplicates and a list that grows past
-  20 entries are refused. A refusal answers 400 with `relations[i]: <reason>` before anything is written.
+  known type; a new `item` must be a published item; the item itself (on an update, its stored slug and
+  the slug the same save renames it to), duplicates (a kept entry included) and a list that grows past 20
+  entries are refused. A refusal answers 400 with `relations[i]: <reason>` before anything is written, `i`
+  being the entry's place in the list sent.
   Entries already stored are accepted unchanged, so a relation to an item that was unpublished since can be
   kept or removed; each stored copy covers one entry, so a stored relation sent twice is a duplicate.
   `null` reads as an empty list. The stored value sent back as read changes nothing, and a kept entry sent
@@ -88,13 +95,16 @@ written, and an unchanged list leaves the stored value untouched, spelling inclu
 
 - **AC-1.** The rules split a stored list, merge an edited one, refuse what the renderer would drop and
   only write entries the renderer reads back the same; they leave a value sent back as read unchanged,
-  read `null` as no relations and refuse a stored entry sent twice (`lib/__tests__/item-relations-edit.spec.ts`).
+  read `null` as no relations, refuse a stored entry sent twice or a new one that repeats a kept entry,
+  and point a refusal at the entry's place in the list sent (`lib/__tests__/item-relations-edit.spec.ts`).
 - **AC-2.** The three routes store checked relations, answer 400 before writing for an unpublished item,
-  the item itself or a bad website, keep an unchanged list as written, keep the other entries on an update,
+  the item itself (the slug a save renames it to included) or a bad website, keep an unchanged list as
+  written, keep the other entries on an update,
   and the targets route lists slug and name only (`lib/__tests__/item-relations-editor-routes.spec.ts`).
 - **AC-3.** A created item keeps the relations sent, and an edit writes the merged list or removes the key
   for an empty one (`lib/services/__tests__/item-relations-admin-write.spec.ts`, a real git repository).
 - **AC-4.** Both forms show the editor, send the edited list (the admin editor only when it changed), show
   it on their review step, never submit on Enter, open the picker's list over the step navigation, keep the
-  admin dialog open when Escape closes the list, and every string exists in all 21 locales
+  admin dialog open when Escape closes the list, tell apart items that share a name, keep an outside
+  product being typed, place the switch indicator by logical side, and every string exists in all 21 locales
   (`lib/__tests__/item-relations-editor-wiring.spec.ts`).

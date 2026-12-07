@@ -23,6 +23,9 @@ sidebar_label: 072 Tasks
 - [x] **T-010** Review fixes: a value sent back as read, `null`, a stored entry sent twice (R5, AC-1); the
   admin editor sends only a changed list (R6, AC-4); the picker's Enter, Escape, input methods, list stacking
   and highlighted row, and the field marked invalid (R1, AC-4).
+- [x] **T-011** Second review round: kept entries in the duplicate check, the refusal index, the item's
+  own slugs on a rename and in the wizard (R2, R5, AC-1, AC-2); items sharing a name, an outside product
+  kept while the list loads, the switch on right-to-left pages (R1, R3, AC-4).
 
 Not planned here: the submitter's edit dialog, the export and import columns (Q-070a), custom types in the
 editor.
