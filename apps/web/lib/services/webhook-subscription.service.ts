@@ -203,8 +203,9 @@ const OVERDUE_SUBSCRIPTION_STATES: ReadonlySet<string> = new Set(['past_due', 'u
  * An invoice (Stripe's `object: 'invoice'`, or any payload that names its subscription) has a `status`
  * of its own (`open`, `uncollectible`, ...), which says nothing about the subscription; only an
  * expanded subscription object on it carries the subscription's state. Stripe never expands one in a
- * webhook, so a Stripe `invoice.payment_failed` gives none. A payload that names no subscription is
- * the subscription itself (a Polar or Solidgate subscription event), and its `status` is the state.
+ * webhook, so a Stripe `invoice.payment_failed` gives none. Any other payload (not an invoice and
+ * naming no subscription: a Polar or Solidgate subscription event) is the subscription itself, and its
+ * `status` is the state.
  */
 function subscriptionStateOfFailedPayment(data: unknown): string | undefined {
 	const parentDetails = readField(readField(data, 'parent'), 'subscription_details');
@@ -581,10 +582,12 @@ export class WebhookSubscriptionService {
 	 * carries the invoice, whose `id` is the invoice id (`in_…`); its subscription is
 	 * `parent.subscription_details.subscription` (Stripe API 2025 and later) or `subscription` (earlier
 	 * versions), read by `extractProviderSubscriptionId`, as the billing issue does. LemonSqueezy's
-	 * adapter sets the first. A payload that names no subscription is the subscription itself (Polar,
-	 * Solidgate), so its `id` is used, as before.
+	 * adapter sets the first. When the payload names no subscription its own `id` is used, as before: for
+	 * a Polar or Solidgate subscription event that is the subscription id; for a Stripe invoice that names
+	 * no subscription (a one-off invoice) it is the invoice id, which normally matches no row (not found).
 	 *
-	 * The status rule (`failedPaymentStatus`) never moves a row to ACTIVE.
+	 * The status rule (`failedPaymentStatus`) never moves a row to ACTIVE. A status change is written
+	 * with `updateSubscriptionIfStatus`, only while the row still holds the status the rule read.
 	 */
 	async handleSubscriptionPaymentFailed(
 		data: any,
@@ -618,25 +621,38 @@ export class WebhookSubscriptionService {
 			const failureReason = response.metadata?.failure_reason || 'Payment failed';
 			const newStatus = this.failedPaymentStatus(previousStatus, data);
 
-			// The status is written only when it changes, so this event cannot put back a status that a
-			// subscription event stored after the row was read.
-			const updateData: Partial<NewSubscription> = {
-				...(newStatus !== previousStatus ? { status: newStatus } : {}),
-				updatedAt: new Date()
-			};
+			// A status change is written only while the row still holds the status it was decided from
+			// (compare-and-set), so a cancellation stored between the read and this write keeps its
+			// CANCELLED. An unchanged status is not written at all, so this event cannot put back a status
+			// that a subscription event stored after the read.
+			const statusChange = newStatus !== previousStatus;
+			let updatedSubscription = statusChange
+				? await queries.updateSubscriptionIfStatus(existingSubscription.id, previousStatus, {
+						status: newStatus,
+						updatedAt: new Date()
+					})
+				: null;
+			const statusApplied = updatedSubscription !== null;
+			if (statusChange && !statusApplied) {
+				console.warn(
+					`⚠️ Subscription ${providerSubscriptionId} is no longer ${previousStatus}; the payment failure leaves its status as stored`
+				);
+			}
 
-			const updatedSubscription = await queries.updateSubscription(existingSubscription.id, updateData);
+			updatedSubscription ??= await queries.updateSubscription(existingSubscription.id, {
+				updatedAt: new Date()
+			});
 
 			if (!updatedSubscription) {
 				throw new Error('Failed to update subscription after payment failure');
 			}
 
-			// Log payment failure
+			// Log payment failure: the status change this event made, none when it left the status as stored.
 			await queries.logSubscriptionChange(
 				existingSubscription.id,
 				'payment_failed',
-				previousStatus,
-				newStatus,
+				statusApplied ? previousStatus : updatedSubscription.status,
+				updatedSubscription.status,
 				existingSubscription.planId,
 				existingSubscription.planId,
 				failureReason,

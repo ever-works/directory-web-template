@@ -158,13 +158,13 @@ Processes successful payment webhooks (typically invoice.paid events). Activates
 
 Processes failed payment webhooks ([spec 071](../spec/071-failed-payment-subscription-row/spec.md)). Never creates a row and never moves one to `ACTIVE`.
 
-**Lookup:** the subscription the event names, read with `extractProviderSubscriptionId` (`lib/payment/stripe-payload-refs.ts`): a Stripe invoice's top-level `subscription` (API versions before 2025-03-31) or `parent.subscription_details.subscription` (2025 and later), which the LemonSqueezy adapter sets too. A payload that names no subscription is the subscription itself (Polar, Solidgate), and its `id` is used. Until #1285 the row was looked up by the payload's `id`, which on a Stripe invoice is the invoice id, so a Stripe payment failure never found its row.
+**Lookup:** the subscription the event names, read with `extractProviderSubscriptionId` (`lib/payment/stripe-payload-refs.ts`): a Stripe invoice's top-level `subscription` (API versions before 2025-03-31) or `parent.subscription_details.subscription` (2025 and later), which the LemonSqueezy adapter sets too. When the payload names no subscription, its own `id` is used, as before. For a Polar or Solidgate subscription event that `id` is the subscription id, so the row is found as before. For a Stripe invoice that names no subscription (a one-off invoice) it is the invoice id, which normally matches no row, so the write takes the not-found path. Until #1285 the row was looked up by the payload's `id`, which on a Stripe invoice is the invoice id, so a Stripe payment failure never found its row.
 
 **Status logic:**
 - A row that is not `ACTIVE` keeps its status.
 - An `ACTIVE` row is set to `PAUSED` when `metadata.final_failure` is set, or when the subscription's own state is `past_due`, `unpaid` or `paused`: the `status` of an expanded subscription on the invoice, or the payload's `status` when the payload is the subscription. An invoice's own `status` (`open`, ...) is never read as that state, and Solidgate's `failed` does not pause (it may be the payment's own status).
 - Otherwise the row stays `ACTIVE` while the provider retries; the subscription events that follow (Stripe's `customer.subscription.updated` to `past_due`, `.deleted`) carry the outcome.
-- The status is written only when it changes.
+- The status is written only when it changes, and then only while the row still holds the status the handler read: `queries.updateSubscriptionIfStatus` updates `WHERE id = … AND tenant_id = … AND status = <status read>`. When no row matches (another event, such as a cancellation, changed the status in between), the change is skipped and logged, the stored status stays, and the handler still succeeds.
 
 ---
 
@@ -255,6 +255,7 @@ Sanitizes metadata by stripping non-primitive values. Only allows strings, numbe
 | Find by provider ID | `queries.getSubscriptionByProviderSubscriptionId()` | `subscriptions` |
 | Create subscription | `queries.createSubscription()` | `subscriptions` |
 | Update subscription | `queries.updateSubscription()` | `subscriptions` |
+| Change the status a failed payment decided, only while the row holds the status read | `queries.updateSubscriptionIfStatus()` | `subscriptions` |
 | Log change | `queries.logSubscriptionChange()` | `subscription_history` |
 | Find user by ID | `queries.getUserByIdStrict()` (throws a database error; `getUserById()` answers `null`) | `users` |
 | Find user by email | `queries.getUserByEmailStrict()` (throws a database error; `getUserByEmail()` answers `null`) | `users` |

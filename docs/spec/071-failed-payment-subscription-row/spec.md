@@ -33,8 +33,12 @@ PAUSED, CANCELLED, EXPIRED or PENDING row (a first invoice that failed) would ha
   (`apps/web/lib/payment/stripe-payload-refs.ts`), the reader the billing issue already uses: the
   top-level `subscription` (Stripe API versions before 2025-03-31), then
   `parent.subscription_details.subscription` (2025 and later; the LemonSqueezy adapter sets it too),
-  each a bare id or an expanded object. A payload that names no subscription is the subscription itself
-  (a Polar or Solidgate subscription event), and its `id` is used, as before.
+  each a bare id or an expanded object. When the payload names no subscription, its own `id` is used, as
+  before. That covers two cases:
+  - A Polar or Solidgate subscription event: the payload is the subscription, its `id` is the
+    subscription id, and the row is found as before.
+  - A Stripe invoice that names no subscription (a one-off invoice): its `id` is the invoice id, which
+    normally matches no row, so the write takes the not-found path (R6).
 - **R2. Status.**
   - A row that is not ACTIVE keeps its status.
   - An ACTIVE row becomes PAUSED when the event marks the final attempt (`metadata.final_failure`) or
@@ -45,19 +49,26 @@ PAUSED, CANCELLED, EXPIRED or PENDING row (a first invoice that failed) would ha
 - **R3. The subscription's state** is the `status` of an expanded subscription object on the event
   (top-level `subscription` or `parent.subscription_details.subscription`). On an invoice (`object:
   'invoice'`, or a payload that names its subscription) there is no other source: its `status` is the
-  invoice's. On a payload that names no subscription, the payload's `status` is the state. Stripe never
+  invoice's. On any other payload (not an invoice and naming no subscription: a Polar or Solidgate
+  subscription event), the payload's `status` is the state. Stripe never
   expands the subscription in a webhook, so a Stripe failure changes no status by itself unless the
   invoice metadata marks the final failure.
 - **R4. `failed` does not pause.** `mapProviderStatusToInternal` maps Solidgate's `failed` to PAUSED, but on
   a payment-failure event a `failed` status may be the payment's own; reading it as the subscription's
   would pause the row on the first failed attempt (Q-071b).
-- **R5. Status write.** The status is written only when it changes, so a failed payment cannot put back a
-  status that a subscription event stored after the row was read. `updatedAt` is written every time.
+- **R5. Status write.** An unchanged status is not written, so a failed payment cannot put back a status
+  that a subscription event stored after the row was read. A status change is a compare-and-set on the
+  status the handler read: `updateSubscriptionIfStatus` (`apps/web/lib/db/queries/subscription.queries.ts`)
+  updates `WHERE id = … AND tenant_id = … AND status = <status read>`. When no row matches (a cancellation
+  stored CANCELLED in between), the change is skipped and logged, the row keeps the stored status, and the
+  handler still succeeds; the history row then records no status change. `updateSubscription` (id and
+  tenant only) is unchanged for the other handlers. `updatedAt` is written every time.
 - **R6. A missing row** is handled as before: with `createIfMissing: false` (LemonSqueezy) the event is a
   success that changes nothing (spec 060 R15); otherwise `WebhookTargetMissingError` (`retryable: false`).
-  The Stripe dispatcher still goes on after that acknowledged "not found": it opens the billing issue only
-  for a stored subscription and sends the failure email, because the customer's payment did fail (#1278).
-  A failed payment never creates a row.
+  The Stripe dispatcher goes on after that acknowledged "not found": it opens the billing issue only for a
+  stored subscription and sends the failure email, because the customer's payment did fail (#1278). A
+  retryable failure of the write (a database error) makes `assertPlanWrite` throw before either, and the
+  event is answered 502. A failed payment never creates a row.
 - **R7. History.** The `payment_failed` history row records the provider, the provider subscription id it
   looked up, and the attempt: `metadata.retry_attempt`, else the invoice's `attempt_count`, else 1.
 
@@ -80,7 +91,12 @@ Polar and Solidgate do not read the write's result, so a missing row stays a log
   either subscription reference, every non-active status kept, the final-failure and expanded-subscription
   rules, the invoice `status` ignored, the acknowledged "not found" that still emails (#1278), a database
   error answered 502, and LemonSqueezy, Polar and Solidgate payloads through the shared service. 12 of its
-  18 tests fail on the previous code.
+  first 18 tests fail on the code before #1291. Three more (review of #1291) run a cancellation (the real
+  cancel handler) between the failure handler's read and its write: the row stays CANCELLED and the
+  webhook still answers 200; they fail on the unconditional write.
+- Unit: `apps/web/lib/db/queries/__tests__/update-subscription-if-status.spec.ts` renders the real drizzle
+  condition of `updateSubscriptionIfStatus` (id, tenant and status) and checks that `updateSubscription`
+  still matches on id and tenant only.
 - `stripe-plan-write-dispatch.spec.ts` now asserts the stored row is updated for a failed payment, and
   `lemonsqueezy-webhook-followups.spec.ts` checks the new "not found" message.
 

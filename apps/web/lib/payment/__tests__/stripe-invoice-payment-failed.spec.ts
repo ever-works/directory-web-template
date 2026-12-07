@@ -32,31 +32,53 @@ type History = { action: string; previousStatus?: string; newStatus?: string; me
 const db = {
 	/** Keyed by `<provider>:<provider subscription id>`. */
 	rows: new Map<string, Row>(),
-	/** When set, `updateSubscription` throws it. */
+	/** When set, `updateSubscription` and `updateSubscriptionIfStatus` throw it. */
 	updateFailure: null as Error | null,
+	/** Run once, after the next lookup has read its row and before it returns: another event's write. */
+	afterRead: null as (() => Promise<void>) | null,
 	/** Every `getSubscriptionByProviderSubscriptionId` call, as `<provider>:<id>`. */
 	lookups: [] as string[],
-	/** Every `updateSubscription` call, with the fields it set. */
+	/** Every write that matched a row, with the fields it set. */
 	updates: [] as Array<{ subscriptionId: string; update: Record<string, unknown> }>,
+	/** Every `updateSubscriptionIfStatus` call: the status it required and whether a row matched. */
+	conditionalWrites: [] as Array<{ expectedStatus: string; matched: boolean }>,
 	history: [] as History[],
 	created: [] as string[]
 };
 
+function storedRow(id: string): Row | undefined {
+	return [...db.rows.values()].find((row) => row.id === id);
+}
+
 const queries = {
 	async getSubscriptionByProviderSubscriptionId(provider: string, subscriptionId: string) {
 		db.lookups.push(`${provider}:${subscriptionId}`);
-		return db.rows.get(`${provider}:${subscriptionId}`) ?? null;
+		const row = db.rows.get(`${provider}:${subscriptionId}`);
+		// A copy, as a database read returns: a later write to the table does not change it.
+		const read = row ? { ...row } : null;
+		const hook = db.afterRead;
+		db.afterRead = null;
+		if (hook) await hook();
+		return read;
 	},
 	async updateSubscription(id: string, update: Record<string, unknown>) {
 		if (db.updateFailure) throw db.updateFailure;
-		for (const row of db.rows.values()) {
-			if (row.id === id) {
-				Object.assign(row, update);
-				db.updates.push({ subscriptionId: row.subscriptionId, update });
-				return row;
-			}
-		}
-		return null;
+		const row = storedRow(id);
+		if (!row) return null;
+		Object.assign(row, update);
+		db.updates.push({ subscriptionId: row.subscriptionId, update });
+		return { ...row };
+	},
+	/** `WHERE id = … AND tenant_id = … AND status = expectedStatus`, as `subscription.queries.ts` builds it. */
+	async updateSubscriptionIfStatus(id: string, expectedStatus: string, update: Record<string, unknown>) {
+		if (db.updateFailure) throw db.updateFailure;
+		const row = storedRow(id);
+		const matched = !!row && row.status === expectedStatus;
+		db.conditionalWrites.push({ expectedStatus, matched });
+		if (!row || !matched) return null;
+		Object.assign(row, update);
+		db.updates.push({ subscriptionId: row.subscriptionId, update });
+		return { ...row };
 	},
 	async createSubscription(row: Row) {
 		db.created.push(row.subscriptionId);
@@ -301,8 +323,10 @@ const OK = { status: 200, body: { received: true } };
 beforeEach(() => {
 	db.rows.clear();
 	db.updateFailure = null;
+	db.afterRead = null;
 	db.lookups = [];
 	db.updates = [];
+	db.conditionalWrites = [];
 	db.history = [];
 	db.created = [];
 	emails = [];
@@ -468,6 +492,75 @@ describe('Stripe invoice.payment_failed: the status follows the subscription, no
 			deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_FAILED, failedInvoice({ attempt_count: 3 })))
 		);
 		assert.equal(row.status, 'paused');
+	});
+});
+
+describe('Stripe invoice.payment_failed: a status stored between the read and the write is kept', () => {
+	it('keeps the CANCELLED a cancellation stored after the failed payment read the row as ACTIVE', async () => {
+		const row = store('stripe', SUBSCRIPTION, 'active');
+		// customer.subscription.deleted, handled (real cancel handler) after the failure handler read
+		// the row as ACTIVE and before it wrote PAUSED.
+		const deleted = {
+			id: SUBSCRIPTION,
+			object: 'subscription',
+			status: 'canceled',
+			cancel_at_period_end: false,
+			canceled_at: 1767400000,
+			customer: 'cus_TfailedA2b3C4',
+			currency: 'usd',
+			metadata: {},
+			items: { data: [{ price: { id: 'price_standard_monthly', unit_amount: 1900 } }] }
+		};
+		db.afterRead = async () => {
+			assert.deepEqual(await deliver(event(WebhookEventType.SUBSCRIPTION_CANCELLED, deleted)), OK);
+		};
+
+		const finalFailure = failedInvoice({ metadata: { final_failure: 'true' }, next_payment_attempt: null });
+		const answer = await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_FAILED, finalFailure)));
+
+		assert.deepEqual(answer, OK, 'the webhook does not fail');
+		assert.equal(row.status, 'cancelled');
+		assert.deepEqual(db.conditionalWrites, [{ expectedStatus: 'active', matched: false }]);
+		assert.ok(!('status' in (db.updates.at(-1)?.update ?? {})), 'the failure handler wrote no status');
+		assert.deepEqual(
+			db.history.map((h) => [h.action, h.previousStatus, h.newStatus]),
+			[
+				['subscription_cancelled', 'active', 'cancelled'],
+				['payment_failed', 'cancelled', 'cancelled']
+			]
+		);
+		assert.deepEqual(billingIssues, [SUBSCRIPTION]);
+		assert.deepEqual(emails, ['cancelled subscription', 'subscription payment failed']);
+	});
+
+	it('writes the PAUSED when the row still holds the ACTIVE it was decided from', async () => {
+		const row = store('stripe', SUBSCRIPTION, 'active');
+		const finalFailure = failedInvoice({ metadata: { final_failure: 'true' }, next_payment_attempt: null });
+
+		await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_FAILED, finalFailure)));
+
+		assert.equal(row.status, 'paused');
+		assert.deepEqual(db.conditionalWrites, [{ expectedStatus: 'active', matched: true }]);
+		assert.deepEqual(
+			db.history.map((h) => [h.previousStatus, h.newStatus]),
+			[['active', 'paused']]
+		);
+	});
+
+	it('Polar: a lost compare-and-set is still a success for the shared service', async () => {
+		const service = new WebhookSubscriptionService('polar');
+		const row = store('polar', 'polar_sub_3', 'active');
+		db.afterRead = async () => {
+			row.status = 'cancelled';
+		};
+
+		const result = await quiet(() =>
+			service.handleSubscriptionPaymentFailed({ id: 'polar_sub_3', status: 'past_due', metadata: {} })
+		);
+
+		assert.equal(result.success, true);
+		assert.equal(row.status, 'cancelled');
+		assert.deepEqual(db.conditionalWrites, [{ expectedStatus: 'active', matched: false }]);
 	});
 });
 

@@ -88,9 +88,12 @@ subscription) that does not exist, and a redelivery would meet the same answer.
 Any other failure, such as a database error, or one that omits `retryable`, fails
 the dispatch, so both Stripe routes answer 502 and the relay does not remember the
 event. A failed write, retryable or not, stops the handler before its email. The
-exception is a failed payment: the customer's payment did fail whether or not a row
-is stored, so the handler goes on (its billing issue opens only for a stored
-subscription). That write finds the row by the invoice's subscription, not by the
+exception is a failed payment whose write is acknowledged with `retryable: false`
+(no row is stored for its subscription): the customer's payment did fail whether or
+not a row is stored, so the handler goes on to the billing issue (opened only for a
+stored subscription) and the email. A retryable failure of that write (a database
+error) makes `assertPlanWrite` throw before either, so neither runs and the event is
+answered 502. That write finds the row by the invoice's subscription, not by the
 invoice id (spec 071, #1285). The email is attempted after
 a successful write; a send that fails is logged and the event still acknowledged
 (`reportNotificationFailure`), so that email can still be lost. Until the review of
