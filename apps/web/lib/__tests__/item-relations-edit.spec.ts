@@ -115,6 +115,14 @@ describe('checkEditedRelations', () => {
 		]);
 	});
 
+	it('points a refusal at the entry as placed in the list sent, kept entries included', () => {
+		const custom = { type: 'sponsored_by', name: 'Relaybox' };
+		const error = refusal([custom, { type: 'alternative_to', item: 'draft-item' }], [custom]);
+		assert.deepEqual(error, { code: 'UNKNOWN_ITEM', index: 1 });
+		const unreadable = refusal([custom, { type: 'alternative_to' }], [custom]);
+		assert.equal(unreadable?.index, 1);
+	});
+
 	it('writes the new list first and every kept entry after it, unchanged', () => {
 		const kept = { type: 'sponsored_by', name: 'Relaybox', note: 'kept' };
 		const relations = changedRelations(

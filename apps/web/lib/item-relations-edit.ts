@@ -361,23 +361,34 @@ function takeKeptEntry(raw: unknown, pending: unknown[]): boolean {
 	return true;
 }
 
+interface SentList {
+	relations: EditedRelation[];
+	/** Where each relation sits in the list sent, kept entries included, so a refusal points at it. */
+	sentIndexes: number[];
+}
+
+function isSentList(value: SentList | RelationEditError): value is SentList {
+	return 'relations' in value;
+}
+
 /**
  * The relations an editor sends. A kept entry sent back as read (a client that echoes the whole
  * stored list) is skipped: the kept entries are added after the list, once.
  */
-function readSentList(value: unknown, kept: readonly unknown[]): EditedRelation[] | RelationEditError {
+function readSentList(value: unknown, kept: readonly unknown[]): SentList | RelationEditError {
 	// Clients that send optional fields as null mean "none"; the routes ignored or cleared it before
-	if (value === null) return [];
+	if (value === null) return { relations: [], sentIndexes: [] };
 	if (!Array.isArray(value)) return { code: 'NOT_A_LIST' };
 	const pendingKept = [...kept];
-	const relations: EditedRelation[] = [];
+	const sent: SentList = { relations: [], sentIndexes: [] };
 	for (const [index, raw] of value.entries()) {
 		if (takeKeptEntry(raw, pendingKept)) continue;
 		const relation = readSentEntry(raw);
 		if (typeof relation === 'string') return { code: relation, index };
-		relations.push(relation);
+		sent.relations.push(relation);
+		sent.sentIndexes.push(index);
 	}
-	return relations;
+	return sent;
 }
 
 /**
@@ -398,8 +409,9 @@ export function checkEditedRelations(
 ): RelationEditResult {
 	if (sameData(sent, stored)) return { ok: true, changed: false };
 	const split = splitStoredRelations(stored);
-	const list = readSentList(sent, split.kept);
-	if (!Array.isArray(list)) return { ok: false, error: list };
+	const read = readSentList(sent, split.kept);
+	if (!isSentList(read)) return { ok: false, error: read };
+	const list = read.relations;
 	if (sameRelations(list, split.edited)) return { ok: true, changed: false };
 	if (split.unreadable) return { ok: false, error: { code: 'UNREADABLE_STORED' } };
 	const grows = list.length > split.edited.length;
@@ -419,7 +431,7 @@ export function checkEditedRelations(
 			continue;
 		}
 		const checked = checkNewRelation(relation, taken, context);
-		if (!checked.ok) return { ok: false, error: { code: checked.code, index } };
+		if (!checked.ok) return { ok: false, error: { code: checked.code, index: read.sentIndexes[index] } };
 		taken.add(relationIdentity(checked.relation, context.items));
 		relations.push(toStoredRelation(checked.relation));
 	}
