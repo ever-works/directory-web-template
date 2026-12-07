@@ -74,6 +74,51 @@ export async function getUserById(id: string): Promise<User | null> {
 }
 
 /**
+ * `getUserByEmail` for callers that must tell a missing user from a failed lookup, such as the
+ * payment webhooks, where a missing user is acknowledged and a failed lookup is retried (review of
+ * #1278). `null` only when no user of this tenant has that email (or `DATABASE_URL` is not set); a
+ * database error is thrown, where `getUserByEmail` logs it and answers `null`.
+ */
+export async function getUserByEmailStrict(email: string): Promise<User | null> {
+	const tenantId = await getTenantId();
+	if (!tenantId) throw new Error('Tenant ID not found');
+
+	if (!process.env.DATABASE_URL) {
+		console.warn('DATABASE_URL is not set. User validation is disabled.');
+		return null;
+	}
+
+	const usersList = await db
+		.select()
+		.from(users)
+		.where(and(eq(users.email, email), eq(users.tenantId, tenantId)))
+		.limit(1);
+	return usersList[0] ?? null;
+}
+
+/**
+ * `getUserById` for callers that must tell a missing user from a failed lookup (see
+ * `getUserByEmailStrict`). `null` only when no user of this tenant has that id (or `DATABASE_URL` is
+ * not set); a database error is thrown, where `getUserById` logs it and answers `null`.
+ */
+export async function getUserByIdStrict(id: string): Promise<User | null> {
+	const tenantId = await getTenantId();
+	if (!tenantId) throw new Error('Tenant ID not found');
+
+	if (!process.env.DATABASE_URL) {
+		console.warn('DATABASE_URL is not set. User validation is disabled.');
+		return null;
+	}
+
+	const usersList = await db
+		.select()
+		.from(users)
+		.where(and(eq(users.id, id), eq(users.tenantId, tenantId)))
+		.limit(1);
+	return usersList[0] ?? null;
+}
+
+/**
  * Insert a new user
  * @param user - New user data
  * @returns Created user

@@ -56,7 +56,7 @@ function useLemonSqueezyCheckouts(
 | `refetchInterval` | `number`                                 | `undefined`     | Polling interval in milliseconds                |
 | `staleTime`       | `number`                                 | `300000` (5min) | Time before data is considered stale            |
 | `cacheTime`       | `number`                                 | `600000` (10min)| Time before inactive cache is garbage collected |
-| `retry`           | `boolean \| number`                      | `3`             | Number of retry attempts on failure             |
+| `retry`           | `boolean \| number`                      | `3`             | Retries for network errors, timeouts and 5xx; a 4xx answer is never retried |
 | `retryDelay`      | `number`                                 | `1000`          | Delay between retries in milliseconds           |
 | `onSuccess`       | `(data: CheckoutListResponse) => void`   | `undefined`     | Callback fired on successful fetch              |
 | `onError`         | `(error: Error) => void`                 | `undefined`     | Callback fired on fetch error                   |
@@ -86,7 +86,8 @@ function useLemonSqueezyCheckouts(
 | Property    | Type             | Description                        |
 |-------------|------------------|------------------------------------|
 | `error`     | `Error \| null`  | The error object, if any           |
-| `errorCode` | `string \| null` | Error code from the API response   |
+| `errorCode` | `string \| null` | The response's `code` (for example `EMAIL_NOT_VERIFIED`), never the message text |
+| `errorMessage` | `string \| null` | The response's human-readable message; without one, the error's `message` (for an HTTP failure with no body message, the API client's `HTTP <status>: …` text) |
 
 #### Actions
 
@@ -182,7 +183,8 @@ A collection of utility functions for client-side checkout data processing.
 
 ## Implementation Details
 
-- **Query caching:** Default 5-minute `staleTime` and 10-minute `gcTime` with 3 retries and 1-second retry delay.
+- **Query caching:** Default 5-minute `staleTime` and 10-minute `gcTime` with 3 retries and 1-second retry delay. A 4xx answer (for example 403 `EMAIL_NOT_VERIFIED` from `/api/lemonsqueezy/list`) is not retried, by policy: an immediate retry is not expected to succeed (a 429 can, after its window; the next page load, focus refetch or manual refresh asks again) (`shouldRetryCheckoutList` in `lib/payment/checkout-list-error.ts`).
+- **Focus refetch after EMAIL_NOT_VERIFIED:** focus refetch is off app-wide, but while the last answer was 403 `EMAIL_NOT_VERIFIED` the query refetches on every window focus (`checkoutListFocusRefetch`), so verifying the email in another tab clears the notice without a reload.
 - **Filter state:** Managed internally via `useState`. Calling `updateFilters` merges new values and resets the page to 1.
 - **Pagination guards:** `nextPage`, `prevPage`, and `goToPage` all perform bounds checking against the server pagination response before updating state.
 - **Callbacks:** `onSuccess` and `onError` callbacks are triggered via `useEffect` when the query data or error changes.

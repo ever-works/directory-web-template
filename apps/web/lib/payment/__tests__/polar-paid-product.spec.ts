@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { buildPlanPriceCatalog } from '../plan-price-catalog';
+import * as polarPaidProduct from '../polar-paid-product';
 import { isPolarSponsorAdSubscription, polarProductIdOf, withPlanOfPaidPolarProduct } from '../polar-paid-product';
 
 /**
@@ -48,6 +49,47 @@ describe('Polar sponsor-ad subscriptions', () => {
 		assert.equal(isPolarSponsorAdSubscription({ product_id: 'polar_sponsor_weekly' }, SPONSOR_PRODUCTS), false);
 	});
 
+	it('recognises a renewal subscription by its marker, still only on a sponsor-ad product (T-2961)', () => {
+		const renewal = {
+			product_id: 'polar_sponsor_weekly',
+			metadata: { type: 'sponsor_ad_renewal', sponsorAdId: 'ad-1', isRenewal: 'true' }
+		};
+		const nestedRenewal = {
+			subscription: { product: { id: 'polar_sponsor_weekly' }, metadata: { type: 'sponsor_ad_renewal' } }
+		};
+		const forged = { product_id: 'polar_std', metadata: { type: 'sponsor_ad_renewal', sponsorAdId: 'ad-1' } };
+
+		assert.equal(isPolarSponsorAdSubscription(renewal, SPONSOR_PRODUCTS), true);
+		assert.equal(isPolarSponsorAdSubscription(nestedRenewal, SPONSOR_PRODUCTS), true);
+		assert.equal(isPolarSponsorAdSubscription(forged, SPONSOR_PRODUCTS), false);
+	});
+
+	it('says whether a sponsor-ad subscription is the first purchase or a renewal (T-2961)', () => {
+		const kindOf = polarPaidProduct.polarSponsorAdKind;
+		assert.equal(typeof kindOf, 'function', 'polarSponsorAdKind is not exported');
+
+		const first = { product_id: 'polar_sponsor_weekly', metadata: { type: 'sponsor_ad', sponsorAdId: 'ad-1' } };
+		const renewal = {
+			product_id: 'polar_sponsor_weekly',
+			metadata: { type: 'sponsor_ad_renewal', sponsorAdId: 'ad-1' }
+		};
+		const paidRenewal = {
+			subscription: { product_id: 'polar_sponsor_weekly', metadata: { type: 'sponsor_ad_renewal' } }
+		};
+		const unnamedProduct = { metadata: { type: 'sponsor_ad_renewal', sponsorAdId: 'ad-1' } };
+		const onPlanProduct = {
+			product_id: 'polar_std',
+			metadata: { type: 'sponsor_ad_renewal', sponsorAdId: 'ad-1' }
+		};
+
+		assert.equal(kindOf(first, SPONSOR_PRODUCTS), 'new');
+		assert.equal(kindOf(renewal, SPONSOR_PRODUCTS), 'renewal');
+		assert.equal(kindOf(paidRenewal, SPONSOR_PRODUCTS), 'renewal');
+		assert.equal(kindOf(unnamedProduct, SPONSOR_PRODUCTS), 'renewal');
+		assert.equal(kindOf(onPlanProduct, SPONSOR_PRODUCTS), null);
+		assert.equal(kindOf({ product_id: 'polar_sponsor_weekly' }, SPONSOR_PRODUCTS), null);
+	});
+
 	it('reads the product at the top level or on the nested subscription', () => {
 		assert.equal(polarProductIdOf({ product: { id: 'a' } }), 'a');
 		assert.equal(polarProductIdOf({ subscription: { product_id: ' b ' } }), 'b');
@@ -85,7 +127,11 @@ const HANDLERS = readFileSync(HANDLERS_PATH, 'utf8').split('\r\n').join('\n');
 
 describe('Polar webhook', () => {
 	it('takes a subscription for a sponsor ad only on a sponsor-ad product', () => {
-		assert.match(HANDLERS, /return isPolarSponsorAdSubscription\(data, polarSponsorAdProductIds\(\)\);/);
+		// The sponsor-ad handlers moved to lib/payment/polar-sponsor-ad-webhook.ts (T-2961).
+		const sponsorAdHandlers = readFileSync(join(__dirname, '../polar-sponsor-ad-webhook.ts'), 'utf8');
+
+		assert.ok(HANDLERS.includes('createPolarSponsorAdWebhookHandlers(sponsorAdService, polarSponsorAdProductIds)'));
+		assert.match(sponsorAdHandlers, /polarSponsorAdKind\(data, sponsorAdProductIds\(\)\)/);
 	});
 
 	it('books created and updated plan subscriptions with the plan of the paid product', () => {

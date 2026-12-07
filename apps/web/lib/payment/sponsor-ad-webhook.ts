@@ -8,11 +8,14 @@
  * (`__tests__/sponsor-ad-webhook.spec.ts`). Kept free of DB / email imports.
  */
 
+import { PaymentProvider } from '@/lib/constants/payment';
 import { assertRelayFulfilment } from '@/lib/payment/relay-fulfilment';
 import { readSponsorAdMarker } from '@/lib/payment/sponsor-ad-event';
 import {
-	sponsorAdActivationDecision,
+	sponsorAdAttachMissDecision,
 	sponsorAdCancellationDecision,
+	sponsorAdConflictingSubscription,
+	sponsorAdFirstPurchaseDecision,
 	sponsorAdRenewalDecision,
 	sponsorAdSubscriptionDeletionDecision,
 	type SponsorAdRenewalBilling
@@ -29,8 +32,30 @@ export interface SponsorAdWebhookRecord {
 export interface SponsorAdWebhookService {
 	getSponsorAdById(id: string): Promise<SponsorAdWebhookRecord | null>;
 	confirmPayment(id: string, subscriptionId?: string, customerId?: string): Promise<unknown>;
-	cancelSponsorAd(id: string, cancelReason?: string): Promise<unknown>;
-	renewSponsorAd(id: string, renewal?: SponsorAdRenewalBilling): Promise<unknown>;
+	/**
+	 * Stores the subscription, its customer and the provider that bills it on an active ad that stores
+	 * no subscription, in one conditional write; resolves null when no row changed (T-2970).
+	 */
+	attachFirstPurchaseSubscription(
+		id: string,
+		subscriptionId: string,
+		customerId: string | undefined,
+		paymentProvider: `${PaymentProvider}`
+	): Promise<unknown>;
+	/**
+	 * `expectedSubscriptionId`: the subscription the handler read when it decided to cancel; the
+	 * write applies only while the ad still stores it, and resolves null otherwise (T-2972).
+	 */
+	cancelSponsorAd(
+		id: string,
+		cancelReason?: string,
+		options?: { expectedSubscriptionId?: string | null }
+	): Promise<unknown>;
+	/**
+	 * `paymentId`: the paid payment that renews the ad (Stripe invoice, Polar order). The ad stores
+	 * the last one it applied, so a redelivery of it does not extend the ad again (T-2972).
+	 */
+	renewSponsorAd(id: string, renewal?: SponsorAdRenewalBilling, paymentId?: string | null): Promise<unknown>;
 }
 
 /**
@@ -71,6 +96,12 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 	/**
 	 * Handle sponsor ad subscription created/payment succeeded
 	 * Activates the sponsor ad after successful payment
+	 *
+	 * An ad an admin approved without payment is already active when a checkout opened before that
+	 * is paid (T-2970): the subscription, its customer and `stripe` as its provider are stored on the
+	 * ad, so the in-app cancel stops it and no second subscription can be bought. A subscription the
+	 * active ad already stores is kept, also when another delivery stored it after this one read the
+	 * ad (the write is conditional, and a write that changes nothing is acknowledged).
 	 */
 	async function handleSponsorAdActivation(data: Record<string, unknown>): Promise<void> {
 		const sponsorAdId = sponsorAdIdToActOn(data, 'activation');
@@ -80,11 +111,47 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 			const subscriptionId = data.id as string;
 			const customerId = data.customer as string;
 
-			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
-			if (sponsorAdActivationDecision(existing?.status) !== 'act') {
+			/** The ad cannot take this subscription: keep what it stores and log both ids. */
+			const acknowledgeUnattached = (ad: SponsorAdWebhookRecord | null) => {
+				const kept = sponsorAdConflictingSubscription(ad, subscriptionId);
+				if (kept) {
+					console.error(
+						`❌ Sponsor ad activation not applied: ad ${sponsorAdId} is active and keeps its subscription ${kept}; subscription ${subscriptionId} was not stored. Acknowledged without changes — if Stripe bills ${subscriptionId} as well, cancel it in Stripe.`
+					);
+					return;
+				}
 				// Already confirmed (a duplicate delivery), moved on, or gone: confirmPayment would
 				// throw, and no retry can change that.
-				acknowledgeSponsorAdStatus('activation', sponsorAdId, existing?.status, data);
+				acknowledgeSponsorAdStatus('activation', sponsorAdId, ad?.status, data);
+			};
+
+			const existing = await sponsorAds.getSponsorAdById(sponsorAdId);
+			const decision = sponsorAdFirstPurchaseDecision(existing);
+			if (decision === 'attach') {
+				console.log(
+					`🔄 Storing subscription ${subscriptionId} on sponsor ad ${sponsorAdId}, approved without payment`
+				);
+				const attachedAd = await sponsorAds.attachFirstPurchaseSubscription(
+					sponsorAdId,
+					subscriptionId,
+					customerId,
+					PaymentProvider.STRIPE
+				);
+				if (attachedAd) {
+					console.log(`✅ Subscription ${subscriptionId} stored on active sponsor ad ${sponsorAdId}`);
+					return;
+				}
+				// No row changed: another delivery stored a subscription, or the ad moved on, since the read.
+				const current = await sponsorAds.getSponsorAdById(sponsorAdId);
+				if (sponsorAdAttachMissDecision(current) === 'retry') {
+					console.error(`❌ Failed to store subscription ${subscriptionId} on sponsor ad ${sponsorAdId}`);
+					assertRelayFulfilment(false, 'sponsor ad subscription attach');
+				}
+				acknowledgeUnattached(current);
+				return;
+			}
+			if (decision !== 'act') {
+				acknowledgeUnattached(existing);
 				return;
 			}
 
@@ -135,7 +202,10 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 
 			console.log(`🔄 Cancelling sponsor ad: ${sponsorAdId}`);
 
-			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Subscription cancelled');
+			// Cancel only while the ad still stores the subscription this decision read (T-2972).
+			const cancelledAd = await sponsorAds.cancelSponsorAd(sponsorAdId, 'Subscription cancelled', {
+				expectedSubscriptionId: existing?.subscriptionId ?? null
+			});
 
 			if (cancelledAd) {
 				console.log(`✅ Sponsor ad cancelled successfully: ${sponsorAdId}`);
@@ -158,8 +228,13 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 	 * An ad still pending payment or review stays retryable: that status can still change.
 	 *
 	 * A renewal subscription's invoice also makes that subscription (and its customer) the ad's
-	 * (T-2924), so the in-app cancel stops the subscription that bills now. A first purchase's
-	 * cycle invoice leaves the stored subscription as it is.
+	 * (T-2924), and Stripe its provider (T-2962): the ad may have been bought through another
+	 * provider, and the in-app cancel asks the ad's stored provider. So the in-app cancel stops the
+	 * subscription that bills now, through Stripe. A first purchase's cycle invoice leaves the
+	 * stored subscription and provider as they are.
+	 *
+	 * The invoice id is the renewal payment (T-2972): a redelivered invoice (its 200 was lost, or it
+	 * reached another instance) is acknowledged without extending the ad again.
 	 */
 	async function handleSponsorAdRenewal(data: Record<string, unknown>): Promise<void> {
 		const sponsorAdId = sponsorAdIdToActOn(data, 'renewal');
@@ -182,10 +257,11 @@ export function createSponsorAdWebhookHandlers(sponsorAds: SponsorAdWebhookServi
 				readSponsorAdMarker(data)?.kind === 'renewal'
 					? {
 							subscriptionId: extractProviderSubscriptionId(data),
-							customerId: readReferenceId(data.customer)
+							customerId: readReferenceId(data.customer),
+							paymentProvider: PaymentProvider.STRIPE
 						}
 					: undefined;
-			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal);
+			const renewedAd = await sponsorAds.renewSponsorAd(sponsorAdId, renewal, readReferenceId(data.id));
 
 			if (renewedAd) {
 				console.log(`✅ Sponsor ad renewed successfully: ${sponsorAdId}`);

@@ -56,7 +56,7 @@ Item removal cannot be undone with restore. It is not the item soft delete (`ite
 4. Log moderation history with action `CONTENT_REMOVED`
 5. Send content removal notification email to the content owner
 
-**Source:** `template/lib/services/moderation.service.ts`
+**Source:** `apps/web/lib/services/moderation.service.ts`
 
 ### Warn User
 
@@ -91,7 +91,7 @@ Issues a warning to a user by incrementing their `warningCount` field. Users who
 }
 ```
 
-**Source:** `template/lib/services/moderation.service.ts`
+**Source:** `apps/web/lib/services/moderation.service.ts`
 
 ### Suspend User
 
@@ -113,7 +113,7 @@ Suspends a user account by setting their status to `"suspended"` and recording a
 3. Log moderation history with action `SUSPEND`
 4. Send suspension email notification
 
-**Source:** `template/lib/services/moderation.service.ts`
+**Source:** `apps/web/lib/services/moderation.service.ts`
 
 ### Ban User
 
@@ -134,7 +134,7 @@ Permanently bans a user account by setting their status to `"banned"` and record
 3. Log moderation history with action `BAN`
 4. Send ban email notification
 
-**Source:** `template/lib/services/moderation.service.ts`
+**Source:** `apps/web/lib/services/moderation.service.ts`
 
 ## Content Owner Resolution
 
@@ -147,7 +147,7 @@ The `getContentOwner()` function determines who owns the reported content:
 
 This is used by all user-level moderation actions (`user_warned`, `user_suspended`, `user_banned`) to identify the target user for the action.
 
-**Source:** `template/lib/services/moderation.service.ts`
+**Source:** `apps/web/lib/services/moderation.service.ts`
 
 ## Moderation History
 
@@ -177,7 +177,7 @@ All moderation actions create an audit trail in the `moderationHistory` database
 
 Both query functions enrich results with user profile information and the admin performer's details.
 
-**Source:** `template/lib/db/queries/moderation.queries.ts`
+**Source:** `apps/web/lib/db/queries/moderation.queries.ts`
 
 ## User Status Management
 
@@ -206,9 +206,9 @@ Two helper functions check user status across the application:
 - **`isUserBlocked(status)`** -- Returns `true` if status is `"suspended"` or `"banned"`
 - **`getBlockReasonMessage(status)`** -- Returns a user-facing message explaining why the action is restricted
 
-These checks are used by the comments, votes, and reports endpoints to prevent blocked users from creating content.
+These checks are used by the comments, votes, and reports endpoints to prevent blocked users from creating content. The comment edit (`PUT /api/items/{slug}/comments/{commentId}`) and rating (`PATCH /api/items/{slug}/comments/rating/{commentId}`) routes and the client item submit (`POST /api/client/items`), edit (`PUT /api/client/items/{id}`) and import (`POST /api/client/items/import`) routes run them through `blockedProfileResponse` / `blockedAccountResponse` (`apps/web/lib/utils/blocked-account.ts`) and answer 403 before any write. The same check answers 403 on the writes that put content back on public pages: the item restore (`POST /api/client/items/{id}/restore`) and the public profile and portfolio routes (`PATCH /api/user/profile`, `PATCH /api/user/profile/location`, `POST /api/user/profile/portfolio`, `PATCH /api/user/profile/portfolio/{id}`). The order is 401 first, then the block check, then any write; a failed status lookup answers 500 and writes nothing. Favorites and follows stay open (private to the user), and sponsor ads are left to their billing spec. A blocked user can still read and delete their own content (for example `DELETE /api/user/profile/portfolio/{id}`). See [Spec 068](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/068-blocked-account-writes/spec.md).
 
-**Source:** `template/lib/db/queries/moderation.queries.ts`
+**Source:** `apps/web/lib/db/queries/moderation.queries.ts`
 
 ## Email Notifications
 

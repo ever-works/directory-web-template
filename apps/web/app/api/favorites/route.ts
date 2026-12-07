@@ -154,7 +154,7 @@ export async function GET() {
  *   post:
  *     tags: ["Favorites"]
  *     summary: "Add item to favorites"
- *     description: "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Strings are trimmed and bounded (itemSlug 200, itemName 300, itemIconUrl 2048, itemCategory 200 characters); a malformed JSON body or an invalid field is a 400, and losing a race with a concurrent add of the same item is a 409. Requires user authentication."
+ *     description: "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Strings are trimmed and bounded (itemSlug 251, itemName 300, itemIconUrl 2048, itemCategory 200 characters); a malformed JSON body or an invalid field is a 400, and losing a race with a concurrent add of the same item is a 409. Requires user authentication."
  *     security:
  *       - sessionAuth: []
  *     requestBody:
@@ -167,20 +167,24 @@ export async function GET() {
  *               itemSlug:
  *                 type: string
  *                 minLength: 1
+ *                 maxLength: 251
  *                 description: "Unique item slug identifier"
  *                 example: "awesome-productivity-tool"
  *               itemName:
  *                 type: string
  *                 minLength: 1
+ *                 maxLength: 300
  *                 description: "Item display name"
  *                 example: "Awesome Productivity Tool"
  *               itemIconUrl:
  *                 type: string
  *                 format: uri
+ *                 maxLength: 2048
  *                 description: "Optional item icon URL"
  *                 example: "https://example.com/icons/tool.png"
  *               itemCategory:
  *                 type: string
+ *                 maxLength: 200
  *                 description: "Optional item category"
  *                 example: "productivity"
  *             required: ["itemSlug", "itemName"]

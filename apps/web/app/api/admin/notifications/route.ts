@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { db } from '@/lib/db/drizzle';
 import { notifications } from '@/lib/db/schema';
-import { eq, and, desc, count, gte, ilike, inArray, lte, or } from 'drizzle-orm';
+import { eq, and, desc, count, gte, ilike, inArray, lt, or } from 'drizzle-orm';
 import { getTenantId } from '@/lib/auth/tenant';
 import { requireAdminSession } from '@/lib/auth/admin-guard';
 import { isKnownType, NOTIFICATION_PRIORITIES } from '@/lib/notifications';
+import { parseNotificationDateRange } from '@/lib/notifications/date-range';
 
 /**
  * @swagger
@@ -111,6 +112,19 @@ import { isKnownType, NOTIFICATION_PRIORITIES } from '@/lib/notifications';
  *                     createdAt: "2024-01-19T15:20:00.000Z"
  *                     updatedAt: "2024-01-19T16:45:00.000Z"
  *                 unreadCount: 3
+ *       400:
+ *         description: "Bad request - dateFrom or dateTo is not YYYY-MM-DD or an ISO 8601 date-time with a time zone, or names a day or an instant outside the years 0001-9999 (UTC). An empty value is valid and sets no bound. A YYYY-MM-DD dateTo includes its whole UTC day."
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                   example: "Invalid dateFrom: use YYYY-MM-DD or an ISO 8601 date-time with a time zone, such as 2026-11-30T15:00:00Z"
  *       401:
  *         description: "Unauthorized - Authentication required"
  *         content:
@@ -171,8 +185,12 @@ export async function GET(req: NextRequest) {
 				(NOTIFICATION_PRIORITIES as readonly string[]).includes(p)
 			);
 		const q = url.searchParams.get('q')?.trim() ?? '';
-		const dateFrom = url.searchParams.get('dateFrom');
-		const dateTo = url.searchParams.get('dateTo');
+		// A YYYY-MM-DD dateTo takes in its whole UTC day; a value that is not a date is a 400 (T-3049).
+		const dateRange = parseNotificationDateRange(url.searchParams.get('dateFrom'), url.searchParams.get('dateTo'));
+		if (!dateRange.ok) {
+			return NextResponse.json({ success: false, error: dateRange.error }, { status: 400 });
+		}
+		const { from, toExclusive } = dateRange;
 		const limitRaw = url.searchParams.get('limit');
 		const limit = Math.min(Math.max(Number.parseInt(limitRaw ?? '25', 10) || 25, 1), 200);
 		const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
@@ -191,8 +209,8 @@ export async function GET(req: NextRequest) {
 			typeParams.length > 0 ? inArray(notifications.type, typeParams) : undefined,
 			priorityParams.length > 0 ? inArray(notifications.priority, priorityParams) : undefined,
 			q ? or(ilike(notifications.title, `%${q}%`), ilike(notifications.message, `%${q}%`)) : undefined,
-			dateFrom ? gte(notifications.createdAt, new Date(dateFrom)) : undefined,
-			dateTo ? lte(notifications.createdAt, new Date(dateTo)) : undefined
+			from ? gte(notifications.createdAt, from) : undefined,
+			toExclusive ? lt(notifications.createdAt, toExclusive) : undefined
 		);
 
 		const [totalResult, userNotifications, unreadCountResult] = await Promise.all([

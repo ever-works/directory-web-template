@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireClientAuth, serverErrorResponse, badRequestResponse } from '@/lib/utils/client-auth';
+import { blockedAccountResponse } from '@/lib/utils/blocked-account';
 import { getClientItemRepository, DuplicateSourceUrlError } from '@/lib/repositories/client-item.repository';
 import { DuplicateItemError } from '@/lib/services/item-git.service';
 import { clientItemsListQuerySchema, clientCreateItemSchema } from '@/lib/validations/client-item';
@@ -200,6 +201,8 @@ export async function GET(request: NextRequest) {
  *         description: "Bad request - Invalid input"
  *       401:
  *         description: "Unauthorized - Authentication required"
+ *       403:
+ *         description: "Forbidden - The account is suspended or banned"
  *       409:
  *         description: "Conflict - A pending or approved item already uses this link (compared ignoring http/https, www, trailing slash, fragment and tracking parameters), or another request created an item with the same slug while this one was being saved"
  *       500:
@@ -213,6 +216,10 @@ export async function POST(request: NextRequest) {
       return authResult.response;
     }
     const { userId } = authResult;
+
+    // A suspended or banned account may not submit items (T-3048)
+    const blocked = await blockedAccountResponse(userId);
+    if (blocked) return blocked;
 
     // Parse and validate request body
     const body = await request.json();

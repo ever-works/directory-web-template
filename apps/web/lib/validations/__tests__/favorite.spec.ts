@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { MAX_ITEM_SLUG_LENGTH, MAX_SERVABLE_ITEM_SLUG_LENGTH } from '../../item-slug';
 import {
 	FAVORITE_CATEGORY_MAX_LENGTH,
 	FAVORITE_ICON_URL_MAX_LENGTH,
@@ -70,7 +71,7 @@ describe('validateFavoriteInput', () => {
 				FAVORITE_ICON_URL_MAX_LENGTH,
 				FAVORITE_CATEGORY_MAX_LENGTH
 			],
-			[200, 300, 2048, 200]
+			[251, 300, 2048, 200]
 		);
 		const base = { itemSlug: 'a', itemName: 'A' };
 		const cases: [string, number][] = [
@@ -85,6 +86,21 @@ describe('validateFavoriteInput', () => {
 			const exact = 'x'.repeat(max);
 			assert.equal(validateFavoriteInput({ ...base, [field]: ` ${exact} ` }).ok, true, `${field} at the limit`);
 		}
+	});
+
+	it('accepts a 251-character slug, the longest that can name an item, and refuses 252', () => {
+		// The item file is `<slug>.yml` and a file name is at most 255 bytes: 255 - 4 (cubic on #1277).
+		assert.equal(FAVORITE_SLUG_MAX_LENGTH, MAX_SERVABLE_ITEM_SLUG_LENGTH);
+		assert.equal(MAX_SERVABLE_ITEM_SLUG_LENGTH, MAX_ITEM_SLUG_LENGTH - '.yml'.length);
+		const longest = 'x'.repeat(251);
+		assert.deepEqual(validateFavoriteInput({ itemSlug: longest, itemName: 'A' }), {
+			ok: true,
+			value: { itemSlug: longest, itemName: 'A' }
+		});
+		assert.deepEqual(validateFavoriteInput({ itemSlug: 'x'.repeat(252), itemName: 'A' }), {
+			ok: false,
+			error: 'itemSlug must be at most 251 characters'
+		});
 	});
 
 	it('rejects a NUL character (Postgres text cannot store it)', () => {

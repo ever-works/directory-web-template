@@ -1,14 +1,13 @@
 import { fetchItem, fetchItems, type ItemData } from '@/lib/content';
-import { isItemSlug, MAX_ITEM_SLUG_LENGTH } from '@/lib/item-slug';
+import { isItemSlug, MAX_SERVABLE_ITEM_SLUG_LENGTH } from '@/lib/item-slug';
 import { isPubliclyVisibleItem } from '@/lib/item-visibility';
 
 /**
- * Longest slug that can name an item. An item is `data/<slug>/<slug>.yml`, and a file name is at
- * most 255 bytes (ext4, NTFS), so a longer slug names no item. Reading one fails with
- * `ENAMETOOLONG` on Linux, which `fetchItem` throws as a read error, and the routes would answer
- * 500 instead of 404.
+ * Longest slug that can name an item (`MAX_SERVABLE_ITEM_SLUG_LENGTH`, 251). A longer one fails with
+ * `ENAMETOOLONG` on Linux, which `fetchItem` throws as a read error, and the routes would answer 500
+ * instead of 404.
  */
-const MAX_PUBLIC_ITEM_SLUG_LENGTH = MAX_ITEM_SLUG_LENGTH - '.yml'.length;
+const MAX_PUBLIC_ITEM_SLUG_LENGTH = MAX_SERVABLE_ITEM_SLUG_LENGTH;
 
 /**
  * The item at `slug` that an anonymous visitor may see, or `null` when there is none: no item by

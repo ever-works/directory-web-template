@@ -15,11 +15,13 @@ import { beforeEach, describe, it } from 'node:test';
  * do (T-2865) (T-2872).
  *
  * The real routes and the real `ClientItemRepository` (ownership checks, approved to pending) are
- * loaded with `next/server`, `@/lib/auth`, the item repository, the view queries and
- * `lib/cache-invalidation` replaced. The item repository stub keeps the items in a map and records
- * each write in `events`, as the cache stub records each `invalidateContentCaches()` call, so a
- * test reads the order of the two. The module graph is CommonJS under `tsx --test`, so
- * intercepting `Module._load` is enough.
+ * loaded with `next/server`, `@/lib/auth`, the item repository, the view queries,
+ * `lib/cache-invalidation` and `lib/utils/blocked-account` replaced. The blocked-account stub
+ * answers "not blocked" without a profile lookup: CI sets DATABASE_URL with no database behind it,
+ * and `blocked-account-writes.spec.ts` tests that check (T-3048). The item repository stub keeps
+ * the items in a map and records each write in `events`, as the cache stub records each
+ * `invalidateContentCaches()` call, so a test reads the order of the two. The module graph is
+ * CommonJS under `tsx --test`, so intercepting `Module._load` is enough.
  */
 type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
 type StoredItem = {
@@ -92,6 +94,10 @@ const stubs: Record<string, unknown> = {
 	'@/lib/auth': { auth: async () => state.session },
 	'@/lib/repositories/item.repository': { ItemRepository: StubItemRepository },
 	'@/lib/db/queries/item-view.queries': { getViewsPerItem: async () => new Map<string, number>() },
+	'@/lib/utils/blocked-account': {
+		blockedAccountResponse: async () => null,
+		blockedProfileResponse: () => null
+	},
 	'@/lib/cache-invalidation': {
 		invalidateContentCaches: async () => {
 			state.events.push('invalidate');

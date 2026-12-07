@@ -159,6 +159,7 @@ Cache behavior:
 - **Requests with AbortSignal** are never cached
 - **LRU eviction** removes the oldest entry when the cache reaches 100 items
 - **TTL-based expiry** invalidates entries after 5 minutes
+- **Clearing the cache** (`serverClient.clearCache()` or `apiUtils.clearCache()`) bumps a cache generation: a GET that was in flight during the clear returns its response to its caller but does not store it, so it cannot put data older than the clear back in the cache
 
 ```typescript
 // Disable caching when fresh data is critical

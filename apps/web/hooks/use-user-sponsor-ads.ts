@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useDebounceValue } from "@/hooks/use-debounced-value";
+import { sponsorAdDetailQueryKeys } from "@/hooks/use-sponsor-ad-detail";
 import { serverClient, apiUtils } from "@/lib/api/server-api-client";
 import type { SponsorAdStatus, SponsorAdStats } from "@/lib/types/sponsor-ad";
 import type { SponsorAd } from "@/lib/db/schema";
@@ -298,11 +299,25 @@ export function useUserSponsorAds(
 		gcTime: 5 * 60 * 1000, // 5 minutes
 	});
 
+	// Refresh data after a change: the list, the stats and every cached detail the detail modal reads
+	// (T-2993). `serverClient` keeps its own five-minute GET cache in front of React Query, so
+	// invalidating the keys alone refetches straight out of that cache and the list and the modal
+	// still show the old status (and offer Cancel again). Clear it first.
+	// The details are reset, not only invalidated: an invalidated detail keeps its old data, so a
+	// modal reopened before the refetch returns would show the old status and offer Cancel again
+	// (a second cancel then fails with a 400). A reset detail has no data, so the modal shows its
+	// skeleton until the current ad arrives.
+	const refreshData = useCallback(() => {
+		serverClient.clearCache();
+		queryClient.invalidateQueries({ queryKey: userSponsorAdsQueryKeys.all });
+		queryClient.resetQueries({ queryKey: sponsorAdDetailQueryKeys.all });
+	}, [queryClient]);
+
 	// Mutations
 	const createMutation = useMutation({
 		mutationFn: createSponsorAdApi,
 		onSuccess: () => {
-			queryClient.invalidateQueries({ queryKey: userSponsorAdsQueryKeys.all });
+			refreshData();
 			toast.success("Sponsor ad submission created successfully");
 		},
 		onError: (error: Error) => {
@@ -313,7 +328,7 @@ export function useUserSponsorAds(
 	const cancelMutation = useMutation({
 		mutationFn: cancelSponsorAdApi,
 		onSuccess: () => {
-			queryClient.invalidateQueries({ queryKey: userSponsorAdsQueryKeys.all });
+			refreshData();
 			toast.success("Sponsor ad cancelled");
 		},
 		onError: (error: Error) => {
@@ -341,11 +356,6 @@ export function useUserSponsorAds(
 	const isCreating = createMutation.isPending;
 	const totalPages = sponsorAdsData?.pagination.totalPages || 1;
 	const totalItems = sponsorAdsData?.pagination.total || 0;
-
-	// Refresh data
-	const refreshData = useCallback(() => {
-		queryClient.invalidateQueries({ queryKey: userSponsorAdsQueryKeys.all });
-	}, [queryClient]);
 
 	// Pagination helpers
 	const nextPage = useCallback(() => {
