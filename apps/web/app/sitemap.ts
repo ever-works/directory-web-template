@@ -20,6 +20,7 @@ import {
 import { getCategoriesEnabled, getTagsEnabled } from '@/lib/utils/settings';
 import { generateHreflangAlternates, getLocalizedUrl } from '@/lib/seo/hreflang';
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/constants';
+import { getRelationIndex } from '@/lib/item-relation-index';
 
 // Rendered per request, never prerendered. The image is built without
 // NEXT_PUBLIC_APP_URL (the deploy platform injects it at runtime), so the copy
@@ -377,6 +378,19 @@ const generateDynamicRoutes = async (
 		const newestByTag = newestByTerm(items, (item) => item.tags, itemDate);
 		const newestItem = latestDate(items.map((item) => optionalDate(itemDate(item))));
 
+		// Alternatives pages (spec 070): one per product the items list alternatives for, and their
+		// index. A directory whose items declare no alternatives lists none of them.
+		const alternativeTargets = getRelationIndex(items).alternativeTargets();
+		const alternativesIndex: SitemapEntry[] = [];
+		if (alternativeTargets.length > 0) {
+			alternativesIndex.push({
+				url: defaultLocaleUrl('/alternatives'),
+				changeFrequency: DEFAULT_CHANGE_FREQUENCIES.WEEKLY,
+				priority: DEFAULT_PRIORITIES.TERTIARY,
+				alternates: languagesFor('/alternatives')
+			});
+		}
+
 		const entries: SitemapEntry[] = [
 			// Directory records, each under its stored slug VERBATIM (recordEntries).
 			// Items - include images for items with icon_url
@@ -444,6 +458,16 @@ const generateDynamicRoutes = async (
 					...(optionalDate(comparison.generated_at) && { lastModified: optionalDate(comparison.generated_at)! }),
 					changeFrequency: DEFAULT_CHANGE_FREQUENCIES.WEEKLY,
 					priority: DEFAULT_PRIORITIES.SECONDARY
+				})
+			),
+			...alternativesIndex,
+			...recordEntries(
+				alternativeTargets,
+				'/alternatives',
+				(target) => target.key,
+				() => ({
+					changeFrequency: DEFAULT_CHANGE_FREQUENCIES.WEEKLY,
+					priority: DEFAULT_PRIORITIES.TERTIARY
 				})
 			),
 			// Blog posts (Spec 050)

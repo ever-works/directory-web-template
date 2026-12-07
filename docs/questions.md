@@ -1306,6 +1306,31 @@ confirm, override, or refine.
   (removing one's own content) stay open; favorites and follows stay open; sponsor ads are left to
   their billing spec.
 
+## Spec 070 — Typed item relations and alternatives pages
+
+### Q-070a `relations` in the item export and import
+
+- **Context.** The CSV / Excel export (`item-export.service.ts` `flattenItem`) and the import field map
+  have a fixed column list without `relations`, so an export and re-import drops them (as it drops `price`,
+  Q-064b). A relations list does not fit one flat cell without its own encoding.
+- **Options.**
+  - Leave the columns as they are (current).
+  - Add a `relations` column holding the list as JSON, read back by the import.
+- **Default.** **Leave them as they are** until the export columns change for Q-064b, then add both at once.
+- **Owner.** Maintainers.
+- **Status.** open
+
+### Q-070b Alternatives in `llms.txt` and the agent-access dataset
+
+- **Context.** `/items.json` publishes the resolved relations. The agent-access dataset (`/data/*.json`) and
+  `llms.txt` (spec 062) do not, because their item shape is a published contract.
+- **Options.**
+  - Keep them out (current).
+  - Add an optional `relations` field to the dataset item and an "Alternatives" section to `llms.txt`.
+- **Default.** **Keep them out** until a consumer asks for them; `/items.json` already carries them.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ## Spec 071 — A failed subscription payment updates the right plan row
 
 ### Q-071a The payment-success handler and the pre-2025 invoice shape
