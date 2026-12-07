@@ -267,6 +267,12 @@ describe('A2A JSON-RPC endpoint', () => {
 		const noVersion = await rpc({ id: 1, method: 'SendMessage', params: { message: { parts: [{ text: 'x' }] } } });
 		assert.equal(noVersion.status, 400);
 		assert.equal(noVersion.body.error.code, -32600);
+		for (const badId of [true, { n: 1 }, [1]]) {
+			const invalidId = await rpc({ ...sendV1([{ text: 'toggl' }]), id: badId });
+			assert.equal(invalidId.status, 400);
+			assert.equal(invalidId.body.error.code, -32600);
+			assert.equal(invalidId.body.id, null);
+		}
 		assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: {} })).body.error.code, -32602);
 		const notification = await handleA2aRequest(post({ jsonrpc: '2.0', method: 'SendMessage', params: {} }), load);
 		assert.equal(notification.status, 202);
