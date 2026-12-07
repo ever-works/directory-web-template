@@ -107,9 +107,20 @@ describe('an item relations list survives admin writes (spec 070)', () => {
 		assert.deepEqual(readYaml(RELAYBOX).relations, RELATIONS);
 	});
 
+	it('a soft delete and a restore keep it', async () => {
+		await service.softDeleteItem('relaybox');
+		assert.deepEqual(readYaml(RELAYBOX).relations, RELATIONS);
+		await service.restoreItem('relaybox');
+		assert.deepEqual(readYaml(RELAYBOX).relations, RELATIONS);
+	});
+
 	it('the readers hand it to the admin views', async () => {
 		const items = await service.readItems(true);
 		assert.deepEqual(items.find((item) => item.id === 'relaybox')?.relations, RELATIONS);
+		const bySlug = await service.readItemsBySlugs(['relaybox'], true);
+		assert.deepEqual(bySlug[0]?.relations, RELATIONS);
+		const raw = await service.readItemsRaw(true);
+		assert.deepEqual(raw.find((item) => item.slug === 'relaybox')?.relations, RELATIONS);
 	});
 
 	it('an item without relations gets no relations key', async () => {
