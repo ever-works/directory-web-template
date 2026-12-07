@@ -166,6 +166,17 @@ describe('buildRelationIndex', () => {
 		]);
 	});
 
+	it('finds an item whose slug has capitals by its name and by a lowercase slug', () => {
+		const mixedCase = buildRelationIndex([
+			{ slug: 'Flowpilot', name: 'Flowpilot' },
+			{ slug: 'relaybox', name: 'Relaybox', relations: [{ type: 'alternative_to', name: 'Flowpilot' }] },
+			{ slug: 'taskmill', name: 'Taskmill', relations: [{ type: 'integrates_with', item: 'flowpilot' }] }
+		]);
+		assert.equal(mixedCase.outgoing('relaybox')[0]?.target.itemSlug, 'Flowpilot');
+		assert.equal(mixedCase.outgoing('taskmill')[0]?.target.itemSlug, 'Flowpilot');
+		assert.deepEqual(mixedCase.alternatives('Flowpilot')?.alternatives, [{ slug: 'relaybox', openSource: false }]);
+	});
+
 	it('is built once per item list', () => {
 		assert.equal(getRelationIndex(directory), getRelationIndex(directory));
 	});

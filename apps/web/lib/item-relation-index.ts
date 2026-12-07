@@ -85,6 +85,19 @@ function findItem(items: ReadonlyMap<string, RelationIndexItem>, slug: string): 
 	return items.get(slug) ?? items.get(slug.toLowerCase());
 }
 
+/**
+ * The items by slug, plus each slug in lowercase when no other item has it: a name's slug is
+ * lowercase while an item slug may carry capitals, so `findItem` matches either spelling.
+ */
+function slugLookup(items: ReadonlyMap<string, RelationIndexItem>): Map<string, RelationIndexItem> {
+	const lookup = new Map(items);
+	for (const [slug, item] of items) {
+		const lowercase = slug.toLowerCase();
+		if (!lookup.has(lowercase)) lookup.set(lowercase, item);
+	}
+	return lookup;
+}
+
 function itemTarget(item: RelationIndexItem): RelationTarget {
 	return { itemSlug: item.slug, name: displayName(item), key: item.slug };
 }
@@ -100,7 +113,7 @@ function resolveTarget(entry: ItemRelationEntry, items: ReadonlyMap<string, Rela
 	}
 	if (!entry.name) return null;
 	const key = relationTargetSlug(entry.name);
-	const sameItem = key ? items.get(key) : undefined;
+	const sameItem = key ? findItem(items, key) : undefined;
 	if (sameItem) return itemTarget(sameItem);
 	const target: RelationTarget = { name: entry.name, key: key || null };
 	if (entry.url) target.url = entry.url;
@@ -180,9 +193,10 @@ export function buildRelationIndex(list: ReadonlyArray<RelationIndexItem>): Rela
 	const outgoingBySlug = new Map<string, ResolvedRelation[]>();
 	const incomingBySlug = new Map<string, IncomingRelation[]>();
 	const buckets = new Map<string, AlternativesBucket>();
+	const lookup = slugLookup(items);
 
 	for (const item of items.values()) {
-		const resolved = resolveItemRelations(item, items);
+		const resolved = resolveItemRelations(item, lookup);
 		if (resolved.length === 0) continue;
 		outgoingBySlug.set(item.slug, resolved);
 		for (const relation of resolved) {
