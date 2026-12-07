@@ -78,3 +78,12 @@ export function processFooterItems(config: FooterConfig, t: TranslationFunction)
 		label: resolveLabel(item.label, t)
 	}));
 }
+
+/**
+ * Whether `href` names a file at the site root (`/sitemap.xml`, `/items.json`, `/llms.txt`). Such a
+ * file is served once for every locale, so a link to it is a plain anchor: the locale-aware `Link`
+ * would turn `/sitemap.xml` into `/fr/sitemap.xml`, which answers 404.
+ */
+export function isRootFilePath(href: string): boolean {
+	return /^\/[^/?#]+\.[a-z0-9]+$/i.test(href);
+}

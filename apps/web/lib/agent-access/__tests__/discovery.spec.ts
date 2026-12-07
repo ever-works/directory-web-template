@@ -139,6 +139,103 @@ describe('llms.txt', () => {
 	});
 });
 
+describe('llms.txt items', () => {
+	const catalog = fixtureCatalog();
+	const body = buildLlmsTxt({ info, categories, items: catalog.items });
+
+	it('lists every item once with its absolute link and description, after the categories', () => {
+		assert.ok(body.includes('## Tools\n'));
+		assert.ok(body.includes('- [Toggl](https://tools.example.com/items/toggl): Simple time tracker for teams.'));
+		for (const item of catalog.items) {
+			const occurrences = body.split(`](${item.url})`).length - 1;
+			assert.equal(occurrences, 1, item.slug);
+		}
+		assert.ok(body.indexOf('## Categories') < body.indexOf('## Tools\n'));
+		assert.ok(body.indexOf('## Tools\n') < body.indexOf('## Canonical data'));
+	});
+
+	it('groups items under their first category, then the rest under a closing group', () => {
+		const timeTracking = body.indexOf('### Time Tracking');
+		const invoicing = body.indexOf('### Invoicing');
+		const other = body.indexOf('### Other tools');
+		assert.ok(timeTracking > 0 && invoicing > timeTracking && other > invoicing);
+		const kimai = body.indexOf('- [Kimai]');
+		const ninja = body.indexOf('- [Invoice Ninja]');
+		const timer = body.indexOf('- [Timer]');
+		assert.ok(kimai > timeTracking && kimai < invoicing, 'Kimai under Time Tracking');
+		assert.ok(ninja > invoicing && ninja < other, 'Invoice Ninja under its first category');
+		assert.ok(timer > other, 'an item with no listed category is still listed');
+	});
+
+	it('groups items only under the categories the capped list shows', () => {
+		const capped = buildLlmsTxt({ info, categories, items: catalog.items, maxCategories: 1 });
+		assert.ok(!capped.includes('### Invoicing'), 'a category past the cap gets no heading');
+		const other = capped.indexOf('### Other tools');
+		assert.ok(other > capped.indexOf('### Time Tracking'));
+		assert.ok(capped.indexOf('- [Invoice Ninja]') > other, 'its item closes the list under Other');
+	});
+
+	it('keeps the Other heading when no listed item has a listed category', () => {
+		const timerOnly = catalog.items.filter((item) => item.slug === 'timer');
+		const body = buildLlmsTxt({ info, categories, items: timerOnly });
+		assert.ok(body.includes('### Other tools\n\n- [Timer]'));
+	});
+
+	it('lists items without category headings when category pages are off', () => {
+		const flat = buildLlmsTxt({ info, categories, categoriesEnabled: false, items: catalog.items });
+		assert.ok(flat.includes('- [Timer](https://tools.example.com/items/timer)'));
+		assert.ok(!flat.includes('### Time Tracking'));
+		assert.ok(!flat.includes('### Other tools'));
+	});
+
+	it('cuts a long description at a word boundary', () => {
+		const long = { ...catalog.items[0], description: `${'word '.repeat(60)}end` };
+		const line = buildLlmsTxt({ info, categories, items: [long] })
+			.split('\n')
+			.find((entry) => entry.startsWith('- [Toggl]'));
+		assert.ok(line);
+		assert.ok(line.endsWith('word…'), line);
+		assert.ok(line.length < 220, String(line.length));
+	});
+
+	it('escapes brackets so a name or description cannot form its own link', () => {
+		const crafted = {
+			...catalog.items[0],
+			name: 'Toggl](https://evil.example.com) [Fake',
+			description: 'See [our offer](https://evil.example.com) \\ now'
+		};
+		const line = buildLlmsTxt({ info, categories, items: [crafted] })
+			.split('\n')
+			.find((entry) => entry.startsWith('- [Toggl'));
+		assert.equal(
+			line,
+			'- [Toggl\\](https://evil.example.com) \\[Fake](https://tools.example.com/items/toggl): ' +
+				'See \\[our offer\\](https://evil.example.com) \\\\ now'
+		);
+	});
+
+	it('stops at the cap and links the full JSON list', () => {
+		const capped = buildLlmsTxt({ info, categories, items: catalog.items, maxItems: 2 });
+		assert.ok(capped.includes('- All 4 tools: https://tools.example.com/data/items.json'));
+		for (const item of catalog.items.slice(2)) {
+			assert.ok(!capped.includes(`- [${item.name}]`), item.slug);
+		}
+	});
+
+	it('lists /feed.xml first among the feeds and keeps the others', () => {
+		const feeds = body.slice(body.indexOf('## Feeds'));
+		const lines = feeds.split('\n').filter((line) => line.startsWith('- '));
+		assert.equal(lines[0], '- [RSS 2.0](https://tools.example.com/feed.xml)');
+		for (const path of ['/feed.json', '/atom.xml', '/rss.xml']) {
+			assert.ok(lines.some((line) => line.includes(`https://tools.example.com${path})`)), path);
+		}
+	});
+
+	it('has no items section without items, as before', () => {
+		assert.ok(!buildLlmsTxt({ info, categories }).includes('## Tools\n'));
+	});
+});
+
 describe('MCP client config', () => {
 	it('keys the server by a slug of the directory name', () => {
 		assert.equal(mcpClientKey(info), 'example-tools');
