@@ -198,6 +198,22 @@ describe('llms.txt items', () => {
 		assert.ok(line.length < 220, String(line.length));
 	});
 
+	it('escapes brackets so a name or description cannot form its own link', () => {
+		const crafted = {
+			...catalog.items[0],
+			name: 'Toggl](https://evil.example.com) [Fake',
+			description: 'See [our offer](https://evil.example.com) \\ now'
+		};
+		const line = buildLlmsTxt({ info, categories, items: [crafted] })
+			.split('\n')
+			.find((entry) => entry.startsWith('- [Toggl'));
+		assert.equal(
+			line,
+			'- [Toggl\\](https://evil.example.com) \\[Fake](https://tools.example.com/items/toggl): ' +
+				'See \\[our offer\\](https://evil.example.com) \\\\ now'
+		);
+	});
+
 	it('stops at the cap and links the full JSON list', () => {
 		const capped = buildLlmsTxt({ info, categories, items: catalog.items, maxItems: 2 });
 		assert.ok(capped.includes('- All 4 tools: https://tools.example.com/data/items.json'));

@@ -109,10 +109,18 @@ function shortDescription(value: string): string {
 	return `${trimmed}…`;
 }
 
+/**
+ * Item names and descriptions come from submissions: backslashes and brackets are escaped so a
+ * text cannot close the link label or form a link of its own.
+ */
+function markdownText(value: string): string {
+	return value.replace(/[\\[\]]/g, (character) => `\\${character}`);
+}
+
 function itemLine(item: ItemSummary): string {
-	const link = `- [${item.name}](${item.url})`;
+	const link = `- [${markdownText(oneLine(item.name))}](${item.url})`;
 	if (!item.description) return link;
-	return `${link}: ${shortDescription(item.description)}`;
+	return `${link}: ${markdownText(shortDescription(item.description))}`;
 }
 
 interface ItemGroup {
