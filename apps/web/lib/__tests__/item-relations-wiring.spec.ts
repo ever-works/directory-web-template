@@ -43,6 +43,29 @@ describe('item page relation cards', () => {
 	});
 });
 
+describe('alternatives pages', () => {
+	it('answers 404 for a key that names nothing and for a directory without alternatives', () => {
+		const page = read('app/[locale]/alternatives/[slug]/page.tsx');
+		assert.match(page, /if \(!isAlternativesKey\(slug\)\) return null;/);
+		assert.match(page, /if \(!page \|\| page\.items\.length === 0\) notFound\(\);/);
+		const index = read('app/[locale]/alternatives/page.tsx');
+		assert.match(index, /if \(targets\.length === 0\) notFound\(\);/);
+	});
+
+	it('reads the public items only and checks the key before reading', () => {
+		const server = read('lib/item-relations-server.ts');
+		assert.match(server, /getCachedItems\(\{ lang: locale \}\)/);
+		assert.match(server, /return isItemSlug\(key\);/);
+	});
+
+	it('publishes CollectionPage and BreadcrumbList JSON-LD and links an outside website with nofollow', () => {
+		const page = read('app/[locale]/alternatives/[slug]/page.tsx');
+		assert.match(page, /generateCollectionSchema\(/);
+		assert.match(page, /generateBreadcrumbSchema\(/);
+		assert.match(page, /rel="nofollow noopener noreferrer"/);
+	});
+});
+
 describe('itemRelations strings', () => {
 	const english = messages('en').itemRelations;
 
