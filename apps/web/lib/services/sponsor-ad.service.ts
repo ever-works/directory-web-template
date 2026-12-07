@@ -57,8 +57,9 @@ const SPONSOR_AD_WRITE_ATTEMPTS = 3;
  *             │                              ├─ APPROVE → ACTIVE
  *             │                              └─ REJECT  → REJECTED
  *             ├─ APPROVE (forceApprove=true) → ACTIVE  ← financial-risk path
- *             │     └─ a checkout opened before that is paid (webhook) →
+ *             │     └─ a checkout opened before that is paid (Stripe or Polar webhook) →
  *             │        attachFirstPurchaseSubscription: stays ACTIVE, stores the subscription
+ *             │        (the LemonSqueezy webhook only logs it with the ad, T-2970)
  *             ├─ REJECT  → REJECTED
  *             └─ CANCEL  → CANCELLED
  *           ACTIVE → CANCEL → CANCELLED

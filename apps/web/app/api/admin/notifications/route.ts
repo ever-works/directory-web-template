@@ -113,7 +113,7 @@ import { parseNotificationDateRange } from '@/lib/notifications/date-range';
  *                     updatedAt: "2024-01-19T16:45:00.000Z"
  *                 unreadCount: 3
  *       400:
- *         description: "Bad request - dateFrom or dateTo is not YYYY-MM-DD or an ISO 8601 date-time with a time zone. A YYYY-MM-DD dateTo includes its whole UTC day."
+ *         description: "Bad request - dateFrom or dateTo is not YYYY-MM-DD or an ISO 8601 date-time with a time zone, or names a day or an instant outside the years 0001-9999 (UTC). An empty value is valid and sets no bound. A YYYY-MM-DD dateTo includes its whole UTC day."
  *         content:
  *           application/json:
  *             schema:
