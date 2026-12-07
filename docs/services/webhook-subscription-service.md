@@ -116,9 +116,11 @@ Creates a new instance for a specific payment provider. Defaults to `PaymentProv
 
 ### Event Handlers
 
-#### `handleSubscriptionCreated(data: any): Promise<WebhookProcessingResult>`
+#### `handleSubscriptionCreated(data: any, providerSubscriptionId?: string): Promise<WebhookProcessingResult>`
 
 Processes subscription creation webhooks. Checks for existing subscriptions (idempotency), resolves the user from customer data, creates a new subscription record, and logs the event.
+
+The row is keyed on the payload's own `id`, the subscription id of a subscription event. `providerSubscriptionId` overrides it for a caller that holds another object: `handleSubscriptionPaymentSucceeded` passes the subscription a paid invoice names, so a row it creates is stored under `sub_…`, not the invoice id ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R8).
 
 **Behavior:**
 1. Formats raw data using `formatData`
@@ -150,7 +152,15 @@ Processes cancellation webhooks. Sets status to `CANCELLED`, records the cancell
 
 Processes successful payment webhooks (typically invoice.paid events). Activates the subscription, extends the billing period, and stores invoice data (PDF URL, hosted invoice URL). Returns customer email and name for potential follow-up actions.
 
-**Key fields updated:** status (ACTIVE), endDate, amountDue, amountPaid, periodEnd, periodStart, invoicePdf, hostedInvoiceUrl, invoiceId.
+**Key fields updated:** status (ACTIVE, see below), endDate, amountDue, amountPaid, periodEnd, periodStart, invoicePdf, hostedInvoiceUrl, invoiceId. `endDate` and `periodEnd` come from the invoice's top-level `period_end`.
+
+**Lookup:** the subscription the event names, read with `extractProviderSubscriptionId` as for a failed payment ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R8, Q-071a): a Stripe invoice's top-level `subscription` (API versions before 2025-03-31) or `parent.subscription_details.subscription` (2025 and later), which the LemonSqueezy adapter sets too. Until Q-071a only the second was read, so a paid invoice on an endpoint pinned to an older API version looked the row up with no subscription id and never found it. When the payload names no subscription, the lookup gets what it got before, `formatData(...).subscription` (normally `undefined`, which postgres.js rejects, so the write fails as retryable; Q-071d). A missing row goes to `handleSubscriptionCreated` with the subscription the invoice names, so it is stored under `sub_…`; with `createIfMissing: false` (LemonSqueezy) it is a success that changes nothing. The `payment_succeeded` history row records the subscription id it looked up.
+
+**Status logic** (spec 071 R9, Q-071c):
+- A `CANCELLED` or `EXPIRED` row keeps its status: an invoice paid after the subscription ended does not give access back.
+- Any other row (`PENDING`, `PAUSED`, `ACTIVE`) becomes `ACTIVE`.
+- The status is written only when it changes, and then only while the row still holds the status the handler read: `queries.updateSubscriptionIfStatus`. When no row matches (a cancellation stored in between), a warning is logged, the stored status stays, and the handler still succeeds.
+- The invoice's details (period, amounts, invoice id and URLs, `updatedAt`) are written whatever happens to the status.
 
 ---
 
