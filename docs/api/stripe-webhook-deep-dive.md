@@ -201,6 +201,7 @@ The webhook endpoint follows a resilient pattern:
 
 - Each individual handler is wrapped in its own try/catch block
 - `dispatchWebhookEvent` never throws: it returns `false` when a handler failed, and the route then answers `502` with `{ received: false, retry: true }` so Stripe redelivers the event, as the relay route does (T-3031, `lib/payment/stripe-webhook-response.ts`). Before T-3031 a failed handler was only logged and the event was answered `200`, so Stripe never sent it again
+- A plan subscription write that fails (`WebhookSubscriptionService` returns `{ success: false }`) is read through `assertPlanWrite`: a database error fails the event, so it is answered `502` and redelivered, and its email is not sent; a write whose subscription row or user does not exist (`retryable: false`) is logged and the event is answered `200`, because a redelivery would meet the same answer
 - A failed email does not fail the event (`reportNotificationFailure`): it is logged and the event is answered `200`
 - The outer try/catch catches signature verification and parsing errors
 - Returns `400` for a missing or invalid signature

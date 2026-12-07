@@ -3,6 +3,41 @@ export function assertRelayFulfilment(success: boolean, label: string): asserts 
 	if (!success) throw new Error(`${label} failed`);
 }
 
+/** What a `WebhookSubscriptionService` plan write answers (`lib/services/webhook-subscription.service.ts`). */
+export interface PlanWriteResult {
+	success: boolean;
+	error?: string;
+	/** On a failure: `false` when no redelivery can fix it (the row or user it needs does not exist). */
+	retryable?: boolean;
+}
+
+/**
+ * Fail the Stripe event when its plan write failed in a way a redelivery can fix (cubic on #1277).
+ *
+ * `WebhookSubscriptionService` catches its own errors and answers `{ success: false }`. The dispatcher
+ * dropped that answer, so a plan write that failed on a database error was answered 200 on both Stripe
+ * routes (and remembered as done by the relay coordinator), and Stripe never sent the event again.
+ *
+ * - A retryable failure (a database error) throws, so `dispatchWebhookEvent` returns false and both
+ *   routes answer 502: Stripe redelivers the event and the write runs again.
+ * - `retryable: false` (no subscription row for a cancel, a failed payment or a trial ending; no user
+ *   for a new subscription) is logged and acknowledged, as before: a redelivery carries the same event
+ *   and meets the same answer, so a retry would only repeat for days (CC05-03, see
+ *   `reportNotificationFailure`).
+ *
+ * Returns the line it logged for an acknowledged failure, `null` when the write succeeded.
+ */
+export function assertPlanWrite(result: PlanWriteResult, label: string): string | null {
+	if (result.success) return null;
+	const reason = result.error || 'unknown error';
+	if (result.retryable === false) {
+		const line = `⚠️ ${label} not applied (${reason}); the event is acknowledged — a redelivery cannot fix it`;
+		console.warn(line);
+		return line;
+	}
+	throw new Error(`${label} failed (${reason}); the event is answered 502 so Stripe redelivers it`);
+}
+
 /**
  * Record a failed customer NOTIFICATION without failing the webhook (billing audit
  * 2026-09-28, CC05-03).

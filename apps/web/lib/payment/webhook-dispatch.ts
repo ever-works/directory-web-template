@@ -41,7 +41,7 @@ import { coreConfig, emailConfig as globalEmailConfig } from '@/lib/config/confi
 import { WebhookSubscriptionService } from '@/lib/services/webhook-subscription.service';
 import { sponsorAdService } from '@/lib/services/sponsor-ad.service';
 import { buildPaymentSucceededBaseEmailData } from '@/lib/payment/webhook-email-data';
-import { reportNotificationFailure } from '@/lib/payment/relay-fulfilment';
+import { assertPlanWrite, reportNotificationFailure } from '@/lib/payment/relay-fulfilment';
 import { readSponsorAdMarker, sponsorAdInvoiceAction } from '@/lib/payment/sponsor-ad-event';
 import { createSponsorAdWebhookHandlers } from '@/lib/payment/sponsor-ad-webhook';
 import { extractProviderSubscriptionId, readField, readReferenceId } from '@/lib/payment/stripe-payload-refs';
@@ -224,7 +224,10 @@ function createEmailData(baseData: any, emailConfig: Awaited<ReturnType<typeof g
  * event must be delivered again: both routes then answer 502, so the relay
  * platform or Stripe redelivers it (T-3031, `lib/payment/stripe-webhook-response.ts`
  * for the direct route). Every handler must therefore stay safe to run again
- * for an event it already applied.
+ * for an event it already applied. A plan write that `WebhookSubscriptionService`
+ * reports as a retryable failure (a database error) is a failed handler too; one
+ * that no redelivery can fix (no such row or user) is logged and acknowledged
+ * (`assertPlanWrite`, `lib/payment/relay-fulfilment.ts`).
  */
 export async function dispatchWebhookEvent(webhookResult: WebhookResult): Promise<boolean> {
 	try {
@@ -356,7 +359,12 @@ async function handleSubscriptionCreated(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionCreated(await withPlanOfPaidStripePrice(data, resolvePaidPlan));
+		assertPlanWrite(
+			await webhookSubscriptionService.handleSubscriptionCreated(
+				await withPlanOfPaidStripePrice(data, resolvePaidPlan)
+			),
+			'plan subscription create'
+		);
 
 		const customerInfo = extractCustomerInfo(data);
 
@@ -411,7 +419,12 @@ async function handleSubscriptionUpdated(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionUpdated(await withPlanOfPaidStripePrice(data, resolvePaidPlan));
+		assertPlanWrite(
+			await webhookSubscriptionService.handleSubscriptionUpdated(
+				await withPlanOfPaidStripePrice(data, resolvePaidPlan)
+			),
+			'plan subscription update'
+		);
 
 		// Extract customer information
 		const customerInfo = extractCustomerInfo(data);
@@ -465,7 +478,7 @@ async function handleSubscriptionCancelled(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionCancelled(data);
+		assertPlanWrite(await webhookSubscriptionService.handleSubscriptionCancelled(data), 'plan subscription cancel');
 		const customerInfo = extractCustomerInfo(data);
 		const priceId = data.items?.data?.[0]?.price?.id;
 		const planName = getPlanName(priceId) || 'Premium Plan';
@@ -526,7 +539,10 @@ async function handleSubscriptionPaymentSucceeded(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionPaymentSucceeded(data);
+		assertPlanWrite(
+			await webhookSubscriptionService.handleSubscriptionPaymentSucceeded(data),
+			'plan subscription payment'
+		);
 		// Extract customer information
 		const customerInfo = extractCustomerInfo(data);
 
@@ -606,7 +622,10 @@ async function handleSubscriptionPaymentFailed(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionPaymentFailed(data);
+		assertPlanWrite(
+			await webhookSubscriptionService.handleSubscriptionPaymentFailed(data),
+			'plan subscription payment failure'
+		);
 
 		// Spec 051: surface the failure in the admin Billing Issues queue as well as
 		// in the customer email. Best-effort by design — see the helper's contract.
@@ -683,7 +702,10 @@ async function handleSubscriptionTrialEnding(data: any) {
 	}
 
 	try {
-		await webhookSubscriptionService.handleSubscriptionTrialEnding(data);
+		assertPlanWrite(
+			await webhookSubscriptionService.handleSubscriptionTrialEnding(data),
+			'plan subscription trial ending'
+		);
 
 		// Extract customer information
 		const customerInfo = extractCustomerInfo(data);

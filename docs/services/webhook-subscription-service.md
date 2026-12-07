@@ -86,6 +86,8 @@ interface WebhookProcessingResult {
   subscriptionId?: string;
   customer?: { customer_email?: string; customer_name?: string };
   error?: string;
+  /** Set on a failure: false when a redelivery cannot fix it (the subscription row or user does not exist). */
+  retryable?: boolean;
   data?: any;
 }
 ```
@@ -253,7 +255,8 @@ Sanitizes metadata by stripping non-primitive values. Only allows strings, numbe
 
 - All handlers return structured `WebhookProcessingResult` objects with `success: boolean` and `error?: string`.
 - Errors are caught at the handler level, logged to console with descriptive prefixes, and returned as failure results.
-- User lookup failures in `findUserByCustomerData` are logged as warnings and return `null` rather than throwing.
+- A failure result carries `retryable`. It is `false` when the event names a subscription row (cancel, payment failed, trial ending) or a user (new subscription) that does not exist, which a redelivery cannot change, and `true` for any other error, such as a database error. The Stripe dispatcher reads it through `assertPlanWrite` (`lib/payment/relay-fulfilment.ts`): a retryable failure is answered `502` so Stripe redelivers the event, the other is logged and acknowledged.
+- `findUserByCustomerData` returns `null` (with a warning) only when no user matches; a failed lookup is thrown, so the handler reports it as retryable instead of as a missing user.
 - Validation failures in `validateWebhookData` log specific missing fields.
 - The service never throws uncaught exceptions -- all errors are captured and returned.
 
