@@ -1,5 +1,23 @@
+import fs from 'fs';
+import path from 'path';
 import { test, expect } from '@playwright/test';
 import { DiscoverPage } from '../../page-objects/public/discover.page';
+
+/**
+ * The fewest distinct items page 1 must show. When the site under test reads
+ * the content seed next to this checkout (CI's e2e job writes
+ * `apps/web/.content/.works/works.yml` with `itemsPerPage: 2` and seeds three
+ * items), page 1 must show exactly that page size. Elsewhere (a deployment
+ * with the template's 12 per page) it is 10: a small safety margin under 12.
+ */
+function minItemsOnFirstPage(): number {
+	const seed = path.resolve(__dirname, '../../../web/.content/.works/works.yml');
+	if (fs.existsSync(seed)) {
+		const perPage = /^\s*itemsPerPage:\s*(\d+)\s*$/m.exec(fs.readFileSync(seed, 'utf8'));
+		if (perPage) return Number(perPage[1]);
+	}
+	return 10;
+}
 
 /**
  * Home / discover-page performance & integrity contract — Spec 019.
@@ -26,12 +44,17 @@ test.describe('Public: Home / Discover — performance & integrity', () => {
 
 		// We don't hard-code the absolute item count (it grows over time).
 		// We assert it's at least the page size from `works.yml`
-		// (`pagination.itemsPerPage`), which today is 12. If `fetchItems`
-		// silently drops items due to an IO error (the symptom Spec 019
-		// closes), this falls below the threshold and the test fails loud.
-		const MIN_ITEMS_PER_PAGE = 10; // small safety margin under the 12-item config
-		const itemCount = await discoverPage.getItemCount();
-		expect(itemCount).toBeGreaterThanOrEqual(MIN_ITEMS_PER_PAGE);
+		// (`pagination.itemsPerPage`; see `minItemsOnFirstPage`). If
+		// `fetchItems` silently drops items due to an IO error (the symptom
+		// Spec 019 closes), this falls below the threshold and the test fails
+		// loud. Items are counted by their distinct `/items/<slug>` links: a
+		// card is one link, and other links to the same item (or the nested
+		// anchors that once split a card into several) must not count twice.
+		const hrefs = await discoverPage.itemLinks.evaluateAll((links) =>
+			links.map((link) => new URL((link as HTMLAnchorElement).href).pathname)
+		);
+		const items = new Set(hrefs.map((href) => href.replace(/\/$/, '')));
+		expect(items.size).toBeGreaterThanOrEqual(minItemsOnFirstPage());
 	});
 
 	test('home page renders an item count consistent across reloads', async ({ page }) => {
