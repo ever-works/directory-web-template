@@ -359,12 +359,14 @@ async function handleSubscriptionCreated(data: any) {
 	}
 
 	try {
-		assertPlanWrite(
+		const unapplied = assertPlanWrite(
 			await webhookSubscriptionService.handleSubscriptionCreated(
 				await withPlanOfPaidStripePrice(data, resolvePaidPlan)
 			),
 			'plan subscription create'
 		);
+		// Acknowledged without a stored plan row (no such subscription or user): nothing to announce.
+		if (unapplied) return;
 
 		const customerInfo = extractCustomerInfo(data);
 
@@ -419,12 +421,14 @@ async function handleSubscriptionUpdated(data: any) {
 	}
 
 	try {
-		assertPlanWrite(
+		const unapplied = assertPlanWrite(
 			await webhookSubscriptionService.handleSubscriptionUpdated(
 				await withPlanOfPaidStripePrice(data, resolvePaidPlan)
 			),
 			'plan subscription update'
 		);
+		// Acknowledged without a stored plan row (no such subscription or user): nothing to announce.
+		if (unapplied) return;
 
 		// Extract customer information
 		const customerInfo = extractCustomerInfo(data);
@@ -478,7 +482,12 @@ async function handleSubscriptionCancelled(data: any) {
 	}
 
 	try {
-		assertPlanWrite(await webhookSubscriptionService.handleSubscriptionCancelled(data), 'plan subscription cancel');
+		const unapplied = assertPlanWrite(
+			await webhookSubscriptionService.handleSubscriptionCancelled(data),
+			'plan subscription cancel'
+		);
+		// Acknowledged without a stored plan row (no such subscription or user): nothing to announce.
+		if (unapplied) return;
 		const customerInfo = extractCustomerInfo(data);
 		const priceId = data.items?.data?.[0]?.price?.id;
 		const planName = getPlanName(priceId) || 'Premium Plan';
@@ -539,10 +548,12 @@ async function handleSubscriptionPaymentSucceeded(data: any) {
 	}
 
 	try {
-		assertPlanWrite(
+		const unapplied = assertPlanWrite(
 			await webhookSubscriptionService.handleSubscriptionPaymentSucceeded(data),
 			'plan subscription payment'
 		);
+		// Acknowledged without a stored plan row (no such subscription or user): nothing to announce.
+		if (unapplied) return;
 		// Extract customer information
 		const customerInfo = extractCustomerInfo(data);
 
@@ -622,6 +633,11 @@ async function handleSubscriptionPaymentFailed(data: any) {
 	}
 
 	try {
+		// Unlike the other plan writes, an acknowledged failure here does not stop the handler. The
+		// service looks the row up by `data.id`, which for a Stripe invoice is the invoice id, so its
+		// "Subscription not found" does not say the subscription was never stored. The billing issue
+		// below reads the invoice's subscription reference and opens nothing when there is no row, and
+		// the customer's payment did fail, so the email stays (review of #1278).
 		assertPlanWrite(
 			await webhookSubscriptionService.handleSubscriptionPaymentFailed(data),
 			'plan subscription payment failure'
@@ -702,10 +718,12 @@ async function handleSubscriptionTrialEnding(data: any) {
 	}
 
 	try {
-		assertPlanWrite(
+		const unapplied = assertPlanWrite(
 			await webhookSubscriptionService.handleSubscriptionTrialEnding(data),
 			'plan subscription trial ending'
 		);
+		// Acknowledged without a stored plan row (no such subscription or user): nothing to announce.
+		if (unapplied) return;
 
 		// Extract customer information
 		const customerInfo = extractCustomerInfo(data);

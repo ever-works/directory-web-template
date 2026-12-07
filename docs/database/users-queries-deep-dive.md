@@ -84,6 +84,19 @@ SELECT * FROM users WHERE id = ? LIMIT 1;
 
 ---
 
+### `getUserByEmailStrict` / `getUserByIdStrict`
+
+The same lookups for callers that must tell a missing user from a failed lookup. `getUserByEmail` and `getUserById` log a database error and answer `null`, the same answer as "no such user"; the strict variants answer `null` only when no user of the tenant matches (or `DATABASE_URL` is unset) and throw a database error.
+
+```typescript
+async function getUserByEmailStrict(email: string): Promise<User | null>
+async function getUserByIdStrict(id: string): Promise<User | null>
+```
+
+Used by the payment webhooks (`WebhookSubscriptionService.findUserByCustomerData`): a missing user is acknowledged, while a failed lookup is answered `502` so Stripe redelivers the event (review of #1278).
+
+---
+
 ### `insertNewUser`
 
 Creates a new user record.

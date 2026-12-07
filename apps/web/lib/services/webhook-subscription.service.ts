@@ -158,10 +158,13 @@ export interface WebhookProcessingResult {
 	};
 	error?: string;
 	/**
-	 * Set on a failure. `false` when no redelivery of the event can fix it: the subscription row or
-	 * the user the write needs does not exist (`WebhookTargetMissingError`). `true` for any other
-	 * failure (a database error), which a redelivery can fix. The Stripe dispatcher answers 502 for a
-	 * retryable failure and acknowledges the other (`assertPlanWrite`, `lib/payment/relay-fulfilment.ts`).
+	 * Set on a failure of a plan subscription write (the `handleSubscription*` handlers). `false` when
+	 * no redelivery of the event can fix it: the subscription row or the user the write needs does not
+	 * exist (`WebhookTargetMissingError`). `true` for any other failure (a database error), which a
+	 * redelivery can fix. The Stripe dispatcher answers 502 for a retryable failure and acknowledges the
+	 * other (`assertPlanWrite`, `lib/payment/relay-fulfilment.ts`). Other failure results (invalid data,
+	 * an unhandled event type, `handlePaymentSucceeded`, `handlePaymentFailed`) omit it, and
+	 * `assertPlanWrite` treats an omitted value as retryable.
 	 */
 	retryable?: boolean;
 	data?: any;
@@ -730,25 +733,26 @@ export class WebhookSubscriptionService {
 	/**
 	 * Find user by customer data (customer ID or metadata). `null` only when no user matches; a
 	 * failed lookup (database error) is thrown, so the caller reports it as retryable instead of
-	 * as a missing user, which a redelivery could not fix.
+	 * as a missing user, which a redelivery could not fix. The lookups are the strict variants:
+	 * `getUserById` and `getUserByEmail` log a database error and answer `null` (review of #1278).
 	 */
 	private async findUserByCustomerData(response: any): Promise<string | null> {
 		const data = formatData(response, this.paymentProvider);
 		// First try to find by userId in metadata
 		if (data.userId) {
-			const user = await queries.getUserById(data.userId);
+			const user = await queries.getUserByIdStrict(data.userId);
 			if (user) return user.id;
 		}
 
 		// Try to find by metadata userId
 		if (data.metadata?.userId) {
-			const user = await queries.getUserById(data.metadata.userId);
+			const user = await queries.getUserByIdStrict(data.metadata.userId);
 			if (user) return user.id;
 		}
 
 		// Try to find by customer email in metadata
 		if (data.customer_email) {
-			const user = await queries.getUserByEmail(data.customer_email);
+			const user = await queries.getUserByEmailStrict(data.customer_email);
 			if (user) return user.id;
 		}
 

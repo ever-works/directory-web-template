@@ -20,27 +20,91 @@ import { WebhookEventType, type WebhookResult } from '../types/payment-types';
  * and acknowledged as before.
  *
  * These tests load the real `lib/payment/webhook-dispatch.ts` and the real
- * `lib/services/webhook-subscription.service.ts`, with the database queries, the email service, the
+ * `lib/services/webhook-subscription.service.ts`, with the subscription queries, the email service, the
  * configuration, the sponsor-ad service and the billing-issue service replaced by in-memory stubs. The
+ * user lookups are the real `lib/db/queries/user.queries.ts` over a fake drizzle client, so a database
+ * error meets the same catch (or the same absence of one) as in production (review of #1278). The
  * module graph is CommonJS under `tsx --test`, so intercepting `Module._load` is enough.
  */
 
 type Row = { id: string; status: string; planId: string; subscriptionId: string };
 
-/** The in-memory subscription table and what the queries stub does. */
+/** The in-memory subscription and user tables and what the stubs do. */
 const db = {
 	rows: new Map<string, Row>(),
 	/** When set, every query throws it: the database is down. */
 	failure: null as Error | null,
 	/** When set, only `updateSubscription` throws it. */
 	updateFailure: null as Error | null,
-	users: new Map<string, { id: string }>(),
+	/** When set, only the `users` reads throw it. */
+	userFailure: null as Error | null,
+	users: new Map<string, { id: string; email?: string }>(),
+	/** One entry per `users` read the real user queries made. */
+	userLookups: [] as string[],
 	writes: [] as string[]
 };
 
 function guard() {
 	if (db.failure) throw db.failure;
 }
+
+type Condition = { column: string; value: unknown };
+
+/** The drizzle calls `user.queries.ts` makes for a user lookup: `db.select().from(users).where(...).limit(1)`. */
+const fakeDrizzle = {
+	select: () => ({
+		from: () => ({
+			where: (conditions: Condition[]) => ({
+				async limit() {
+					db.userLookups.push(conditions.map((c) => `${c.column}=${String(c.value)}`).join(' '));
+					guard();
+					if (db.userFailure) throw db.userFailure;
+					const wanted = (column: string) => conditions.find((c) => c.column === column)?.value;
+					const id = wanted('users.id');
+					const email = wanted('users.email');
+					const user = [...db.users.values()].find(
+						(u) => (id !== undefined && u.id === id) || (email !== undefined && u.email === email)
+					);
+					return user ? [user] : [];
+				}
+			})
+		})
+	})
+};
+
+/** The real user queries, loaded over the fake client. */
+const userQueryStubs: Record<string, unknown> = {
+	'drizzle-orm': {
+		eq: (column: string, value: unknown): Condition => ({ column, value }),
+		and: (...conditions: Condition[]) => conditions,
+		sql: () => ({}),
+		isNotNull: () => ({})
+	},
+	'../drizzle': { db: fakeDrizzle },
+	'../schema': {
+		users: { id: 'users.id', email: 'users.email', tenantId: 'users.tenantId' },
+		clientProfiles: {},
+		accounts: {},
+		roles: {},
+		userRoles: {}
+	},
+	'@/lib/auth/tenant': { getTenantId: async () => 'tenant_1' },
+	'@/lib/auth/email-change': { replacesEmailAddress: () => false }
+};
+
+// The user queries read the database only when DATABASE_URL is set.
+process.env.DATABASE_URL ||= 'postgres://user-queries.test/db';
+
+type UserLookup = (key: string) => Promise<{ id: string } | null>;
+
+const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
+const originalLoad = loader._load;
+loader._load = function (this: unknown, request: string, ...rest: unknown[]) {
+	if (Object.prototype.hasOwnProperty.call(userQueryStubs, request)) return userQueryStubs[request];
+	return originalLoad.call(this, request, ...rest);
+};
+const userQueries = require('../../db/queries/user.queries') as Record<string, UserLookup | undefined>;
+loader._load = originalLoad;
 
 const queries = {
 	async getSubscriptionByProviderSubscriptionId(_provider: string, subscriptionId: string) {
@@ -69,18 +133,16 @@ const queries = {
 	async logSubscriptionChange() {
 		guard();
 	},
-	async getUserById(id: string) {
-		guard();
-		return db.users.get(id) ?? null;
-	},
-	async getUserByEmail() {
-		guard();
-		return null;
-	}
+	getUserById: userQueries.getUserById,
+	getUserByEmail: userQueries.getUserByEmail,
+	getUserByIdStrict: userQueries.getUserByIdStrict,
+	getUserByEmailStrict: userQueries.getUserByEmailStrict
 };
 
 /** Every email the dispatcher sent, by template. */
 let emails: string[] = [];
+/** Every billing issue the dispatcher opened, by provider subscription id. */
+let billingIssues: Array<string | null> = [];
 const sendEmail = (template: string) => async () => {
 	emails.push(template);
 	return { success: true };
@@ -131,12 +193,17 @@ const stubs: Record<string, unknown> = {
 		emailConfig: { EMAIL_SUPPORT: 's@example.test' }
 	},
 	'@/lib/services/sponsor-ad.service': { sponsorAdService: {} },
-	'@/lib/services/billing-issue.service': { openBillingIssueFromFailedPaymentWebhook: async () => undefined },
+	'@/lib/services/billing-issue.service': {
+		// Like the real helper, opens an issue only when the subscription row exists.
+		openBillingIssueFromFailedPaymentWebhook: async (issue: { providerSubscriptionId: string | null }) => {
+			if (!issue.providerSubscriptionId || !db.rows.has(issue.providerSubscriptionId)) return false;
+			billingIssues.push(issue.providerSubscriptionId);
+			return true;
+		}
+	},
 	'@/lib/payment/plan-checkout-config': { resolveStripePlanForPrice: async () => undefined }
 };
 
-const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
-const originalLoad = loader._load;
 loader._load = function (this: unknown, request: string, ...rest: unknown[]) {
 	if (Object.prototype.hasOwnProperty.call(stubs, request)) return stubs[request];
 	return originalLoad.call(this, request, ...rest);
@@ -179,8 +246,32 @@ beforeEach(() => {
 	db.users.clear();
 	db.failure = null;
 	db.updateFailure = null;
+	db.userFailure = null;
+	db.userLookups = [];
 	db.writes = [];
 	emails = [];
+	billingIssues = [];
+});
+
+describe('user lookups the plan writes use (real user.queries.ts)', () => {
+	it('getUserByIdStrict and getUserByEmailStrict throw a database error and answer null only for no match', async () => {
+		db.users.set('user_1', { id: 'user_1', email: 'buyer@example.com' });
+		assert.deepEqual(await userQueries.getUserByIdStrict?.('user_1'), { id: 'user_1', email: 'buyer@example.com' });
+		assert.equal(await userQueries.getUserByIdStrict?.('user_gone'), null);
+		assert.equal(await userQueries.getUserByEmailStrict?.('nobody@example.com'), null);
+
+		db.userFailure = DB_DOWN;
+		await assert.rejects(async () => userQueries.getUserByIdStrict?.('user_1'), /ECONNREFUSED/);
+		await assert.rejects(async () => userQueries.getUserByEmailStrict?.('buyer@example.com'), /ECONNREFUSED/);
+	});
+
+	it('getUserById and getUserByEmail keep answering null on a database error, for their other callers', async () => {
+		db.users.set('user_1', { id: 'user_1', email: 'buyer@example.com' });
+		db.userFailure = DB_DOWN;
+		assert.equal(await quiet(async () => userQueries.getUserById?.('user_1')), null);
+		assert.equal(await quiet(async () => userQueries.getUserByEmail?.('buyer@example.com')), null);
+		assert.equal(db.userLookups.length, 2);
+	});
 });
 
 describe('assertPlanWrite', () => {
@@ -250,12 +341,17 @@ describe('dispatchWebhookEvent: plan subscription writes (real WebhookSubscripti
 		assert.deepEqual(emails, []);
 	});
 
-	it('answers 502 when the user lookup of a new subscription fails, instead of calling the user missing', async () => {
-		db.failure = DB_DOWN;
+	it('answers 502 when only the user lookup of a new subscription fails, instead of calling the user missing', async () => {
+		// The subscription read succeeds and finds no row; only the users table is down.
+		db.users.set('user_1', { id: 'user_1' });
+		db.userFailure = DB_DOWN;
 		const answer = await quiet(() =>
 			deliver(event(WebhookEventType.SUBSCRIPTION_CREATED, subscription('sub_3', { userId: 'user_1' })))
 		);
-		assert.equal(answer.status, 502);
+		assert.ok(db.userLookups.length > 0, 'the user lookup ran');
+		assert.deepEqual(answer, { status: 502, body: { received: false, retry: true } });
+		assert.deepEqual(db.writes, []);
+		assert.deepEqual(emails, []);
 	});
 
 	it('stores the write when Stripe redelivers the event after the database is back', async () => {
@@ -272,24 +368,65 @@ describe('dispatchWebhookEvent: plan subscription writes (real WebhookSubscripti
 		assert.deepEqual(emails, ['updated subscription']);
 	});
 
-	it('acknowledges a cancellation, a failed payment or a trial ending for a subscription it never stored', async () => {
+	it('acknowledges a cancellation or a trial ending for a subscription it never stored, and announces nothing', async () => {
 		for (const [type, data] of [
 			[WebhookEventType.SUBSCRIPTION_CANCELLED, subscription('sub_unknown')],
-			[WebhookEventType.SUBSCRIPTION_PAYMENT_FAILED, { id: 'in_unknown', status: 'open' }],
 			[WebhookEventType.SUBSCRIPTION_TRIAL_ENDING, subscription('sub_unknown')]
 		] as Array<[WebhookEventType, Record<string, unknown>]>) {
 			const answer = await quiet(() => deliver(event(type, data)));
 			assert.deepEqual(answer, { status: 200, body: { received: true } }, type);
 		}
 		assert.deepEqual(db.writes, []);
+		// Review of #1278: no cancellation or trial email for a subscription that was never stored.
+		assert.deepEqual(emails, []);
 	});
 
-	it('acknowledges a new subscription whose user does not exist, as before', async () => {
+	it('acknowledges a failed payment of a subscription it never stored, and opens no billing issue', async () => {
 		const answer = await quiet(() =>
-			deliver(event(WebhookEventType.SUBSCRIPTION_CREATED, subscription('sub_5', { userId: 'user_gone' })))
+			deliver(
+				event(WebhookEventType.SUBSCRIPTION_PAYMENT_FAILED, {
+					id: 'in_unknown',
+					status: 'open',
+					parent: { subscription_details: { subscription: 'sub_unknown' } }
+				})
+			)
 		);
 		assert.deepEqual(answer, { status: 200, body: { received: true } });
 		assert.deepEqual(db.writes, []);
+		assert.deepEqual(billingIssues, []);
+		// The plan write looks the row up by the invoice id, so its "not found" cannot tell a stored
+		// subscription from a missing one; the payment did fail, so the customer still hears of it.
+		assert.deepEqual(emails, ['subscription payment failed']);
+	});
+
+	it('acknowledges a new subscription whose user does not exist, as before, and sends no welcome or update email', async () => {
+		// An update for a subscription with no row creates it, so it meets the same missing user.
+		for (const type of [WebhookEventType.SUBSCRIPTION_CREATED, WebhookEventType.SUBSCRIPTION_UPDATED]) {
+			const answer = await quiet(() => deliver(event(type, subscription('sub_5', { userId: 'user_gone' }))));
+			assert.deepEqual(answer, { status: 200, body: { received: true } }, type);
+		}
+		assert.ok(db.userLookups.length > 0, 'the user lookup ran');
+		assert.deepEqual(db.writes, []);
+		assert.deepEqual(emails, []);
+	});
+
+	it('opens the billing issue and sends the email for a failed payment of a stored subscription', async () => {
+		// The plan write misses this row (it looks up the invoice id, `in_7`); the billing issue and the
+		// email must not depend on it.
+		db.rows.set('sub_7', { id: 'row_sub_7', status: 'active', planId: 'standard', subscriptionId: 'sub_7' });
+		const answer = await quiet(() =>
+			deliver(
+				event(WebhookEventType.SUBSCRIPTION_PAYMENT_FAILED, {
+					id: 'in_7',
+					status: 'open',
+					subscription: 'sub_7',
+					parent: { subscription_details: { subscription: 'sub_7' } }
+				})
+			)
+		);
+		assert.deepEqual(answer, { status: 200, body: { received: true } });
+		assert.deepEqual(billingIssues, ['sub_7']);
+		assert.deepEqual(emails, ['subscription payment failed']);
 	});
 
 	it('answers 200 and sends the email when the write succeeds', async () => {

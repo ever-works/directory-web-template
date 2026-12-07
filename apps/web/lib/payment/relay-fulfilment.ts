@@ -7,7 +7,10 @@ export function assertRelayFulfilment(success: boolean, label: string): asserts 
 export interface PlanWriteResult {
 	success: boolean;
 	error?: string;
-	/** On a failure: `false` when no redelivery can fix it (the row or user it needs does not exist). */
+	/**
+	 * On a failure: `false` when no redelivery can fix it (the row or user it needs does not exist).
+	 * Omitted counts as retryable.
+	 */
 	retryable?: boolean;
 }
 
@@ -19,13 +22,17 @@ export interface PlanWriteResult {
  * routes (and remembered as done by the relay coordinator), and Stripe never sent the event again.
  *
  * - A retryable failure (a database error) throws, so `dispatchWebhookEvent` returns false and both
- *   routes answer 502: Stripe redelivers the event and the write runs again.
+ *   routes answer 502: Stripe redelivers the event and the write runs again. A failure that omits
+ *   `retryable` is treated the same way.
  * - `retryable: false` (no subscription row for a cancel, a failed payment or a trial ending; no user
  *   for a new subscription) is logged and acknowledged, as before: a redelivery carries the same event
  *   and meets the same answer, so a retry would only repeat for days (CC05-03, see
  *   `reportNotificationFailure`).
  *
- * Returns the line it logged for an acknowledged failure, `null` when the write succeeded.
+ * Returns the line it logged for an acknowledged failure, `null` when the write succeeded. On a
+ * non-null answer the plan handlers of `webhook-dispatch.ts` return before their emails: no plan row
+ * was stored, so there is nothing to announce (review of #1278). The payment-failure handler goes on,
+ * because its write looks the row up by the invoice id; see the comment there.
  */
 export function assertPlanWrite(result: PlanWriteResult, label: string): string | null {
 	if (result.success) return null;

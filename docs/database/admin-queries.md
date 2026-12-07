@@ -31,6 +31,7 @@ flowchart LR
 |----------|-----------|---------|-------------|
 | `getUserByEmail` | `email: string` | `User \| null` | Find user by email address |
 | `getUserById` | `id: string` | `User \| null` | Find user by primary key |
+| `getUserByEmailStrict` / `getUserByIdStrict` | `email` / `id` | `User \| null` | The same lookups, but a database error is thrown instead of answered as `null` (payment webhooks) |
 | `insertNewUser` | `user: NewUser` | `User[]` | Create a new user record |
 | `updateUserPassword` | `hash, userId` | `void` | Update `users.passwordHash` only (admin sign-in store); does not stamp `users.password_changed_at`. No caller: password changes use `setUserPasswordHash` |
 | `setUserPasswordHash` | `userId, hash` | `{ accounts, users }` | Reset / change password: credentials account hash, plus `users.passwordHash` when set or when there is no credentials account; stamps `users.password_changed_at`, which ends older sessions |
