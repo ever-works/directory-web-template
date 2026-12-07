@@ -7,7 +7,7 @@ sidebar_label: 070 Item relations
 # Feature spec — `070-item-relations`
 
 > **Status:** in-progress · **Code:** `apps/web/lib/item-relations.ts`, `apps/web/lib/item-relation-index.ts`,
-> `apps/web/lib/item-relations-server.ts`, `apps/web/components/item-detail/item-relations.tsx`,
+> `apps/web/lib/item-relation-link.ts`, `apps/web/lib/item-relations-server.ts`, `apps/web/components/item-detail/item-relations.tsx`,
 > `apps/web/app/[locale]/alternatives/**`, `apps/web/app/items.json/route.ts`, `apps/web/app/sitemap.ts`
 
 ## 1. Summary
@@ -77,7 +77,8 @@ relations:
   the target an alternative to the item when the target is an item of the directory.
 - **R7. Alternatives page.** `/alternatives/<slug>` lists the directory's items that are alternatives to
   the product whose key is `<slug>`: the target item's slug, or the slug of an outside product's name
-  (NFKD, accents dropped, lowercase, runs of anything but `a-z0-9` become `-`). Featured items first, then
+  (NFKD, accents dropped, lowercase, runs of anything but `a-z0-9` become `-`); a name whose key would be
+  longer than 251 characters gets no page. Featured items first, then
   by name. When the page lists both open-source and other alternatives, each kind gets its own heading. The
   header links to the target item's page, or to the outside product's website (`nofollow`). The page
   publishes `CollectionPage` and `BreadcrumbList` JSON-LD and answers 404 (with `noindex`) when nothing is
@@ -117,4 +118,4 @@ relations:
 - **AC-5.** An admin edit or review of an item with relations keeps them in the YAML
   (`lib/services/__tests__/item-relations-admin-write.spec.ts`, a real git repository in a temp folder).
 - **AC-6.** A directory whose items have no `relations` shows no change on any page, and
-  `/alternatives` answers 404 there (e2e `apps/web-e2e/tests/item-relations.spec.ts`).
+  `/alternatives` answers 404 there (e2e `apps/web-e2e/tests/public/item-relations.spec.ts`).
