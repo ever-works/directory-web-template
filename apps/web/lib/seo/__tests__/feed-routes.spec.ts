@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { buildFeedEntries, generateRss, resolveFeedConfig } from '../feeds';
+import type { ItemData } from '../../content';
 
 /**
  * The item feeds and llms-full.txt are built from the data repository, which a deployed site clones
@@ -24,6 +26,7 @@ const code = (relative: string) =>
 
 const CONTENT_FEED_ROUTES = [
 	'app/rss.xml/route.ts',
+	'app/feed.xml/route.ts',
 	'app/atom.xml/route.ts',
 	'app/feed.json/route.ts',
 	'app/blog/rss.xml/route.ts',
@@ -39,4 +42,30 @@ describe('content feed routes', () => {
 			assert.match(source, /'Cache-Control': 'public, max-age=\d+, s-maxage=\d+'/, route);
 		});
 	}
+});
+
+describe('/feed.xml', () => {
+	it('serves the RSS of the site-wide item feed under its own URL', () => {
+		const source = code('app/feed.xml/route.ts');
+		assert.ok(source.includes("loadItemFeed({ rssFilename: 'feed.xml' })"));
+		assert.ok(source.includes('generateRss(entries, feedConfig)'));
+	});
+
+	it('announces /feed.xml as its self link and lists the newest item first', () => {
+		const config = resolveFeedConfig({
+			title: 'Acme Directory',
+			description: 'Tools',
+			siteUrl: 'https://directory.example.com/',
+			rssFilename: 'feed.xml'
+		});
+		const items = [
+			{ name: 'Older', slug: 'older', description: 'a', updated_at: '2026-01-02 10:00' },
+			{ name: 'Newer', slug: 'newer', description: 'b', updated_at: '2026-03-04 10:00' },
+			{ name: 'Undated', slug: 'undated', description: 'c' }
+		] as unknown as ItemData[];
+		const xml = generateRss(buildFeedEntries(items, config), config);
+		assert.ok(xml.includes('<atom:link href="https://directory.example.com/feed.xml" rel="self"'));
+		assert.ok(xml.indexOf('/items/newer') < xml.indexOf('/items/older'));
+		assert.ok(!xml.includes('/items/undated'));
+	});
 });

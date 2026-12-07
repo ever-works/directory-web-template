@@ -172,7 +172,8 @@ export function buildLlmsTxt({ info, categories, categoriesEnabled = true, maxCa
 		'',
 		`- [JSON Feed 1.1](${base}/feed.json)`,
 		`- [Atom](${base}/atom.xml)`,
-		`- [RSS 2.0](${base}/rss.xml)`,
+		`- [RSS 2.0](${base}/feed.xml)`,
+		`- [RSS 2.0, earlier URL](${base}/rss.xml)`,
 		''
 	);
 
