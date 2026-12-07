@@ -361,7 +361,12 @@ export async function PUT(
           { status: 404 }
         );
       }
-      const relations = await prepareEditedRelations(body.relations, existing.relations, [existing.slug]);
+      // A save that also renames the item cannot relate it to its new slug either
+      const selfSlugs = [existing.slug];
+      if (typeof body.slug === "string") {
+        selfSlugs.push(body.slug);
+      }
+      const relations = await prepareEditedRelations(body.relations, existing.relations, selfSlugs);
       if (relations !== undefined) {
         updateData.relations = relations;
       }

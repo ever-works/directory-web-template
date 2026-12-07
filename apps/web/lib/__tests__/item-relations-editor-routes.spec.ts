@@ -248,6 +248,12 @@ describe('PUT /api/admin/items/[id] with relations', () => {
 		assert.equal(state.updated.length, 0);
 	});
 
+	it('answers 400 for a relation to the slug the same save renames the item to', async () => {
+		const response = await update({ slug: 'flowmill', relations: [{ type: 'alternative_to', name: 'Flowmill' }] });
+		assert.equal(response.status, 400);
+		assert.equal(state.updated.length, 0);
+	});
+
 	it('never passes a relations value through unchecked', async () => {
 		const response = await update({ description: 'No relations sent.' });
 		assert.equal(response.status, 200);
