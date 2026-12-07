@@ -121,8 +121,19 @@ describe('relations editor', () => {
 		assert.match(editor, /KNOWN_RELATION_TYPES\.map\(/);
 	});
 
+	it('leaves Enter and the arrows to an input method while it composes', () => {
+		const enterStart = editor.indexOf('const addOnEnter');
+		const enterEnd = editor.indexOf('addDraft();', enterStart);
+		const addOnEnter = editor.slice(enterStart, enterEnd);
+		assert.match(addOnEnter, /if \(event\.nativeEvent\.isComposing\) return;\s*event\.preventDefault\(\);/);
+		const keyDown = picker.slice(picker.indexOf('const handleKeyDown'));
+		const firstCheck = keyDown.indexOf('if (event.nativeEvent.isComposing) return;');
+		const firstKey = keyDown.indexOf("if (event.key === 'ArrowDown')");
+		assert.ok(firstCheck > 0 && firstCheck < firstKey, 'the picker checks composition before any key');
+	});
+
 	it('never lets Enter submit the form around it', () => {
-		assert.match(editor, /if \(event\.key !== 'Enter'\) return;\s*event\.preventDefault\(\);/);
+		assert.match(editor, /if \(event\.key !== 'Enter'\) return;[\s\S]{0,200}?event\.preventDefault\(\);/);
 		assert.match(picker, /if \(event\.key === 'Enter'\) \{\s*event\.preventDefault\(\);/);
 		const buttons = editor.match(/<button\s+type="button"/g) ?? [];
 		assert.equal(buttons.length, 2, 'remove and add are plain buttons');

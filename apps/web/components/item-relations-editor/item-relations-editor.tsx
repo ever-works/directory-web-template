@@ -184,6 +184,8 @@ export function ItemRelationsEditor({
 	// Enter adds the relation and never submits the form around the editor
 	const addOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (event.key !== 'Enter') return;
+		// The Enter that confirms an input method candidate (Japanese, Chinese, Korean) is not an add
+		if (event.nativeEvent.isComposing) return;
 		event.preventDefault();
 		addDraft();
 	};

@@ -85,6 +85,8 @@ export function RelationItemPicker({
 	};
 
 	const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+		// Keys that confirm an input method candidate (Japanese, Chinese, Korean) belong to it
+		if (event.nativeEvent.isComposing) return;
 		if (event.key === 'ArrowDown') {
 			event.preventDefault();
 			moveActive(1);
