@@ -131,6 +131,27 @@ function hasOnlyKeys(record: Record<string, unknown>, allowed: ReadonlySet<strin
 	return Object.keys(record).every((key) => allowed.has(key));
 }
 
+function sameList(left: readonly unknown[], right: unknown): boolean {
+	if (!Array.isArray(right)) return false;
+	if (left.length !== right.length) return false;
+	return left.every((value, index) => sameData(value, right[index]));
+}
+
+function sameRecord(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+	const keys = Object.keys(left);
+	if (keys.length !== Object.keys(right).length) return false;
+	return keys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && sameData(left[key], right[key]));
+}
+
+/** Whether two values hold the same data; keys may come in any order, as YAML and JSON may order them. */
+function sameData(left: unknown, right: unknown): boolean {
+	if (Array.isArray(left)) return sameList(left, right);
+	const leftRecord = asRecord(left);
+	const rightRecord = asRecord(right);
+	if (leftRecord && rightRecord) return sameRecord(leftRecord, rightRecord);
+	return Object.is(left, right);
+}
+
 function isBlank(value: unknown): boolean {
 	if (value === undefined || value === null) return true;
 	return typeof value === 'string' && value.trim() === '';
@@ -308,12 +329,26 @@ export function checkRelationToAdd(
 	return checkNewRelation(relation, taken, context);
 }
 
-function readSentList(value: unknown): EditedRelation[] | RelationEditError {
+/** Takes `raw` out of `pending` when it is one of them, as read from the item. */
+function takeKeptEntry(raw: unknown, pending: unknown[]): boolean {
+	const index = pending.findIndex((kept) => sameData(kept, raw));
+	if (index < 0) return false;
+	pending.splice(index, 1);
+	return true;
+}
+
+/**
+ * The relations an editor sends. A kept entry sent back as read (a client that echoes the whole
+ * stored list) is skipped: the kept entries are added after the list, once.
+ */
+function readSentList(value: unknown, kept: readonly unknown[]): EditedRelation[] | RelationEditError {
 	// Clients that send optional fields as null mean "none"; the routes ignored or cleared it before
 	if (value === null) return [];
 	if (!Array.isArray(value)) return { code: 'NOT_A_LIST' };
+	const pendingKept = [...kept];
 	const relations: EditedRelation[] = [];
 	for (const [index, raw] of value.entries()) {
+		if (takeKeptEntry(raw, pendingKept)) continue;
 		const relation = readSentEntry(raw);
 		if (typeof relation === 'string') return { code: relation, index };
 		relations.push(relation);
@@ -326,7 +361,8 @@ function readSentList(value: unknown): EditedRelation[] | RelationEditError {
  *
  * - The list sent replaces the entries the editor showed (`splitStoredRelations(stored).edited`);
  *   the entries it kept as written follow them, unchanged.
- * - The same list as stored changes nothing (`changed: false`): the stored value stays as written.
+ * - The list the editor showed, or the stored value sent back as read, changes nothing
+ *   (`changed: false`): the stored value stays as written.
  * - An entry already stored is accepted as it is; a new one must name a public item, must not
  *   point at the item itself and must not repeat a type and target of the list.
  * - A list may not grow past {@link MAX_EDITED_RELATIONS}.
@@ -336,9 +372,10 @@ export function checkEditedRelations(
 	stored: unknown,
 	context: RelationEditContext
 ): RelationEditResult {
-	const list = readSentList(sent);
-	if (!Array.isArray(list)) return { ok: false, error: list };
+	if (sameData(sent, stored)) return { ok: true, changed: false };
 	const split = splitStoredRelations(stored);
+	const list = readSentList(sent, split.kept);
+	if (!Array.isArray(list)) return { ok: false, error: list };
 	if (sameRelations(list, split.edited)) return { ok: true, changed: false };
 	if (split.unreadable) return { ok: false, error: { code: 'UNREADABLE_STORED' } };
 	const grows = list.length > split.edited.length;

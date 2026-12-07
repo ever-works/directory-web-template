@@ -86,6 +86,34 @@ describe('checkEditedRelations', () => {
 		assert.deepEqual(checkEditedRelations([], undefined, context), { ok: true, changed: false });
 	});
 
+	it('leaves the stored value untouched when it is sent back as read', () => {
+		const stored = [
+			{ type: 'alternative_to', item: 'taskmill' },
+			{ type: 'integrates_with', name: 'Acme Chat', note: 'kept' },
+			{ type: 'sponsored_by', name: 'Relaybox' }
+		];
+		const echoed = JSON.parse(JSON.stringify(stored));
+		assert.deepEqual(checkEditedRelations(echoed, stored, context), { ok: true, changed: false });
+		const notAList = { type: 'alternative_to', item: 'taskmill' };
+		const echoedInAnotherOrder = { item: 'taskmill', type: 'alternative_to' };
+		assert.deepEqual(checkEditedRelations(echoedInAnotherOrder, notAList, context), { ok: true, changed: false });
+	});
+
+	it('writes a kept entry sent back with the list once, after the edited entries', () => {
+		const withNote = { type: 'integrates_with', name: 'Acme Chat', note: 'kept' };
+		const custom = { type: 'sponsored_by', name: 'Relaybox' };
+		const relations = changedRelations(
+			[withNote, { type: 'alternative_to', item: 'taskmill' }, custom, { type: 'replaces', name: 'Corekit' }],
+			[{ type: 'alternative_to', item: 'taskmill' }, withNote, custom]
+		);
+		assert.deepEqual(relations, [
+			{ type: 'alternative_to', item: 'taskmill' },
+			{ type: 'replaces', name: 'Corekit' },
+			withNote,
+			custom
+		]);
+	});
+
 	it('writes the new list first and every kept entry after it, unchanged', () => {
 		const kept = { type: 'sponsored_by', name: 'Relaybox', note: 'kept' };
 		const relations = changedRelations(
