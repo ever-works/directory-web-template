@@ -19,6 +19,8 @@
  * never an error. A directory whose items have no `relations` renders exactly as before.
  */
 
+import { MAX_SERVABLE_ITEM_SLUG_LENGTH } from './item-slug';
+
 /** The relation types this template names. Any other well-formed type is kept and shown as "Related". */
 export const KNOWN_RELATION_TYPES = [
 	'alternative_to',
@@ -80,7 +82,11 @@ export function normalizeRelationType(value: unknown): string | null {
 export function relationTargetSlug(name: string): string {
 	const withoutAccents = name.normalize('NFKD').replace(/[̀-ͯ]/g, '');
 	const dashed = withoutAccents.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-	return dashed.replace(/^-+|-+$/g, '');
+	const slug = dashed.replace(/^-+|-+$/g, '');
+	// NFKD can lengthen a name (one ligature is several letters): a slug longer than an
+	// `/alternatives/<slug>` URL accepts would publish a link to a 404, so it gets no page.
+	if (slug.length > MAX_SERVABLE_ITEM_SLUG_LENGTH) return '';
+	return slug;
 }
 
 function readText(value: unknown): string | undefined {

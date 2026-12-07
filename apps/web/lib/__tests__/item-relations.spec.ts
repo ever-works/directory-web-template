@@ -78,6 +78,16 @@ describe('normalizeRelationType and relationTargetSlug', () => {
 		assert.equal(relationTargetSlug('  Café Désk  '), 'cafe-desk');
 		assert.equal(relationTargetSlug('東京'), '');
 	});
+
+	it('gives no page slug to a name that NFKD lengthens past what the alternatives URL accepts', () => {
+		const ligatures = 'ﬃ'.repeat(84);
+		assert.equal(readItemRelations([{ type: 'alternative_to', name: ligatures }])[0]?.name, ligatures);
+		assert.equal(relationTargetSlug(ligatures), '');
+		assert.equal(relationTargetSlug('ﬃ'.repeat(83)), 'ffi'.repeat(83));
+		const index = buildRelationIndex([{ slug: 'relaybox', relations: [{ type: 'alternative_to', name: ligatures }] }]);
+		assert.equal(index.outgoing('relaybox')[0]?.target.key, null);
+		assert.deepEqual(index.alternativeTargets(), []);
+	});
 });
 
 const directory: RelationIndexItem[] = [
