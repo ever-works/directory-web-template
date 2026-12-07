@@ -195,6 +195,13 @@ describe('checkEditedRelations', () => {
 		assert.equal(relations.length, 2, 'another type to the same target is a new relation');
 	});
 
+	it('refuses a stored relation sent twice, and keeps a stored list that already repeats one', () => {
+		const stored = { type: 'alternative_to', item: 'taskmill' };
+		assert.deepEqual(refusal([stored, { ...stored }, { ...stored }], [stored]), { code: 'DUPLICATE', index: 1 });
+		const added = { type: 'replaces', name: 'Corekit' };
+		assert.deepEqual(changedRelations([stored, stored, added], [stored, stored]), [stored, stored, added]);
+	});
+
 	it('refuses an entry the renderer would drop', () => {
 		const cases: Array<[unknown, string]> = [
 			['alternative_to', 'INVALID_ENTRY'],

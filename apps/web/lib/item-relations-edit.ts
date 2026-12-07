@@ -329,6 +329,23 @@ export function checkRelationToAdd(
 	return checkNewRelation(relation, taken, context);
 }
 
+function countRelationTexts(relations: readonly EditedRelation[]): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const relation of relations) {
+		const text = relationText(relation);
+		counts.set(text, (counts.get(text) ?? 0) + 1);
+	}
+	return counts;
+}
+
+/** Uses up one stored copy of `text`: a stored entry sent twice is checked as new the second time. */
+function takeStoredText(text: string, counts: Map<string, number>): boolean {
+	const count = counts.get(text) ?? 0;
+	if (count === 0) return false;
+	counts.set(text, count - 1);
+	return true;
+}
+
 /** Takes `raw` out of `pending` when it is one of them, as read from the item. */
 function takeKeptEntry(raw: unknown, pending: unknown[]): boolean {
 	const index = pending.findIndex((kept) => sameData(kept, raw));
@@ -381,15 +398,15 @@ export function checkEditedRelations(
 	const grows = list.length > split.edited.length;
 	if (grows && list.length > MAX_EDITED_RELATIONS) return { ok: false, error: { code: 'TOO_MANY' } };
 
-	const storedTexts = new Set(split.edited.map(relationText));
+	const storedCounts = countRelationTexts(split.edited);
 	const taken = new Set<string>();
 	for (const relation of list) {
-		if (storedTexts.has(relationText(relation))) taken.add(relationIdentity(relation, context.items));
+		if (storedCounts.has(relationText(relation))) taken.add(relationIdentity(relation, context.items));
 	}
 
 	const relations: unknown[] = [];
 	for (const [index, relation] of list.entries()) {
-		const isStored = storedTexts.has(relationText(relation));
+		const isStored = takeStoredText(relationText(relation), storedCounts);
 		if (isStored) {
 			relations.push(toStoredRelation(relation));
 			continue;
