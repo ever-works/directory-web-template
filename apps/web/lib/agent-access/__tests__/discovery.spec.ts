@@ -217,7 +217,9 @@ describe('llms.txt items', () => {
 	it('stops at the cap and links the full JSON list', () => {
 		const capped = buildLlmsTxt({ info, categories, items: catalog.items, maxItems: 2 });
 		assert.ok(capped.includes('- All 4 tools: https://tools.example.com/data/items.json'));
-		assert.ok(!capped.includes('- [Timer]'));
+		for (const item of catalog.items.slice(2)) {
+			assert.ok(!capped.includes(`- [${item.name}]`), item.slug);
+		}
 	});
 
 	it('lists /feed.xml first among the feeds and keeps the others', () => {

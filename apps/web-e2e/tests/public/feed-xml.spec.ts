@@ -9,6 +9,7 @@ test.describe('/feed.xml', () => {
 		expect(response.status()).toBe(200);
 		expect(response.headers()['content-type'] ?? '').toContain('application/rss+xml');
 		const body = await response.text();
+		expect(body).toMatch(/<rss\b[^>]*version="2\.0"/);
 		expect(body).toContain('<channel>');
 		expect(body).toMatch(/<atom:link href="[^"]*\/feed\.xml" rel="self"/);
 	});

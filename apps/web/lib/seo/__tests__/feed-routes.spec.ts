@@ -73,6 +73,8 @@ describe('/feed.xml', () => {
 		] as unknown as ItemData[];
 		const xml = generateRss(buildFeedEntries(items, config), config);
 		assert.ok(xml.includes('<atom:link href="https://directory.example.com/feed.xml" rel="self"'));
+		assert.ok(xml.includes('/items/newer'));
+		assert.ok(xml.includes('/items/older'));
 		assert.ok(xml.indexOf('/items/newer') < xml.indexOf('/items/older'));
 		assert.ok(!xml.includes('/items/undated'));
 	});
