@@ -204,6 +204,20 @@ describe('checkEditedRelations', () => {
 		assert.equal(relations.length, 2, 'another type to the same target is a new relation');
 	});
 
+	it('refuses a new relation that repeats a kept entry, and keeps a kept entry the list already repeats', () => {
+		const withNote = { type: 'integrates_with', name: 'Acme Chat', note: 'kept' };
+		const custom = { type: 'sponsored_by', name: 'Relaybox' };
+		const repeat = [{ type: 'integrates_with', item: 'acme-chat' }];
+		assert.deepEqual(refusal(repeat, [withNote, custom]), { code: 'DUPLICATE', index: 0 });
+		const stored = [{ type: 'integrates_with', item: 'acme-chat' }, withNote];
+		const added = { type: 'replaces', name: 'Corekit' };
+		assert.deepEqual(changedRelations([...repeat, added], stored), [...repeat, added, withNote]);
+		assert.deepEqual(changedRelations([{ type: 'integrates_with', item: 'relaybox' }], [custom]), [
+			{ type: 'integrates_with', item: 'Relaybox' },
+			custom
+		]);
+	});
+
 	it('refuses a stored relation sent twice, and keeps a stored list that already repeats one', () => {
 		const stored = { type: 'alternative_to', item: 'taskmill' };
 		assert.deepEqual(refusal([stored, { ...stored }, { ...stored }], [stored]), { code: 'DUPLICATE', index: 1 });
@@ -292,6 +306,15 @@ describe('checkRelationToAdd', () => {
 			ok: false,
 			code: 'TOO_MANY'
 		});
+	});
+
+	it('refuses a relation a kept entry already holds', () => {
+		const kept = [{ type: 'integrates_with', name: 'Acme Chat', note: 'kept' }];
+		assert.deepEqual(checkRelationToAdd({ type: 'integrates_with', item: 'acme-chat' }, [], context, kept), {
+			ok: false,
+			code: 'DUPLICATE'
+		});
+		assert.equal(checkRelationToAdd({ type: 'replaces', item: 'acme-chat' }, [], context, kept).ok, true);
 	});
 });
 

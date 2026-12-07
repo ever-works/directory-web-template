@@ -321,18 +321,38 @@ function checkNewRelation(
 }
 
 /**
+ * Type and target of each kept entry the renderer reads one from (an entry with an extra key such
+ * as `note`), so a new relation cannot repeat it. A kept entry with a custom type or no usable
+ * target has none: no editor can write the same.
+ */
+function keptRelationIdentities(kept: readonly unknown[], items: RelationItemLookup): Set<string> {
+	const identities = new Set<string>();
+	for (const raw of kept) {
+		const relation = readSentEntry(raw);
+		if (typeof relation === 'string') continue;
+		identities.add(relationIdentity(relation, items));
+	}
+	return identities;
+}
+
+/**
  * Whether the editor may add `candidate` to `current`: the rules the server applies to a new entry,
- * plus the size limit. Used by the editor's add row before the request is sent.
+ * plus the size limit. Used by the editor's add row before the request is sent; `kept` are the
+ * stored entries the editor keeps as written (`splitStoredRelations(stored).kept`).
  */
 export function checkRelationToAdd(
 	candidate: unknown,
 	current: readonly EditedRelation[],
-	context: RelationEditContext
+	context: RelationEditContext,
+	kept: readonly unknown[] = []
 ): RelationAddResult {
 	if (current.length >= MAX_EDITED_RELATIONS) return { ok: false, code: 'TOO_MANY' };
 	const relation = readSentEntry(candidate);
 	if (typeof relation === 'string') return { ok: false, code: relation };
-	const taken = new Set(current.map((entry) => relationIdentity(entry, context.items)));
+	const taken = keptRelationIdentities(kept, context.items);
+	for (const entry of current) {
+		taken.add(relationIdentity(entry, context.items));
+	}
 	return checkNewRelation(relation, taken, context);
 }
 
@@ -399,7 +419,7 @@ function readSentList(value: unknown, kept: readonly unknown[]): SentList | Rela
  * - The list the editor showed, or the stored value sent back as read, changes nothing
  *   (`changed: false`): the stored value stays as written.
  * - An entry already stored is accepted as it is; a new one must name a public item, must not
- *   point at the item itself and must not repeat a type and target of the list.
+ *   point at the item itself and must not repeat a type and target of the list or of a kept entry.
  * - A list may not grow past {@link MAX_EDITED_RELATIONS}.
  */
 export function checkEditedRelations(
@@ -418,7 +438,7 @@ export function checkEditedRelations(
 	if (grows && list.length > MAX_EDITED_RELATIONS) return { ok: false, error: { code: 'TOO_MANY' } };
 
 	const storedCounts = countRelationTexts(split.edited);
-	const taken = new Set<string>();
+	const taken = keptRelationIdentities(split.kept, context.items);
 	for (const relation of list) {
 		if (storedCounts.has(relationText(relation))) taken.add(relationIdentity(relation, context.items));
 	}
