@@ -156,10 +156,11 @@ function itemsSection(
 	const listed = items.slice(0, maxItems);
 	const itemsName = info.items_name.toLowerCase();
 	const groups = groupItemsByCategory(listed, categories);
-	const hasCategoryGroup = groups.some((group) => group.name !== null);
+	// Headings follow the `## Categories` list: none when it lists no category (or category pages are off).
+	const showHeadings = categories.length > 0;
 	const lines: string[] = [`## ${info.items_name}`, ''];
 	for (const group of groups) {
-		if (hasCategoryGroup) {
+		if (showHeadings) {
 			lines.push(`### ${group.name ?? `Other ${itemsName}`}`, '');
 		}
 		for (const item of group.items) lines.push(itemLine(item));
@@ -234,8 +235,8 @@ export function buildLlmsTxt({
 		lines.push('');
 	}
 
-	const groupingCategories = categoriesEnabled ? categories : [];
-	lines.push(...itemsSection(info, itemSummaries, groupingCategories, maxItems));
+	// Items are grouped under the categories listed above only, so a category past the cap gets no heading.
+	lines.push(...itemsSection(info, itemSummaries, listed, maxItems));
 
 	lines.push(
 		'## Canonical data',

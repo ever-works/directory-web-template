@@ -140,7 +140,7 @@ advertised in `<head>`):
   `- [Name](absolute item URL): description`, the description on one line and cut at a word boundary
   near 160 characters. Items are grouped under their first category, in the category order (`###`
   headings); items whose first category is not listed close the section under `### Other <items>`.
-  With category pages off, the list has no headings. Past 5000 items the list stops with a link to
+  With category pages off, or no category listed, the list has no headings. Past 5000 items the list stops with a link to
   `/data/items.json`.
 
 ## 6. Acceptance Criteria

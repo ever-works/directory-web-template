@@ -167,6 +167,20 @@ describe('llms.txt items', () => {
 		assert.ok(timer > other, 'an item with no listed category is still listed');
 	});
 
+	it('groups items only under the categories the capped list shows', () => {
+		const capped = buildLlmsTxt({ info, categories, items: catalog.items, maxCategories: 1 });
+		assert.ok(!capped.includes('### Invoicing'), 'a category past the cap gets no heading');
+		const other = capped.indexOf('### Other tools');
+		assert.ok(other > capped.indexOf('### Time Tracking'));
+		assert.ok(capped.indexOf('- [Invoice Ninja]') > other, 'its item closes the list under Other');
+	});
+
+	it('keeps the Other heading when no listed item has a listed category', () => {
+		const timerOnly = catalog.items.filter((item) => item.slug === 'timer');
+		const body = buildLlmsTxt({ info, categories, items: timerOnly });
+		assert.ok(body.includes('### Other tools\n\n- [Timer]'));
+	});
+
 	it('lists items without category headings when category pages are off', () => {
 		const flat = buildLlmsTxt({ info, categories, categoriesEnabled: false, items: catalog.items });
 		assert.ok(flat.includes('- [Timer](https://tools.example.com/items/timer)'));
