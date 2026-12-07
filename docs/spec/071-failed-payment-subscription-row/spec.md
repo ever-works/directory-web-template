@@ -15,7 +15,9 @@ sidebar_label: 071 Failed payment plan row
 failed-payment event names, and decides the row's new status from the subscription's state, never from
 the invoice's own `status`. A failed payment never moves a row to ACTIVE. `handleSubscriptionPaymentSucceeded`
 reads a paid invoice's subscription the same way, from either Stripe invoice shape (R8, Q-071a), and never
-gives a CANCELLED or EXPIRED row access back (R9, Q-071c).
+gives a CANCELLED or EXPIRED row access back (R9, Q-071c). A paid invoice whose subscription has no row
+is redelivered until the subscription event stores it, explicitly, and a created row's owner is only ever
+the user the metadata names (R10).
 
 ## 2. Motivation
 
@@ -86,9 +88,20 @@ PAUSED, CANCELLED, EXPIRED or PENDING row (a first invoice that failed) would ha
   names, so the row is checked and stored under `sub_…`, not under the invoice id `in_…` (review of
   #1292): the events that follow for the subscription find it, and its next invoice does not create
   another row. Subscription events call it without that argument and are keyed on their own `id`, as
-  before. A row created from an invoice takes the invoice's metadata `planId` (else STANDARD), and a
-  `customer.subscription.created` delivered after it finds the row and leaves it as stored ("Subscription
-  already exists"); `customer.subscription.updated` then writes the plan (out-of-order events, #1279).
+  before.
+
+  When an invoice actually creates a row (R10): only when the invoice's own `metadata.userId` names a user
+  that exists. A Stripe invoice of this site's checkout never does: the checkout writes the user id on the
+  subscription (`subscription_data.metadata`), and Stripe copies it to the invoice's
+  `parent.subscription_details.metadata` (`subscription_details.metadata` before 2025-03-31), which the
+  service does not read (Q-071e); the invoice's own `metadata` is empty. Such an invoice, delivered before
+  `customer.subscription.created` has stored its row, is answered 502 and redelivered until that event has
+  stored it; the redelivery then finds the row and stores the invoice (R9). An invoice that does create a
+  row (one an integration made with `metadata.userId`) takes the invoice's metadata `planId` (else
+  STANDARD), and a `customer.subscription.created` delivered after it finds the row and leaves it as
+  stored ("Subscription already exists"); `customer.subscription.updated` then writes the plan
+  (out-of-order events, #1279). The #1292 text said an invoice creates its row on this path, and its test
+  put the user id on the invoice's own metadata, which the checkout never does (corrected in #1294).
 - **R9. Payment success status (Q-071c).**
   - A CANCELLED or EXPIRED row keeps its status: an invoice paid after the subscription ended (a final or
     proration invoice, or a late delivery) does not give access back. Before, every paid invoice wrote
@@ -101,6 +114,25 @@ PAUSED, CANCELLED, EXPIRED or PENDING row (a first invoice that failed) would ha
     `periodStart`, currency, amounts, invoice id and URLs, `updatedAt`) are written whatever happens to the
     status: in the same statement as a status change, else with `updateSubscription`. The history row
     records the status change this event made, none when it left the status as stored.
+- **R10. Owner of a created row (#1294).** `handleSubscriptionCreated` creates a row only for the user
+  the payload's metadata `userId` names, when that user exists, and stores that id as the row's owner
+  (`userId: response.userId`). It never looks the customer email up: the buyer sets that address, and a
+  match by email is the LemonSqueezy webhook's alone, for a verified address, which it passes as
+  `metadata.userId` (spec 060 R14). When the metadata names no user, or names one that does not exist,
+  nothing is inserted:
+  - For a subscription event (no `providerSubscriptionId`), no redelivery can name another user, so the
+    failure is acknowledged (`WebhookTargetMissingError`, `retryable: false`), as spec 045 AC-8 says.
+  - For a paid invoice (the success handler passes `providerSubscriptionId`), the subscription event
+    stores the row (R8), so the failure is retryable (`SubscriptionRowPendingError`): Stripe gets 502 and
+    redelivers the invoice. Its message says the subscription event stores the row.
+
+  Before, the shared service looked the customer email up too, but only to decide whether to attempt the
+  insert of a row with no `userId` (or with a `userId` that names no user), which the database refused as
+  a retryable error (NOT NULL, or the foreign key to `users`). So a Stripe invoice was redelivered only
+  when its `customer_email` happened to match a user, and acknowledged otherwise, losing its period and
+  invoice details. A subscription event with a stale metadata `userId` and a matching email was retried
+  until the provider gave up; it is now acknowledged. Only the Stripe dispatcher reads `retryable`: the
+  LemonSqueezy webhook redelivers every failure, and Polar and Solidgate do not read the result.
 
 ## 4. Providers
 
@@ -158,10 +190,23 @@ Polar sends (`docs/api/polar-deep-dive.md`).
   that names no subscription and Polar and Solidgate subscription payloads looked up as before, and
   LemonSqueezy and Polar payloads that name their subscription. 17 tests: 11 fail on the code before
   #1292, 9 on its first head (`531efd09b`).
+- Unit (R8, R10; #1294, same file): the invoices now carry the checkout's user id where Stripe puts it
+  (`parent.subscription_details.metadata`, or `subscription_details.metadata` before 2025) and keep their
+  own `metadata` empty. The not-found test now expects 502 and no user lookup. New: in either shape, an
+  invoice delivered before `customer.subscription.created` is answered 502, the subscription event stores
+  the row under the checkout's user, and the redelivered invoice finds it and stores its period; a paid
+  invoice whose metadata names no user, and one whose metadata user does not exist, fail as retryable,
+  with nothing inserted and no email lookup; a subscription event whose metadata names no user, or one
+  that does not exist, is still acknowledged without a row and without an email lookup. The test of a row
+  an invoice creates now says when that can happen (the invoice's own metadata names the user). 22 tests:
+  6 fail on the code before #1294. The spec 060 R14 guard in `lemonsqueezy-webhook-followups.spec.ts`
+  (the insert's owner stays `response.userId`) is unchanged.
 
 ## 6. Out of scope
 
 - A payment-success payload that names no subscription (Q-071d).
+- Reading the user id from a Stripe invoice's subscription details, so an invoice could create its row
+  before the subscription event (Q-071e).
 - The plan of a row created from a paid invoice, and the `customer.subscription.created` that finds it
   already stored (R8, #1279).
 - Out-of-order events (#1279, #1280).

@@ -51,7 +51,9 @@ payment is not left unfulfilled.
       handler, so Stripe redelivers the event, as the relay route does (T-3031).
 - [x] AC-8: a plan subscription write that fails for a reason a redelivery can fix
       (a database error) fails the dispatch, so both Stripe routes answer 502; a
-      write whose subscription row or user does not exist is acknowledged.
+      write whose subscription row or user does not exist is acknowledged. A paid
+      invoice whose subscription has no row yet is retryable instead: its
+      subscription event stores the row (spec 071 R10, #1294).
 
 ## 7. Out-of-Scope Considerations
 
