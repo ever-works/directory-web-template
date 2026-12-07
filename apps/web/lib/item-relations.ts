@@ -89,7 +89,11 @@ export function relationTargetSlug(name: string): string {
 	return slug;
 }
 
-function readText(value: unknown): string | undefined {
+/**
+ * A `type`, `item` or `name` value as the reader keeps it: trimmed, inner whitespace collapsed, an
+ * unquoted YAML number read as text. Undefined when empty or longer than {@link RELATION_TEXT_MAX_LENGTH}.
+ */
+export function readRelationText(value: unknown): string | undefined {
 	let text: string;
 	if (typeof value === 'string') {
 		text = value;
@@ -104,7 +108,8 @@ function readText(value: unknown): string | undefined {
 	return collapsed;
 }
 
-function readHttpUrl(value: unknown): string | undefined {
+/** A `url` as the reader keeps it: an `http:` or `https:` URL, normalised. Undefined for anything else. */
+export function readRelationUrl(value: unknown): string | undefined {
 	if (typeof value !== 'string') return undefined;
 	const text = value.trim();
 	if (!text) return undefined;
@@ -124,14 +129,14 @@ function readEntry(raw: unknown): ItemRelationEntry | null {
 	const record = raw as Record<string, unknown>;
 	const type = normalizeRelationType(record.type);
 	if (!type) return null;
-	const item = readText(record.item);
-	const name = readText(record.name);
+	const item = readRelationText(record.item);
+	const name = readRelationText(record.name);
 	if (!item && !name) return null;
 	const entry: ItemRelationEntry = { type };
 	if (item) entry.item = item;
 	if (name) {
 		entry.name = name;
-		const url = readHttpUrl(record.url);
+		const url = readRelationUrl(record.url);
 		if (url) entry.url = url;
 	}
 	return entry;
