@@ -443,13 +443,13 @@ describe('Stripe invoice.payment_succeeded: the plan row is found by the invoice
 			);
 
 			// Not found: `handleSubscriptionCreated` runs and checks the subscription again (never the invoice
-			// id). The invoice's own metadata names no user (the user id is in its subscription details, which
-			// the service does not read), so no row is created and the invoice is redelivered until the
-			// subscription event stores the row (spec 071 R8, R10). Before, the buyer was looked up by email
+			// id). The invoice's own metadata names no user, so it creates no row; its subscription details
+			// name the checkout's user, who exists, so the subscription event will store the row and the
+			// invoice is redelivered until then (spec 071 R8, R10). Before, the buyer was looked up by email
 			// and the insert of a row with no user failed on the NOT NULL column: a 502 by accident.
 			assert.deepEqual(answer, RETRY);
 			assert.deepEqual(db.lookups, [`stripe:${SUBSCRIPTION}`, `stripe:${SUBSCRIPTION}`]);
-			assert.deepEqual(db.userLookups, [], 'no user lookup, and never by email');
+			assert.deepEqual(db.userLookups, [`id:${CHECKOUT_USER}`], 'the subscription details user, never the email');
 		}
 		assert.deepEqual(db.updates, []);
 		assert.deepEqual(db.created, []);
@@ -498,6 +498,24 @@ const SHAPES = [
 	['pre-2025', legacyPaidInvoice]
 ] as const;
 
+/**
+ * The invoice with its subscription's metadata replaced where its shape carries it:
+ * `parent.subscription_details.metadata` (2025+) or `subscription_details.metadata` (pre-2025).
+ */
+function withSubscriptionMetadata(
+	invoice: Record<string, unknown>,
+	metadata: Record<string, string>
+): Record<string, unknown> {
+	const parent = invoice.parent as { subscription_details: Record<string, unknown> } | undefined;
+	if (parent) {
+		return {
+			...invoice,
+			parent: { ...parent, subscription_details: { ...parent.subscription_details, metadata } }
+		};
+	}
+	return { ...invoice, subscription_details: { metadata } };
+}
+
 describe('Stripe invoice.payment_succeeded with no stored row: redelivered until the subscription event stores it', () => {
 	for (const [shape, invoice] of SHAPES) {
 		it(`answers 502 to the ${shape} invoice of a checkout subscription, and its redelivery finds the row the subscription event stored`, async () => {
@@ -528,50 +546,70 @@ describe('Stripe invoice.payment_succeeded with no stored row: redelivered until
 			assert.deepEqual(db.created, [SUBSCRIPTION], 'one row per subscription');
 			assert.equal(db.updates.at(-1)?.update.invoiceId, INVOICE);
 			assert.deepEqual(db.updates.at(-1)?.update.periodEnd, new Date(PERIOD_END * 1000));
-			assert.deepEqual(db.userLookups, [`id:${CHECKOUT_USER}`], 'only the subscription event looks a user up');
+			// The invoice's subscription details user (first delivery) and the subscription event's user.
+			assert.deepEqual(db.userLookups, [`id:${CHECKOUT_USER}`, `id:${CHECKOUT_USER}`], 'never the email');
 			assert.deepEqual(emails, ['new subscription', 'subscription payment success']);
 		});
 	}
 
-	it('a paid invoice whose own metadata names no user: retryable, nothing inserted, never an email lookup', async () => {
+	it('the retryable failure names the subscription event, and the user its subscription details name', async () => {
+		db.users.add(CHECKOUT_USER);
 		const service = new WebhookSubscriptionService('stripe');
 
-		const result = await quiet(() => service.handleSubscriptionPaymentSucceeded(paidInvoice()));
+		const result = await quiet(() => service.handleSubscriptionPaymentSucceeded(legacyPaidInvoice()));
 
 		assert.equal(result.success, false);
 		assert.equal(result.retryable, true, 'redelivered: the subscription event stores the row');
 		assert.match(
 			(result as { error?: string }).error ?? '',
-			/names no user: the subscription event stores the row, so this event is redelivered until then/
+			new RegExp(`names user ${CHECKOUT_USER}, so the subscription event stores the row`)
 		);
 		assert.deepEqual(db.created, []);
-		assert.deepEqual(db.userLookups, []);
 	});
 
-	it('a paid invoice whose own metadata names a user that does not exist: retryable, nothing inserted', async () => {
-		const service = new WebhookSubscriptionService('stripe');
+	for (const [shape, invoice] of SHAPES) {
+		it(`acknowledges a ${shape} paid invoice whose subscription names no user (a subscription made outside the checkout): nothing inserted, no email lookup`, async () => {
+			db.users.add(CHECKOUT_USER);
+			const paid = withSubscriptionMetadata(invoice(), {});
 
-		const result = await quiet(() =>
-			service.handleSubscriptionPaymentSucceeded(legacyPaidInvoice({ metadata: { userId: 'user_gone' } }))
-		);
+			const answer = await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, paid)));
 
-		assert.equal(result.success, false);
-		assert.equal(result.retryable, true);
-		assert.match((result as { error?: string }).error ?? '', /names user user_gone, which does not exist/);
-		assert.deepEqual(db.created, []);
-		assert.deepEqual(db.userLookups, ['id:user_gone'], 'the metadata user only, never the email');
-		assert.deepEqual(
-			await quiet(() =>
-				deliver(
-					event(
-						WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED,
-						legacyPaidInvoice({ metadata: { userId: 'user_gone' } })
-					)
-				)
-			),
-			RETRY
-		);
-	});
+			// Before #1294 this was acknowledged unless the customer email matched a user (then the failing
+			// insert answered 502); #1294's first head answered 502 for every such invoice, for up to three
+			// days, although this site will never store its subscription.
+			assert.deepEqual(answer, OK);
+			assert.deepEqual(db.created, []);
+			assert.deepEqual(db.updates, []);
+			assert.deepEqual(db.userLookups, [], 'no user is named, and the email is never looked up');
+			assert.deepEqual(emails, []);
+
+			const result = await quiet(() =>
+				new WebhookSubscriptionService('stripe').handleSubscriptionPaymentSucceeded(paid)
+			);
+			assert.equal(result.retryable, false);
+			assert.match((result as { error?: string }).error ?? '', /its subscription's metadata names no user/);
+		});
+
+		it(`acknowledges a ${shape} paid invoice whose subscription names a user that does not exist: nothing inserted`, async () => {
+			const paid = withSubscriptionMetadata(invoice(), { userId: 'user_gone' });
+
+			const answer = await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, paid)));
+
+			assert.deepEqual(answer, OK);
+			assert.deepEqual(db.created, []);
+			assert.deepEqual(db.userLookups, ['id:user_gone'], 'looked up by id only, never by email');
+			assert.deepEqual(emails, []);
+
+			const result = await quiet(() =>
+				new WebhookSubscriptionService('stripe').handleSubscriptionPaymentSucceeded(paid)
+			);
+			assert.equal(result.retryable, false);
+			assert.match(
+				(result as { error?: string }).error ?? '',
+				/its subscription's metadata names user user_gone, which does not exist/
+			);
+		});
+	}
 
 	it('a subscription event whose metadata names no user, or a user that does not exist, is still acknowledged without a row', async () => {
 		db.users.add(CHECKOUT_USER);

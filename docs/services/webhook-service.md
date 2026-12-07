@@ -99,7 +99,7 @@ const result = await service.handleSubscriptionCreated(webhookData);
 
 The handler:
 1. Checks if the subscription already exists (by provider subscription ID) -- returns early if so
-2. Checks that the metadata `userId` names a user that exists; the customer email is never looked up (spec 060 R14). Otherwise nothing is inserted: a subscription event is acknowledged, and a paid invoice fails as retryable so it is redelivered until its subscription event stores the row ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R10)
+2. Checks that the metadata `userId` names a user that exists; the customer email is never looked up (spec 060 R14). Otherwise nothing is inserted and the event is acknowledged, except a paid invoice whose subscription's metadata names an existing user: it fails as retryable, so it is redelivered until its subscription event stores the row ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R10)
 3. Creates a `NewSubscription` record owned by that user, with mapped status, pricing, and trial dates
 4. Logs the creation event in subscription history
 
@@ -238,7 +238,7 @@ Unknown statuses default to `PENDING`.
 
 ## User Resolution
 
-A created row belongs to the user the payload's metadata `userId` names. `metadataUserExists` checks that this user exists (`getUserByIdStrict`); if not, a warning is logged and no row is created. The customer email is never looked up: the LemonSqueezy webhook matches a verified email itself and passes the user as `metadata.userId` (spec 060 R14). It replaced `findUserByCustomerData`, which also tried the customer email (#1294).
+A created row belongs to the user the payload's metadata `userId` names. `userExists` checks that this user exists (`getUserByIdStrict`); if not, a warning is logged and no row is created. The customer email is never looked up: the LemonSqueezy webhook matches a verified email itself and passes the user as `metadata.userId` (spec 060 R14). It replaced `findUserByCustomerData`, which also tried the customer email (#1294).
 
 ## Data Validation
 

@@ -14,7 +14,11 @@ import {
 import { PaymentPlan, PaymentProvider } from '@/lib/constants';
 import { convertCentsToDecimal, convertNumberToDate, WebhookEventType } from '@/lib/payment/types/payment-types';
 import { toStoredAmount, updatedSubscriptionAmount } from '@/lib/payment/stored-amount';
-import { extractProviderSubscriptionId, readField } from '@/lib/payment/stripe-payload-refs';
+import {
+	extractProviderSubscriptionId,
+	extractSubscriptionMetadataUserId,
+	readField
+} from '@/lib/payment/stripe-payload-refs';
 
 /**
  * The raw (pre-`formatData`) layout the service reads, for providers that adapt their events to it
@@ -181,12 +185,12 @@ class WebhookTargetMissingError extends Error {}
 
 /**
  * A paid invoice names a subscription that has no row yet, and the invoice's own metadata names no user
- * that exists, so it cannot create the row. A created row's owner is the user the metadata names, and
- * the subscription's metadata (the user id the checkout wrote) reaches the service only with the
- * subscription event (Stripe's `customer.subscription.created`). Reported as `retryable: true`: the
- * provider redelivers the invoice, and a redelivery after the subscription event finds the row and
- * updates it (spec 071 R8, R10). Only the Stripe dispatcher reads `retryable`; the LemonSqueezy webhook
- * redelivers every failure, and Polar and Solidgate do not read the result.
+ * that exists, so it cannot create the row; but the subscription's metadata, which the invoice carries
+ * in its subscription details, names a user of this site (the user id the checkout wrote), so the
+ * subscription event (Stripe's `customer.subscription.created`) will store the row. Reported as
+ * `retryable: true`: the provider redelivers the invoice, and a redelivery after the subscription event
+ * finds the row and updates it (spec 071 R8, R10). Only the Stripe dispatcher reads `retryable`; the
+ * LemonSqueezy webhook redelivers every failure, and Polar and Solidgate do not read the result.
  */
 class SubscriptionRowPendingError extends Error {}
 
@@ -254,12 +258,14 @@ export class WebhookSubscriptionService {
 	 *
 	 * The row's owner is the user the payload's metadata `userId` names, and the row is created only when
 	 * that user exists; the customer email is never looked up here (spec 060 R14, spec 071 R10). Otherwise
-	 * nothing is inserted:
-	 * - for a subscription event, no redelivery can name another user, so the failure is acknowledged
-	 *   (`WebhookTargetMissingError`), as before;
-	 * - for a caller that passes `providerSubscriptionId` (a paid invoice, whose own metadata does not carry
-	 *   the user id the checkout wrote on the subscription), the subscription event stores the row, so the
-	 *   failure is retryable (`SubscriptionRowPendingError`) and the invoice is redelivered until then.
+	 * nothing is inserted, and the failure is acknowledged (`WebhookTargetMissingError`), as before, since no
+	 * redelivery can name another user. One exception: a caller that passes `providerSubscriptionId` (a
+	 * paid invoice, whose own metadata does not carry the user id the checkout wrote on the subscription)
+	 * fails as retryable (`SubscriptionRowPendingError`) when the subscription's metadata, as the invoice
+	 * carries it (`extractSubscriptionMetadataUserId`), names a user that exists: the subscription event
+	 * stores that row, and the invoice is redelivered until then. An invoice of a subscription this site
+	 * will never store (made in the Stripe dashboard, or another product on the same account) is
+	 * acknowledged.
 	 */
 	async handleSubscriptionCreated(data: any, providerSubscriptionId?: string): Promise<WebhookProcessingResult> {
 		const response = formatData(data, this.paymentProvider);
@@ -277,17 +283,26 @@ export class WebhookSubscriptionService {
 					subscriptionId: existingSubscription.id
 				};
 			}
-			if (!(await this.metadataUserExists(response))) {
+			if (!(await this.userExists(response.userId))) {
 				const named = response.userId ? `names user ${response.userId}, which does not exist` : 'names no user';
-				if (providerSubscriptionId) {
+				// A paid invoice: this site's checkout wrote the user id on the subscription, which Stripe
+				// copies onto the invoice's subscription details. Only when that user exists will the
+				// subscription event store the row, so only then is the invoice redelivered.
+				const subscriptionUserId = providerSubscriptionId ? extractSubscriptionMetadataUserId(data) : null;
+				if (subscriptionUserId && (await this.userExists(subscriptionUserId))) {
 					throw new SubscriptionRowPendingError(
-						`No row for subscription ${subscriptionId} yet, and this event's metadata ${named}: ` +
-							'the subscription event stores the row, so this event is redelivered until then'
+						`No row for subscription ${subscriptionId} yet; its subscription's metadata names user ` +
+							`${subscriptionUserId}, so the subscription event stores the row, and this event is ` +
+							'redelivered until then'
 					);
 				}
-				throw new WebhookTargetMissingError(
-					`No row created for subscription ${subscriptionId}: its metadata ${named}`
-				);
+				let reason = `this event's metadata ${named}`;
+				if (providerSubscriptionId) {
+					reason += subscriptionUserId
+						? `; its subscription's metadata names user ${subscriptionUserId}, which does not exist`
+						: "; its subscription's metadata names no user";
+				}
+				throw new WebhookTargetMissingError(`No row created for subscription ${subscriptionId}: ${reason}`);
 			}
 			const newSubscription: NewSubscription = {
 				userId: response.userId,
@@ -856,24 +871,22 @@ export class WebhookSubscriptionService {
 	}
 
 	/**
-	 * Whether the payload's metadata `userId` names a user that exists: the only owner a created row
-	 * takes. The customer email is never looked up here: the buyer sets it, and a match by email is the
-	 * LemonSqueezy webhook's alone, for a verified address, which passes the user it found as
-	 * `metadata.userId` (spec 060 R14, spec 071 R10). Before, the shared service also looked the email up,
-	 * but only to decide whether to attempt the insert of a row with no `userId`, which the NOT NULL
-	 * column refused as a retryable database error.
+	 * Whether a user id taken from webhook metadata names a user that exists. A created row's owner is
+	 * only ever the user the payload's metadata `userId` names. Users are found by id only, never by the
+	 * customer email: the buyer sets it, and a match by email is the LemonSqueezy webhook's alone, for a
+	 * verified address, which passes the user it found as `metadata.userId` (spec 060 R14, spec 071
+	 * R10). Before, the shared service also looked the email up, but only to decide whether to attempt
+	 * the insert of a row with no `userId`, which the NOT NULL column refused as a retryable database
+	 * error.
 	 *
 	 * `false` only when no user matches; a failed lookup (database error) is thrown, so the caller reports
 	 * it as retryable instead of as a missing user. `getUserByIdStrict` is the strict variant:
 	 * `getUserById` logs a database error and answers `null` (review of #1278).
 	 */
-	private async metadataUserExists(response: WebhookSubscriptionData): Promise<boolean> {
-		if (!response.userId) {
-			console.warn(`⚠️ No user id in the metadata of webhook object ${response.subscriptionId}`);
-			return false;
-		}
-		if (await queries.getUserByIdStrict(response.userId)) return true;
-		console.warn(`⚠️ User ${response.userId}, named by webhook object ${response.subscriptionId}, not found`);
+	private async userExists(userId: unknown): Promise<boolean> {
+		if (typeof userId !== 'string' || !userId) return false;
+		if (await queries.getUserByIdStrict(userId)) return true;
+		console.warn(`⚠️ User ${userId}, named by webhook metadata, not found`);
 		return false;
 	}
 

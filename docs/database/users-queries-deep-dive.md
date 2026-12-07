@@ -93,7 +93,7 @@ async function getUserByEmailStrict(email: string): Promise<User | null>
 async function getUserByIdStrict(id: string): Promise<User | null>
 ```
 
-`getUserByIdStrict` is used by the payment webhooks (`WebhookSubscriptionService.metadataUserExists`): a missing user is acknowledged, while a failed lookup is answered `502` so Stripe redelivers the event (review of #1278). `getUserByEmailStrict` has had no caller since #1294: the shared webhook service no longer looks the customer email up ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R10).
+`getUserByIdStrict` is used by the payment webhooks (`WebhookSubscriptionService.userExists`): a missing user is acknowledged, while a failed lookup is answered `502` so Stripe redelivers the event (review of #1278). `getUserByEmailStrict` has had no caller since #1294: the shared webhook service no longer looks the customer email up ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R10).
 
 ---
 
