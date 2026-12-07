@@ -309,6 +309,8 @@ export function checkRelationToAdd(
 }
 
 function readSentList(value: unknown): EditedRelation[] | RelationEditError {
+	// Clients that send optional fields as null mean "none"; the routes ignored or cleared it before
+	if (value === null) return [];
 	if (!Array.isArray(value)) return { code: 'NOT_A_LIST' };
 	const relations: EditedRelation[] = [];
 	for (const [index, raw] of value.entries()) {

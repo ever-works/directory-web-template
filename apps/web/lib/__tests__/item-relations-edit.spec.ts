@@ -196,6 +196,12 @@ describe('checkEditedRelations', () => {
 		assert.equal(relations.length, MAX_EDITED_RELATIONS + 1);
 	});
 
+	it('reads null as no relations: nothing is written on a create, the shown entries go on an update', () => {
+		const kept = { type: 'sponsored_by', name: 'Relaybox' };
+		assert.deepEqual(checkEditedRelations(null, undefined, context), { ok: true, changed: false });
+		assert.deepEqual(changedRelations(null, [{ type: 'alternative_to', item: 'taskmill' }, kept]), [kept]);
+	});
+
 	it('refuses to change relations stored as something other than a list', () => {
 		const stored = { type: 'alternative_to', item: 'taskmill' };
 		assert.deepEqual(refusal([{ type: 'replaces', name: 'Corekit' }], stored), { code: 'UNREADABLE_STORED' });
