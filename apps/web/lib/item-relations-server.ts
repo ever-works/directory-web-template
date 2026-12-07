@@ -8,6 +8,13 @@ import {
 	type RelationIndex,
 	type RelationSection
 } from '@/lib/item-relation-index';
+import {
+	checkEditedRelations,
+	createRelationItemLookup,
+	relationEditErrorMessage,
+	type RelationEditError,
+	type RelationItemLookup
+} from '@/lib/item-relations-edit';
 
 /**
  * Server reads of the item relations (spec 070), from the public item list the listing pages
@@ -70,4 +77,38 @@ export async function getAlternativesPage(key: string, locale: string): Promise<
 export async function getAlternativeTargets(locale: string): Promise<AlternativesTargetSummary[]> {
 	const { index } = await loadRelationIndex(locale);
 	return index.alternativeTargets();
+}
+
+/** Thrown when the relations an editor sent cannot be stored (spec 071); the routes answer 400 with its message. */
+export class RelationEditRefusedError extends Error {
+	readonly refusal: RelationEditError;
+
+	constructor(refusal: RelationEditError) {
+		super(relationEditErrorMessage(refusal));
+		this.name = 'RelationEditRefusedError';
+		this.refusal = refusal;
+	}
+}
+
+/** The items an `item` relation may name: the public items the renderer resolves relations against. */
+export async function getRelationItemLookup(): Promise<RelationItemLookup> {
+	const { items } = await getCachedItems();
+	return createRelationItemLookup(items.map((item) => item.slug));
+}
+
+/**
+ * Checks the relations an editor sent for an item (spec 071) against the directory's public items.
+ * Gives the `relations` value to store, or undefined when the stored value stays as it is; throws
+ * {@link RelationEditRefusedError} when the list cannot be stored.
+ */
+export async function prepareEditedRelations(
+	sent: unknown,
+	stored: unknown,
+	selfSlug: string | undefined
+): Promise<unknown[] | undefined> {
+	const items = await getRelationItemLookup();
+	const result = checkEditedRelations(sent, stored, { items, selfSlug });
+	if (!result.ok) throw new RelationEditRefusedError(result.error);
+	if (!result.changed) return undefined;
+	return result.relations;
 }

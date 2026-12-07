@@ -59,6 +59,8 @@ export interface ClientCreateItemRequest {
   plan?: PaymentPlan;
   /** Spec 066: when the submitter pays for a paid plan. Defaults to after approval. */
   payment_flow?: PaymentFlow;
+  /** Spec 071: the relations picked in the wizard (`EditedRelation[]`), checked on the server. */
+  relations?: unknown;
 }
 
 /**
