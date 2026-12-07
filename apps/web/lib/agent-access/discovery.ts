@@ -4,7 +4,7 @@
  * (`/.well-known/api-catalog`) and `/llms.txt` (https://llmstxt.org).
  */
 
-import type { CategoryEntry, DirectoryInfo } from './types';
+import type { CategoryEntry, DirectoryInfo, ItemSummary } from './types';
 import { MCP_PROTOCOL_VERSIONS, MCP_SERVER_NAME, MCP_SERVER_VERSION, MCP_TOOL_NAMES } from './mcp';
 import { relationKey } from './dataset';
 
@@ -85,14 +85,101 @@ export interface LlmsTxtInput {
 	categoriesEnabled?: boolean;
 	/** Cap on listed categories so a huge taxonomy does not bloat the index. */
 	maxCategories?: number;
+	/** Items listed with a link, grouped by their first category. None: no items section. */
+	items?: ReadonlyArray<ItemSummary>;
+	/** Cap on listed items; past it the section ends with a link to the full JSON list. */
+	maxItems?: number;
 }
+
+const ITEM_DESCRIPTION_MAX = 160;
 
 function oneLine(value: string): string {
 	return value.replace(/\s+/g, ' ').trim();
 }
 
-/** `/llms.txt`: summary, how to query (Read API, MCP, OpenAPI), categories, Markdown mirrors, feeds. */
-export function buildLlmsTxt({ info, categories, categoriesEnabled = true, maxCategories = 200 }: LlmsTxtInput): string {
+/** One line, cut at a word boundary so the index stays scannable. */
+function shortDescription(value: string): string {
+	const line = oneLine(value);
+	if (line.length <= ITEM_DESCRIPTION_MAX) return line;
+	const cut = line.slice(0, ITEM_DESCRIPTION_MAX);
+	let end = ITEM_DESCRIPTION_MAX;
+	const lastSpace = cut.lastIndexOf(' ');
+	if (lastSpace > ITEM_DESCRIPTION_MAX / 2) end = lastSpace;
+	const trimmed = cut.slice(0, end).replace(/[\s,;:.]+$/, '');
+	return `${trimmed}…`;
+}
+
+function itemLine(item: ItemSummary): string {
+	const link = `- [${item.name}](${item.url})`;
+	if (!item.description) return link;
+	return `${link}: ${shortDescription(item.description)}`;
+}
+
+interface ItemGroup {
+	/** Category name; null for the closing group of items with no listed category. */
+	name: string | null;
+	items: ItemSummary[];
+}
+
+/**
+ * Items grouped under their first category, in the order of `categories`. An item whose first
+ * category is not listed goes to a closing group, so every item appears exactly once.
+ */
+function groupItemsByCategory(items: ReadonlyArray<ItemSummary>, categories: ReadonlyArray<CategoryEntry>): ItemGroup[] {
+	const byCategory = new Map<string, ItemSummary[]>();
+	for (const category of categories) byCategory.set(category.id, []);
+	const ungrouped: ItemSummary[] = [];
+	for (const item of items) {
+		const group = byCategory.get(item.category_ids[0] ?? '');
+		if (group) {
+			group.push(item);
+		} else {
+			ungrouped.push(item);
+		}
+	}
+	const groups: ItemGroup[] = [];
+	for (const category of categories) {
+		const group = byCategory.get(category.id) ?? [];
+		if (group.length > 0) groups.push({ name: category.name, items: group });
+	}
+	if (ungrouped.length > 0) groups.push({ name: null, items: ungrouped });
+	return groups;
+}
+
+function itemsSection(
+	info: DirectoryInfo,
+	items: ReadonlyArray<ItemSummary>,
+	categories: ReadonlyArray<CategoryEntry>,
+	maxItems: number
+): string[] {
+	if (items.length === 0) return [];
+	const listed = items.slice(0, maxItems);
+	const itemsName = info.items_name.toLowerCase();
+	const groups = groupItemsByCategory(listed, categories);
+	const hasCategoryGroup = groups.some((group) => group.name !== null);
+	const lines: string[] = [`## ${info.items_name}`, ''];
+	for (const group of groups) {
+		if (hasCategoryGroup) {
+			lines.push(`### ${group.name ?? `Other ${itemsName}`}`, '');
+		}
+		for (const item of group.items) lines.push(itemLine(item));
+		lines.push('');
+	}
+	if (items.length > listed.length) {
+		lines.push(`- All ${items.length} ${itemsName}: ${info.endpoints.items}`, '');
+	}
+	return lines;
+}
+
+/** `/llms.txt`: summary, how to query (Read API, MCP, OpenAPI), categories, items, Markdown mirrors, feeds. */
+export function buildLlmsTxt({
+	info,
+	categories,
+	categoriesEnabled = true,
+	maxCategories = 200,
+	items: itemSummaries = [],
+	maxItems = 5000
+}: LlmsTxtInput): string {
 	const base = info.url;
 	const items = info.items_name.toLowerCase();
 	const lines: string[] = [`# ${info.name}`, '', `> ${oneLine(info.description)}`, ''];
@@ -146,6 +233,9 @@ export function buildLlmsTxt({ info, categories, categoriesEnabled = true, maxCa
 		}
 		lines.push('');
 	}
+
+	const groupingCategories = categoriesEnabled ? categories : [];
+	lines.push(...itemsSection(info, itemSummaries, groupingCategories, maxItems));
 
 	lines.push(
 		'## Canonical data',

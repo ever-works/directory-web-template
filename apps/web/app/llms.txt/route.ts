@@ -11,7 +11,8 @@ import { getCategoriesEnabled } from '@/lib/utils/settings';
  *  - the Read API (`/data/*.json`), its OpenAPI 3.1 description and the
  *    stateless MCP endpoint (`/mcp`) with a ready-to-paste client config —
  *    Agent Access Contract v1, docs/spec/062-agent-access/spec.md;
- *  - every category with a link;
+ *  - every category with a link, then every item with its link, grouped by
+ *    its first category;
  *  - /llms-full.txt, the legacy /items.json, the sitemap, the feeds and the
  *    per-page Markdown mirrors (`<page>.md`).
  *
@@ -35,7 +36,12 @@ export async function GET(): Promise<NextResponse> {
 		// Unreadable settings: keep the categories (the setting's own default).
 	}
 
-	const body = buildLlmsTxt({ info: dataset.info, categories: dataset.categories, categoriesEnabled });
+	const body = buildLlmsTxt({
+		info: dataset.info,
+		categories: dataset.categories,
+		categoriesEnabled,
+		items: dataset.items
+	});
 
 	return new NextResponse(body, {
 		status: 200,
