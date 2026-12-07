@@ -378,6 +378,8 @@ export default function AdminItemsPage() {
   useEffect(() => {
     if (!isModalOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      // A field in the dialog that closes its own list on Escape (the relation picker) keeps the dialog open
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") closeModal();
     };
     document.addEventListener("keydown", handleKeyDown);

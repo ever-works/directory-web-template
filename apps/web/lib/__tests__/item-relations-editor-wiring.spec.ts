@@ -95,6 +95,16 @@ describe('admin item editor', () => {
 		assert.match(hook, /\/api\/items\/relation-targets\?/);
 	});
 
+	it('keeps the item dialog open when Escape only closes the picker list', () => {
+		const picker = read('components/item-relations-editor/relation-item-picker.tsx');
+		assert.match(picker, /if \(event\.key === 'Escape' && open\) \{\s*event\.preventDefault\(\);\s*closeList\(\);/);
+		const page = read('app/[locale]/admin/items/page.tsx');
+		const handler = page.slice(page.indexOf('const handleKeyDown = (event: KeyboardEvent)'));
+		const handled = handler.indexOf('if (event.defaultPrevented) return;');
+		const closes = handler.indexOf('closeModal()');
+		assert.ok(handled > 0 && handled < closes, 'an Escape a field already handled does not close the dialog');
+	});
+
 	it('lists the relations on the review step', () => {
 		const review = read('components/admin/items/form-steps/review-step.tsx');
 		assert.match(review, /<RelationSummary relations=\{relations\} options=\{relationTargets\.data \?\? \[\]\} \/>/);
