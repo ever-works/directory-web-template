@@ -17,7 +17,7 @@ These endpoints provide URL metadata extraction (via the Ever Works Platform API
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | `/api/extract` | None | Extract item metadata from a URL |
+| POST | `/api/extract` | Optional (rate-limited) | Extract item metadata from a URL |
 | POST | `/api/verify-recaptcha` | None | Verify a reCAPTCHA token |
 
 ---
@@ -49,10 +49,15 @@ Validated using a Zod schema:
 
 ```ts
 const extractSchema = z.object({
-  url: z.string().url('Invalid URL format'),
-  existingCategories: z.array(z.string()).optional()
+  url: z.string().url('Invalid URL format').refine(isHttpUrl, 'URL must use http or https'),
+  existingCategories: z
+    .array(z.string().max(100, 'Each existing category must be at most 100 characters'))
+    .max(200, 'existingCategories must have at most 200 entries')
+    .optional()
 });
 ```
+
+Only `http:` and `https:` URLs pass; `existingCategories` holds at most 200 names of at most 100 characters. After validation every call is rate-limited before the Platform API is called: by default 10 per minute per client IP when anonymous, 30 per minute per user when signed in (set with `EXTRACT_RATE_LIMIT_ANON`, `EXTRACT_RATE_LIMIT_AUTH`). See [Extract API](./extract-api-endpoints.md#rate-limit).
 
 ### Request Example
 
@@ -120,7 +125,8 @@ The response is passed through directly from the Platform API:
 
 | Status | Description |
 |--------|-------------|
-| 400 | Invalid URL format (Zod validation) |
+| 400 | Invalid URL format, a scheme other than `http`/`https`, or `existingCategories` over its cap (Zod validation) |
+| 429 | Rate limit reached; `Retry-After` gives the seconds to wait |
 | Varies | Upstream API error (status code passed through from Platform API) |
 | 500 | Internal server error during extraction |
 

@@ -8,6 +8,7 @@ import type { SponsorAd } from '@/lib/db/schema';
 import type { SponsorAdStatus } from '@/lib/types/sponsor-ad';
 import { formatDateShort } from '@/utils/date';
 import { formatCurrencyAmount } from '@/lib/utils/currency-format';
+import { canStartSponsorAdRenewal } from '@/lib/payment/sponsor-ad-lifecycle';
 import { SPONSOR_STATUS_CONFIG, formatSlugToTitle } from './constants';
 
 interface PricingConfig {
@@ -49,7 +50,10 @@ export function SponsorshipItem({
 	// Determine which actions are available based on status
 	const canPayNow = status === 'pending_payment';
 	const canCancel = status === 'pending_payment' || status === 'pending' || status === 'active';
-	const canRenew = status === 'active' || status === 'expired';
+	// Renew only when the renew route allows it (the detail modal asks the same rule, T-2971): an
+	// active ad that stores a subscription already renews through it, and a renewal would start a
+	// second subscription while the first keeps billing (T-2960).
+	const canRenew = canStartSponsorAdRenewal(sponsorAd);
 
 	const hasActions = canPayNow || canCancel || canRenew;
 
@@ -58,7 +62,11 @@ export function SponsorshipItem({
 	};
 
 	return (
-		<div className="p-3 bg-white dark:bg-white/3 rounded-lg border border-gray-200 dark:border-white/6 hover:border-gray-300 dark:hover:border-white/8 transition-colors">
+		<div
+			data-testid="sponsorship-item"
+			data-sponsor-ad-id={sponsorAd.id}
+			className="p-3 bg-white dark:bg-white/3 rounded-lg border border-gray-200 dark:border-white/6 hover:border-gray-300 dark:hover:border-white/8 transition-colors"
+		>
 			<div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
 				{/* Item Info */}
 				<div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -106,6 +114,7 @@ export function SponsorshipItem({
 					{onViewDetails && (
 						<button
 							onClick={handleViewDetails}
+							data-testid="sponsorship-view-details"
 							className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-white/8 rounded-lg transition-colors"
 						>
 							<FiEye className="w-3.5 h-3.5" />
@@ -137,6 +146,7 @@ export function SponsorshipItem({
 							color="default"
 							variant="flat"
 							onPress={() => onRenew(sponsorAd)}
+							data-testid="sponsorship-renew"
 							isDisabled={isActionDisabled}
 							className="text-xs h-7 px-2.5"
 							startContent={<RefreshCw className="w-3 h-3" />}

@@ -9,6 +9,7 @@ import {
 import { getClientItemRepository } from '@/lib/repositories/client-item.repository';
 import { clientUpdateItemSchema, itemIdParamSchema } from '@/lib/validations/client-item';
 import { invalidateContentCaches } from '@/lib/cache-invalidation';
+import { blockedAccountResponse } from '@/lib/utils/blocked-account';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -146,7 +147,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
  *       401:
  *         description: "Unauthorized"
  *       403:
- *         description: "Forbidden - Not the owner"
+ *         description: "Forbidden - Not the owner, or the account is suspended or banned"
  *       404:
  *         description: "Item not found"
  *       500:
@@ -160,6 +161,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return authResult.response;
     }
     const { userId } = authResult;
+
+    // A suspended or banned account may still delete its items, but not edit them (T-3048)
+    const blocked = await blockedAccountResponse(userId);
+    if (blocked) return blocked;
 
     const { id } = await params;
     const paramResult = itemIdParamSchema.safeParse({ id });

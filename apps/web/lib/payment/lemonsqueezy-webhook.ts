@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 // Type only (erased at runtime): the service owns its input layout, and this module stays free of app imports.
 import type { SubscriptionServiceInput } from '@/lib/services/webhook-subscription.service';
 import type { LemonSqueezyBillingDetails } from './lemonsqueezy-price';
+import { lemonSqueezyCustomField } from './lemonsqueezy-custom-data';
 
 export type { SubscriptionServiceInput };
 
@@ -99,7 +100,9 @@ export type WebhookResource = {
  * `planId` is the plan the paid variant stands for (spec 060 R9), resolved by
  * the caller from server configuration. `custom_data.planId` is never used: the
  * buyer controls the custom data. Without `planId` the result carries no plan,
- * so the service keeps the stored one.
+ * so the service keeps the stored one. The user id is read as the SDK delivers it
+ * (`user_id`), else as `userId` (`lemonsqueezy-custom-data.ts`, T-3037), and handed
+ * to the service as `metadata.userId`.
  *
  * `billing` is the subscription's price (amount in cents) and billing period, which subscription
  * payloads do not carry: the caller reads them from the Prices API or the variant catalog
@@ -115,7 +118,7 @@ export function toSubscriptionServiceData(
 	const custom = (resource.meta?.custom_data ?? {}) as Record<string, unknown>;
 	const metadata: Record<string, unknown> = { ...custom };
 	delete metadata.planId;
-	const userId = toId(custom.userId);
+	const userId = toId(lemonSqueezyCustomField(custom, 'user_id'));
 	if (userId) metadata.userId = userId;
 	if (planId) metadata.planId = planId;
 

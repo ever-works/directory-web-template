@@ -1,3 +1,4 @@
+import type { PaymentProvider } from '@/lib/constants/payment';
 import type { SponsorAdStatusValues } from '@/lib/db/schema';
 
 /**
@@ -52,7 +53,8 @@ const CANCELLATION_BY_STATUS: Record<SponsorAdStatusValues, SponsorAdEventDecisi
 
 const ACTIVATION_BY_STATUS: Record<SponsorAdStatusValues, SponsorAdEventDecision> = {
 	pending_payment: 'act',
-	// Payment already confirmed (a duplicate delivery), or the ad moved on since.
+	// Payment already confirmed (a duplicate delivery), or the ad moved on since. An active ad that
+	// stores no subscription gets the first-purchase subscription instead (sponsorAdFirstPurchaseDecision).
 	pending: 'acknowledge',
 	active: 'acknowledge',
 	expired: 'acknowledge',
@@ -114,11 +116,18 @@ export function sponsorAdSubscriptionDeletionDecision(
 export interface SponsorAdRenewalBilling {
 	subscriptionId?: string | null;
 	customerId?: string | null;
+	/**
+	 * The provider that bills `subscriptionId` (T-2962). A renewal is bought through the site's
+	 * current provider (`app/api/sponsor-ads/user/[id]/renew/route.ts`), which may not be the one the
+	 * ad was first bought through, and the in-app cancel asks the ad's stored provider
+	 * (`sponsor-ad-subscription.ts`). Required, so every handler that stores a renewal names it.
+	 */
+	paymentProvider: `${PaymentProvider}`;
 }
 
 export interface SponsorAdRenewalBillingUpdate {
-	/** Written with the renewed period: the renewal subscription and its customer, or nothing. */
-	fields: { subscriptionId?: string; customerId?: string };
+	/** Written with the renewed period: the renewal subscription, its customer and its provider, or nothing. */
+	fields: { subscriptionId?: string; customerId?: string; paymentProvider?: string };
 	/** The different subscription the ad stored before, which the renewal replaces; null if none. */
 	replacedSubscriptionId: string | null;
 }
@@ -127,6 +136,9 @@ export interface SponsorAdRenewalBillingUpdate {
  * What a renewal writes about billing (T-2924): a renewal subscription's paid invoice makes that
  * subscription (and its customer) the ad's, so the in-app cancel stops the subscription that bills
  * now and the deletion of the one it replaced is acknowledged (`sponsorAdSubscriptionDeletionDecision`).
+ * It also writes the provider that bills it (T-2962): an ad bought through LemonSqueezy and renewed
+ * through Stripe kept 'lemonsqueezy', so the in-app cancel asked LemonSqueezy to cancel a Stripe
+ * subscription, failed, and left the ad active while Stripe kept billing.
  * A renewal that names no subscription (a first purchase's cycle invoice) leaves billing alone.
  */
 export function renewalBillingUpdate(
@@ -137,11 +149,136 @@ export function renewalBillingUpdate(
 	if (!subscriptionId) return { fields: {}, replacedSubscriptionId: null };
 
 	const customerId = providerRef(renewal?.customerId);
+	const paymentProvider = providerRef(renewal?.paymentProvider);
 	const current = providerRef(currentSubscriptionId);
 	return {
-		fields: customerId ? { subscriptionId, customerId } : { subscriptionId },
+		fields: {
+			subscriptionId,
+			...(customerId ? { customerId } : {}),
+			...(paymentProvider ? { paymentProvider } : {})
+		},
 		replacedSubscriptionId: current && current !== subscriptionId ? current : null
 	};
+}
+
+/**
+ * Has the ad already applied this renewal payment (T-2972)?
+ *
+ * `paymentId` is the paid payment a renewal webhook carries: the Stripe invoice, the Polar order,
+ * the LemonSqueezy subscription invoice. The ad stores the last one it applied
+ * (`lastRenewalPaymentId`). Each provider redelivers a payment whose 200 it did not get, and the
+ * webhooks' de-duplication is an in-memory cache that another instance or a restart does not
+ * share, so the same payment can arrive again after it renewed the ad.
+ *
+ * - `already-applied`: the ad's last renewal came from this payment. Renewing again would add a
+ *   period nobody paid for; the service logs it and answers with the ad (the webhook acknowledges).
+ * - `renew`: another payment, or none named (a caller that passes no payment renews as before).
+ */
+export type SponsorAdRenewalPaymentDecision = 'renew' | 'already-applied';
+
+export function sponsorAdRenewalPaymentDecision(
+	lastRenewalPaymentId: string | null | undefined,
+	paymentId: string | null | undefined
+): SponsorAdRenewalPaymentDecision {
+	const payment = providerRef(paymentId);
+	return payment && providerRef(lastRenewalPaymentId) === payment ? 'already-applied' : 'renew';
+}
+
+/**
+ * May the owner buy a renewal for this ad now (`POST /api/sponsor-ads/user/{id}/renew`, T-2960)?
+ *
+ * - `allow`: the ad has expired, or it is active with no stored subscription (an admin approved it
+ *   without payment), so nothing renews it and a renewal subscription is the only one.
+ * - `renewed-by-subscription`: the ad is active and stores a subscription, which already renews it
+ *   every cycle. A renewal would start a second subscription that becomes the ad's while the first
+ *   keeps billing (`renewalBillingUpdate` only names the one it replaces), so the owner would pay
+ *   twice every cycle and the in-app cancel would stop only the second one. The route answers 409.
+ * - `not-renewable`: any other status, or no ad. The route answers 400.
+ *
+ * This decides a NEW checkout only. A cycle invoice of the ad's own subscription still renews an
+ * active ad (`sponsorAdRenewalDecision`).
+ */
+export type SponsorAdRenewalCheckoutDecision = 'allow' | 'renewed-by-subscription' | 'not-renewable';
+
+/** The fields of a sponsor ad the renewal checkout rule reads. */
+export interface SponsorAdRenewalCheckoutRef {
+	status?: string | null;
+	subscriptionId?: string | null;
+}
+
+export function sponsorAdRenewalCheckoutDecision(
+	ad: SponsorAdRenewalCheckoutRef | null | undefined
+): SponsorAdRenewalCheckoutDecision {
+	if (ad?.status === 'expired') return 'allow';
+	if (ad?.status === 'active') return providerRef(ad.subscriptionId) ? 'renewed-by-subscription' : 'allow';
+	return 'not-renewable';
+}
+
+/** True when the owner may buy a renewal now: the client list shows Renew only then. */
+export function canStartSponsorAdRenewal(ad: SponsorAdRenewalCheckoutRef | null | undefined): boolean {
+	return sponsorAdRenewalCheckoutDecision(ad) === 'allow';
+}
+
+/**
+ * What the creation of a FIRST-PURCHASE subscription (`type: 'sponsor_ad'`) does to the ad it
+ * names (T-2970). The checkout is opened while the ad awaits payment, but an admin can approve the
+ * ad without payment (`approveSponsorAd(id, admin, true)`) before the owner pays, so the
+ * subscription can be created for an ad that is already ACTIVE.
+ *
+ * - `act`: confirm the payment (`confirmPayment`), as before: only an ad awaiting payment.
+ * - `attach`: the ad is active and stores no subscription (a blank id counts as none). That
+ *   subscription bills every cycle and its invoices renew the ad, so it is stored on the ad
+ *   (`attachFirstPurchaseSubscription`) without changing the status or the dates. Acknowledged
+ *   without storing it, the renewal checkout still allowed a second subscription
+ *   (`sponsorAdRenewalCheckoutDecision`), so the owner paid twice every cycle, and the in-app
+ *   cancel stopped nothing.
+ * - `acknowledge`: every other case, as `sponsorAdActivationDecision` answers it. An active ad
+ *   that stores a subscription keeps it (`sponsorAdConflictingSubscription` names it for the log).
+ */
+export type SponsorAdFirstPurchaseDecision = 'act' | 'attach' | 'acknowledge';
+
+/** The fields of a sponsor ad the first-purchase rule reads. */
+export interface SponsorAdFirstPurchaseRef {
+	status?: string | null;
+	subscriptionId?: string | null;
+}
+
+export function sponsorAdFirstPurchaseDecision(
+	ad: SponsorAdFirstPurchaseRef | null | undefined
+): SponsorAdFirstPurchaseDecision {
+	if (ad?.status === 'active' && !providerRef(ad.subscriptionId)) return 'attach';
+	return sponsorAdActivationDecision(ad?.status) === 'act' ? 'act' : 'acknowledge';
+}
+
+/**
+ * What a first-purchase delivery does when its attach changed no row (T-2970). The write
+ * (`attachSubscriptionToActiveSponsorAd`) stores the subscription only while the ad is active and
+ * stores none, in the same UPDATE. Two deliveries can both read the ad before either writes: the
+ * second then changes no row, and the ad it re-reads already keeps the first one's subscription.
+ *
+ * - `acknowledge`: the re-read ad no longer takes this subscription (it stores one, it moved on, or
+ *   it is gone). Nothing is overwritten, and a retry would meet the same ad; the caller logs the
+ *   stored subscription with this one (`sponsorAdConflictingSubscription`).
+ * - `retry`: the re-read ad still takes it, so the write missed for another reason.
+ */
+export function sponsorAdAttachMissDecision(
+	ad: SponsorAdFirstPurchaseRef | null | undefined
+): Extract<SponsorAdEventDecision, 'acknowledge' | 'retry'> {
+	return sponsorAdFirstPurchaseDecision(ad) === 'attach' ? 'retry' : 'acknowledge';
+}
+
+/**
+ * The subscription an ACTIVE ad already stores when a different first-purchase subscription
+ * (`createdSubscriptionId`) is created for it, or null (T-2970). The stored one is kept and the
+ * created one is not stored; the caller logs both ids, since the created one may bill as well.
+ */
+export function sponsorAdConflictingSubscription(
+	ad: SponsorAdFirstPurchaseRef | null | undefined,
+	createdSubscriptionId: string | null | undefined
+): string | null {
+	if (ad?.status !== 'active') return null;
+	const stored = providerRef(ad.subscriptionId);
+	return stored && stored !== providerRef(createdSubscriptionId) ? stored : null;
 }
 
 /**

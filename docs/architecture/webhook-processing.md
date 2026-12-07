@@ -53,6 +53,7 @@ flowchart TD
 | File | Purpose |
 |------|---------|
 | `template/app/api/stripe/webhook/route.ts` | Stripe webhook handler |
+| `template/lib/payment/stripe-webhook-response.ts` | Stripe webhook answer: 200, or 502 when fulfilment failed (T-3031) |
 | `template/app/api/lemonsqueezy/webhook/route.ts` | LemonSqueezy webhook handler |
 | `template/app/api/polar/webhook/route.ts` | Polar webhook entry point |
 | `template/app/api/polar/webhook/router.ts` | Polar event routing |
@@ -96,17 +97,27 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Webhook not processed' }, { status: 400 });
     }
 
-    // Route to handler based on event type
-    switch (webhookResult.type) {
-        case WebhookEventType.SUBSCRIPTION_CREATED:
-            await handleSubscriptionCreated(webhookResult.data);
-            break;
-        // ... other cases
-    }
+    // The shared dispatcher (lib/payment/webhook-dispatch.ts) routes the event to its handler
+    // and reports whether every handler succeeded.
+    const fulfilled = await dispatchWebhookEvent(webhookResult);
 
-    return NextResponse.json({ received: true });
+    const answer = stripeWebhookResponse(fulfilled);
+    return NextResponse.json(answer.body, { status: answer.status });
 }
 ```
+
+### Response and redelivery (Stripe)
+
+Stripe redelivers an event that got a non-2xx answer, or no answer in time, for up to three days in live mode. `dispatchWebhookEvent` (`lib/payment/webhook-dispatch.ts`) never throws: it returns `false` when a handler failed, and the direct route turns that into its answer through `stripeWebhookResponse` (`lib/payment/stripe-webhook-response.ts`, T-3031):
+
+| Dispatch result | Status | Body |
+|-----------------|--------|------|
+| `true` (every handler succeeded, or the event was acknowledged without changes) | `200` | `{ received: true }` |
+| `false` (a handler failed) | `502` | `{ received: false, retry: true }` |
+
+This is the answer the relay route (`/api/stripe/platform-webhook`) already gave, so a failed fulfilment is retried on both delivery paths. Before T-3031 the direct route answered `200` whatever the dispatch reported, so Stripe never redelivered a paid event whose fulfilment failed: a sponsor-ad payment that could not be confirmed, a renewal invoice that arrived while the ad was still pending, or a database error in a sponsor-ad write.
+
+The handlers are safe to run again for an event they already applied: a sponsor-ad activation, cancellation or renewal re-reads the ad and acknowledges an event it already applied (a renewal records only the last invoice it applied, as `lastRenewalPaymentId`: an older invoice redelivered after a newer one extends the ad again, as it already could before T-3031), a plan subscription is looked up by its Stripe id before one is created, the other plan writes set the values the event carries (a redelivery adds one more subscription history row), and a billing issue is upserted per subscription. A failed email never fails the event (`reportNotificationFailure`). The plan writes in `WebhookSubscriptionService` catch their own errors and return `{ success: false }`, which the dispatcher does not read, so a database error there is still only logged.
 
 ### Handler Pattern (Stripe)
 
@@ -212,7 +223,7 @@ export async function routeWebhookEvent(
 }
 ```
 
-The router validates event types against an allowlist before dispatching, preventing unvalidated dynamic method calls.
+The router validates event types against an allowlist before dispatching, preventing unvalidated dynamic method calls. Two Polar events the provider does not map arrive under their Polar names and are routed before that check: `order.paid` (`handleOrderPaid`) and `subscription.revoked` (`handleSubscriptionRevoked`, T-2992). Any other unmapped event is still logged and dropped.
 
 ### Signature Verification (Polar)
 
@@ -274,11 +285,13 @@ All three providers detect sponsor ad subscriptions via metadata and route them 
 
 | Action | Function | Description |
 |--------|----------|-------------|
-| Payment confirmed | `handleSponsorAdActivation()` | Sets ad status to pending review |
-| Subscription cancelled | `handleSponsorAdCancellation()` | Cancels the sponsor ad (Stripe: only when the deleted subscription is the ad's current one) |
-| Payment renewed | `handleSponsorAdRenewal()` | Extends the ad end date (Stripe: a renewal subscription's invoice also becomes the ad's subscription) |
+| Payment confirmed | `handleSponsorAdActivation()` | Sets ad status to pending review; for an ad an admin already approved without payment, stores the subscription and its provider on the active ad instead (Stripe and Polar; LemonSqueezy logs it, T-2970) |
+| Subscription cancelled | `handleSponsorAdCancellation()` | Cancels the sponsor ad (Stripe and Polar: only when the cancelled subscription is the ad's current one; Polar: a cancellation at period end is acknowledged and `subscription.revoked` ends the ad, T-2992) |
+| Payment renewed | `handleSponsorAdRenewal()` | Extends the ad end date (Stripe and Polar: a renewal subscription's payment also becomes the ad's subscription) |
 
-The Stripe handlers live in `lib/payment/sponsor-ad-webhook.ts` and take the sponsor-ad service, so they are unit-tested without the database.
+The Stripe handlers live in `lib/payment/sponsor-ad-webhook.ts` and take the sponsor-ad service, so they are unit-tested without the database. The Polar ones live in `lib/payment/polar-sponsor-ad-webhook.ts` (T-2961): `app/api/polar/webhook/handlers.ts` asks them first for every subscription event, and a sponsor-ad subscription, first purchase (`type: 'sponsor_ad'`) or renewal (`type: 'sponsor_ad_renewal'`) on a sponsor-ad product, never reaches the plan path. A renewal subscription's creation, any sponsor-ad subscription update and a failed sponsor-ad payment are acknowledged without changes. Polar sends a paid payment as `order.paid` (it has no `invoice.paid`), which the provider does not map: `app/api/polar/webhook/router.ts` routes it to `handleOrderPaid`, which renews the ad for a sponsor-ad order by its `billing_reason` and acknowledges every other order (Q-004b).
+
+Polar sends `subscription.canceled` as soon as a subscription is set to cancel at the end of its period (from the customer portal or the Polar dashboard), while the subscription stays active and paid until then. A sponsor-ad cancellation whose `cancel_at_period_end` is true and whose `status` is still `active` or `trialing` is therefore acknowledged without changes: the ad runs to its end date and the expiry sweep (`expireEndedSponsorAds`) closes it, as on Stripe, which deletes the subscription only at period end (T-2992). A cancellation whose subscription has already ended (any other status, or no period-end flag) still cancels the ad. Polar sends `subscription.revoked` when the subscription ends (at that period end, at once, or unpaid); the provider does not map it, so the router routes it by its Polar name to `handleSubscriptionRevoked`. For a sponsor-ad subscription it cancels the ad under the same rules as a cancellation: only the ad's current subscription (or any one when the ad stores none) ends it, the write applies only while the ad still stores the subscription the handler read (`expectedSubscriptionId`, T-2972), and an ad that is already over is acknowledged. A revoked subscription of anything else is acknowledged without changes.
 
 ## Best Practices
 

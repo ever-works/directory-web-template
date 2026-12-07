@@ -148,6 +148,15 @@ export function SponsorshipsContent({ pricingConfig }: SponsorshipsContentProps)
 		setRenewDialogOpen(true);
 	}, []);
 
+	// Renew from the detail modal: close it and open the same RenewDialog as the list (T-2971)
+	const handleRenewFromDetails = useCallback(
+		(sponsorAd: SponsorAd) => {
+			handleCloseModal();
+			handleRenewClick(sponsorAd);
+		},
+		[handleCloseModal, handleRenewClick]
+	);
+
 	const handleCancelConfirm = useCallback(async () => {
 		if (!selectedSponsorship) return;
 
@@ -287,6 +296,7 @@ export function SponsorshipsContent({ pricingConfig }: SponsorshipsContentProps)
 				sponsorshipId={selectedSponsorshipId}
 				onClose={handleCloseModal}
 				onActionComplete={handleActionComplete}
+				onRenew={handleRenewFromDetails}
 			/>
 
 			{/* Cancel Dialog (from incoming) */}

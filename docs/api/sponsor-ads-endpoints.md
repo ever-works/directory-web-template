@@ -224,6 +224,8 @@ Retrieves a single sponsor ad owned by the authenticated user. Returns 404 if th
 
 Cancels a sponsor ad. Only ads with status `pending_payment`, `pending`, or `active` can be cancelled.
 
+If the ad stores a provider subscription, it is stopped first; then the ad is marked cancelled, only while it still stores the subscription that was read. An ad that stores no subscription is marked cancelled without stopping anything. For LemonSqueezy this is the case when an admin force-approved the ad before its checkout was paid: a normal LemonSqueezy purchase stores its subscription when the payment is confirmed, but a checkout paid for an ad that is already active is left unbound (T-2970). Cancelling such an ad in the app does not stop that billing; the owner cancels the subscription in LemonSqueezy. When a paid checkout (T-2970) or a renewal stores another subscription on the ad in between, the ad is read again and that subscription is stopped too (up to 3 attempts; after that the route answers `500`). T-2972.
+
 ### Request Body
 
 | Field | Type | Required | Description |
@@ -247,14 +249,15 @@ Cancels a sponsor ad. Only ads with status `pending_payment`, `pending`, or `act
 | 400 | Cannot cancel ad with current status |
 | 403 | User does not own this sponsor ad |
 | 404 | Sponsor ad not found |
+| 500 | The ad was not cancelled (for example its subscription changed on each of 3 attempts); retry |
 
 ---
 
 ## POST `/api/sponsor-ads/user/{id}/renew`
 
-Creates a checkout session to renew an active or expired sponsor ad. Only ads with status `active` or `expired` can be renewed.
+Creates a checkout session to renew an expired sponsor ad, or an active one that stores no `subscriptionId` (an ad an admin approved without payment, and whose owner has not paid a checkout opened before that: on Stripe and Polar such a payment stores its subscription on the ad, T-2970). On LemonSqueezy that payment is not stored, because the buyer can write the checkout's custom data: the subscription is only logged with the ad, so an active ad without `subscriptionId` may still have a paid LemonSqueezy subscription. It does not renew the ad, `POST /api/sponsor-ads/user/{id}/cancel` does not stop it (cancel it in LemonSqueezy), and the ad stays eligible for Renew. An active ad that stores a subscription already renews through it every cycle, so it is refused with `409`: a renewal would start a second subscription while the first keeps billing (T-2960). Ads in any other status get `400`. Rule: `sponsorAdRenewalCheckoutDecision` in `apps/web/lib/payment/sponsor-ad-lifecycle.ts`; the client sponsorships list shows Renew only when it answers `allow` (`canStartSponsorAdRenewal`).
 
-The renewal is a new subscription (metadata `type: 'sponsor_ad_renewal'`). With Stripe, its paid invoice renews the ad and makes that subscription the ad's `subscriptionId` (and its customer the ad's `customerId`), so `POST /api/sponsor-ads/user/{id}/cancel` stops the subscription that bills now. When the subscription it replaced is deleted later, the ad is not cancelled.
+The renewal is a new subscription (metadata `type: 'sponsor_ad_renewal'`). With Stripe or Polar, its paid payment renews the ad and makes that subscription the ad's `subscriptionId` (and its customer the ad's `customerId`), so `POST /api/sponsor-ads/user/{id}/cancel` stops the subscription that bills now. When the subscription it replaced is deleted or cancelled later, the ad is not cancelled. On Polar, the renewal subscription is never booked as a plan subscription (T-2961). On LemonSqueezy its paid first invoice does the same, but only when the custom data carries this route's signature (`renewal_signature`, an HMAC of the renewal marker, the ad, the owner and the ad's interval keyed from the auth secret, T-3035) for the ad and the user it names and the paid variant's interval, the custom data names the ad's owner, the subscription's variant has the ad's interval, the checkout email is a verified address of the owner, and the ad does not keep another subscription while active, because the buyer can write LemonSqueezy custom data (a buy link accepts `checkout[custom][...]`) but cannot sign it. The LemonSqueezy checkout expires 24 hours after this route opens it, and without an auth secret (`AUTH_SECRET` or `COOKIE_SECRET`) the route opens none and answers `500`. A renewal checkout opened before the signature shipped carries none and never expires: when it is paid the renewal is refused and logged like any other refusal below, so the owner cancels that subscription in LemonSqueezy. This route and `POST /api/sponsor-ads/checkout` write the LemonSqueezy custom-data keys with no capital letters (`user_id`, `sponsor_ad_id`, `item_slug`, `is_renewal`), because the LemonSqueezy SDK sends every camelCase key in snake_case and the webhook reads them as they arrive (T-3037, spec 060 R19); before T-3037 a renewal opened from the app was refused as naming no ad and a paid first purchase left the ad pending payment. A renewal whose variant LemonSqueezy cannot be asked about answers `503`, whatever its signature, because the variant's interval is needed to check the signature; once the signature verifies, a renewal of an ad still pending payment or review also answers `503`, so LemonSqueezy retries both (a missing or wrong signature is refused and acknowledged before the ad is read); any other refusal is logged and not applied, and that subscription has to be cancelled in LemonSqueezy ([spec 060](../spec/060-lemonsqueezy-webhook-integrity/spec.md) R18, T-2991).
 
 ### Request Body
 
@@ -274,6 +277,17 @@ The renewal is a new subscription (metadata `type: 'sponsor_ad_renewal'`). With 
     "provider": "stripe"
   },
   "message": "Renewal checkout session created successfully"
+}
+```
+
+### Response: 409
+
+The ad is `active` and stores a subscription, which renews it. No checkout is created.
+
+```json
+{
+  "success": false,
+  "error": "This sponsor ad is active and already renews through its subscription every cycle. It can be renewed here once it has expired."
 }
 ```
 

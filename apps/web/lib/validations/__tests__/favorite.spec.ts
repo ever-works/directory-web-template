@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { MAX_ITEM_SLUG_LENGTH } from '../../item-slug';
 import {
 	FAVORITE_CATEGORY_MAX_LENGTH,
 	FAVORITE_ICON_URL_MAX_LENGTH,
@@ -70,7 +71,7 @@ describe('validateFavoriteInput', () => {
 				FAVORITE_ICON_URL_MAX_LENGTH,
 				FAVORITE_CATEGORY_MAX_LENGTH
 			],
-			[200, 300, 2048, 200]
+			[255, 300, 2048, 200]
 		);
 		const base = { itemSlug: 'a', itemName: 'A' };
 		const cases: [string, number][] = [
@@ -85,6 +86,19 @@ describe('validateFavoriteInput', () => {
 			const exact = 'x'.repeat(max);
 			assert.equal(validateFavoriteInput({ ...base, [field]: ` ${exact} ` }).ok, true, `${field} at the limit`);
 		}
+	});
+
+	it('accepts a 255-character slug, the longest the item page serves, and refuses 256', () => {
+		assert.equal(FAVORITE_SLUG_MAX_LENGTH, MAX_ITEM_SLUG_LENGTH);
+		const longest = 'x'.repeat(255);
+		assert.deepEqual(validateFavoriteInput({ itemSlug: longest, itemName: 'A' }), {
+			ok: true,
+			value: { itemSlug: longest, itemName: 'A' }
+		});
+		assert.deepEqual(validateFavoriteInput({ itemSlug: 'x'.repeat(256), itemName: 'A' }), {
+			ok: false,
+			error: 'itemSlug must be at most 255 characters'
+		});
 	});
 
 	it('rejects a NUL character (Postgres text cannot store it)', () => {
