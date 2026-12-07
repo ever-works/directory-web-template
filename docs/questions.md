@@ -1350,7 +1350,8 @@ confirm, override, or refine.
 - **Status.** resolved: https://github.com/ever-works/directory-web-template/pull/1292. The default
   applies: the success handler reads the subscription with `extractProviderSubscriptionId` (spec 071
   R8), with its own tests (`stripe-invoice-payment-succeeded.spec.ts`). A payload that names no
-  subscription is looked up as before (Q-071d), and the status it writes is unchanged (Q-071c).
+  subscription is looked up as before (Q-071d). A row it creates because none was stored is keyed on that
+  subscription, not on the invoice id (review of #1292); the status it writes follows Q-071c.
 
 ### Q-071b Which subscription states pause a row on a failed payment
 
@@ -1386,7 +1387,11 @@ confirm, override, or refine.
 - **Default.** **Keep CANCELLED and EXPIRED, set any other status to ACTIVE, by compare-and-set**, in a
   follow-up with its own tests, decided together with the event-ordering guard (#1279, #1280).
 - **Owner.** Maintainers.
-- **Status.** open
+- **Status.** resolved: https://github.com/ever-works/directory-web-template/pull/1292 (review). The
+  default applies, in the same PR rather than a follow-up (spec 071 R9): a CANCELLED or EXPIRED row keeps
+  its status, any other becomes ACTIVE through `updateSubscriptionIfStatus` on the status read, and the
+  invoice's period and amounts are written either way. The event-ordering guard stays with #1279 and
+  #1280.
 
 ### Q-071d A payment-success payload that names no subscription
 

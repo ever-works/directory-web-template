@@ -15,7 +15,12 @@ import { WebhookEventType, type WebhookResult } from '../types/payment-types';
  * older one `invoice.payment_succeeded` names the subscription as a top-level `subscription` and has
  * no `parent`: the handler looked the row up with no subscription id, so a paid invoice never
  * reactivated its row nor stored its period. It now reads both shapes with
- * `extractProviderSubscriptionId`, as the payment-failure handler does since #1291 (spec 071).
+ * `extractProviderSubscriptionId`, as the payment-failure handler does since #1291 (spec 071 R8).
+ *
+ * Review of #1292: a row the handler creates because none was stored is keyed on that subscription,
+ * not on the invoice id (R8), and the status follows Q-071c (R9): a CANCELLED or EXPIRED row keeps its
+ * status, any other becomes ACTIVE by compare-and-set on the status read, so a cancellation stored
+ * between the read and the write is kept.
  *
  * These tests load the real `lib/payment/webhook-dispatch.ts` and the real
  * `lib/services/webhook-subscription.service.ts` with the subscription and user queries, the email
@@ -32,11 +37,18 @@ type History = { action: string; previousStatus?: string; newStatus?: string; me
 const db = {
 	/** Keyed by `<provider>:<provider subscription id>`. */
 	rows: new Map<string, Row>(),
+	/** The users `getUserByIdStrict` finds. */
+	users: new Set<string>(),
+	/** Run once, after the next lookup has read its row and before it returns: another event's write. */
+	afterRead: null as (() => Promise<void>) | null,
 	/** Every `getSubscriptionByProviderSubscriptionId` call, as `<provider>:<id>`. */
 	lookups: [] as string[],
 	/** Every write that matched a row, with the fields it set. */
 	updates: [] as Array<{ subscriptionId: string; update: Record<string, unknown> }>,
+	/** Every `updateSubscriptionIfStatus` call: the status it required and whether a row matched. */
+	conditionalWrites: [] as Array<{ expectedStatus: string; matched: boolean }>,
 	history: [] as History[],
+	/** The provider subscription id of every row created. */
 	created: [] as string[],
 	/** Every user lookup of the not-found path (`findUserByCustomerData`). */
 	userLookups: [] as string[]
@@ -54,7 +66,11 @@ const queries = {
 		if (subscriptionId === undefined) throw new Error('UNDEFINED_VALUE: Undefined values are not allowed');
 		const row = db.rows.get(`${provider}:${subscriptionId}`);
 		// A copy, as a database read returns: a later write to the table does not change it.
-		return row ? { ...row } : null;
+		const read = row ? { ...row } : null;
+		const hook = db.afterRead;
+		db.afterRead = null;
+		if (hook) await hook();
+		return read;
 	},
 	async updateSubscription(id: string, update: Record<string, unknown>) {
 		const row = storedRow(id);
@@ -63,13 +79,25 @@ const queries = {
 		db.updates.push({ subscriptionId: row.subscriptionId, update });
 		return { ...row };
 	},
-	async createSubscription(row: Row) {
-		db.created.push(row.subscriptionId);
+	/** `WHERE id = … AND tenant_id = … AND status = expectedStatus`, as `subscription.queries.ts` builds it. */
+	async updateSubscriptionIfStatus(id: string, expectedStatus: string, update: Record<string, unknown>) {
+		const row = storedRow(id);
+		const matched = !!row && row.status === expectedStatus;
+		db.conditionalWrites.push({ expectedStatus, matched });
+		if (!row || !matched) return null;
+		Object.assign(row, update);
+		db.updates.push({ subscriptionId: row.subscriptionId, update });
+		return { ...row };
+	},
+	async createSubscription(fields: Omit<Row, 'id'> & { paymentProvider: string }) {
+		const row = { ...fields, id: `row_${fields.subscriptionId}` };
+		db.rows.set(`${fields.paymentProvider}:${fields.subscriptionId}`, row);
+		db.created.push(fields.subscriptionId);
 		return row;
 	},
 	async getUserByIdStrict(id: string) {
 		db.userLookups.push(`id:${id}`);
-		return null;
+		return db.users.has(id) ? { id } : null;
 	},
 	async getUserByEmailStrict(email: string) {
 		db.userLookups.push(`email:${email}`);
@@ -156,6 +184,10 @@ const { dispatchWebhookEvent } = require('../webhook-dispatch') as {
 };
 const { WebhookSubscriptionService } = require('../../services/webhook-subscription.service') as {
 	WebhookSubscriptionService: new (provider: string) => {
+		handleSubscriptionCreated(
+			data: unknown,
+			providerSubscriptionId?: string
+		): Promise<{ success: boolean; message: string; retryable?: boolean }>;
 		handleSubscriptionPaymentSucceeded(
 			data: unknown,
 			options?: { createIfMissing?: boolean }
@@ -315,8 +347,11 @@ const RETRY = { status: 502, body: { received: false, retry: true } };
 
 beforeEach(() => {
 	db.rows.clear();
+	db.users.clear();
+	db.afterRead = null;
 	db.lookups = [];
 	db.updates = [];
+	db.conditionalWrites = [];
 	db.history = [];
 	db.created = [];
 	db.userLookups = [];
@@ -340,7 +375,8 @@ describe('Stripe invoice.payment_succeeded: the plan row is found by the invoice
 			assert.deepEqual(answer, OK);
 			assert.deepEqual(db.lookups, [`stripe:${SUBSCRIPTION}`], 'looked up by the subscription only');
 			assert.equal(row.status, 'active');
-			assert.equal(db.updates.length, 1);
+			assert.deepEqual(db.conditionalWrites, [{ expectedStatus: 'paused', matched: true }]);
+			assert.equal(db.updates.length, 1, 'the status and the invoice details in one write');
 			const update = db.updates[0].update;
 			assert.equal(update.invoiceId, INVOICE, 'the row keeps the invoice id as its invoice');
 			assert.deepEqual(update.periodEnd, new Date(PERIOD_END * 1000));
@@ -395,15 +431,135 @@ describe('Stripe invoice.payment_succeeded: the plan row is found by the invoice
 				deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, invoice()))
 			);
 
-			// Not found: `handleSubscriptionCreated` runs, finds no row by the invoice id and no user, and the
-			// write is acknowledged as not applicable (`retryable: false`), with no email.
+			// Not found: `handleSubscriptionCreated` runs, checks the subscription again (never the invoice
+			// id), finds no user, and the write is acknowledged as not applicable (`retryable: false`).
 			assert.deepEqual(answer, OK);
-			assert.deepEqual(db.lookups, [`stripe:${SUBSCRIPTION}`, `stripe:${INVOICE}`]);
+			assert.deepEqual(db.lookups, [`stripe:${SUBSCRIPTION}`, `stripe:${SUBSCRIPTION}`]);
 			assert.deepEqual(db.userLookups, ['email:buyer@example.com']);
 		}
 		assert.deepEqual(db.updates, []);
 		assert.deepEqual(db.created, []);
 		assert.deepEqual(emails, []);
+	});
+});
+
+describe('Stripe invoice.payment_succeeded: a row created for a paid invoice is keyed on its subscription', () => {
+	for (const [shape, invoice] of [
+		['2025+', paidInvoice],
+		['pre-2025', legacyPaidInvoice]
+	] as const) {
+		it(`stores the ${shape} invoice's subscription id, not the invoice id, and the next invoice finds that row`, async () => {
+			db.users.add('user_1');
+			const paid = invoice({ metadata: { userId: 'user_1' } });
+
+			const answer = await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, paid)));
+
+			assert.deepEqual(answer, OK);
+			assert.deepEqual(db.created, [SUBSCRIPTION], 'never in_…');
+			assert.deepEqual(db.lookups, [`stripe:${SUBSCRIPTION}`, `stripe:${SUBSCRIPTION}`]);
+			assert.equal(db.history[0].metadata?.providerSubscriptionId, SUBSCRIPTION);
+
+			// The next paid invoice of the subscription finds the row instead of creating another one.
+			db.lookups = [];
+			const next = invoice({ id: 'in_1SpaidNext', metadata: { userId: 'user_1' } });
+			assert.deepEqual(
+				await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, next))),
+				OK
+			);
+			assert.deepEqual(db.lookups, [`stripe:${SUBSCRIPTION}`]);
+			assert.deepEqual(db.created, [SUBSCRIPTION], 'one row per subscription');
+			assert.equal(db.updates.at(-1)?.update.invoiceId, 'in_1SpaidNext');
+		});
+	}
+
+	it('a subscription event is still keyed on its own id when no subscription id is passed', async () => {
+		db.users.add('user_1');
+		const service = new WebhookSubscriptionService('stripe');
+
+		const result = await quiet(() =>
+			service.handleSubscriptionCreated({ id: 'sub_created_1', status: 'active', metadata: { userId: 'user_1' } })
+		);
+
+		assert.equal(result.success, true);
+		assert.deepEqual(db.lookups, ['stripe:sub_created_1']);
+		assert.deepEqual(db.created, ['sub_created_1']);
+	});
+});
+
+describe('Stripe invoice.payment_succeeded: the status a paid invoice writes (Q-071c)', () => {
+	for (const ended of ['cancelled', 'expired']) {
+		it(`keeps a ${ended.toUpperCase()} row ${ended} on a pre-2025 paid invoice, and stores the invoice`, async () => {
+			const row = store('stripe', SUBSCRIPTION, ended);
+
+			const answer = await quiet(() =>
+				deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, legacyPaidInvoice()))
+			);
+
+			assert.deepEqual(answer, OK);
+			assert.equal(row.status, ended, 'a paid invoice does not give an ended subscription access back');
+			assert.deepEqual(db.conditionalWrites, [], 'no status change is attempted');
+			assert.equal(db.updates.length, 1);
+			assert.ok(!('status' in db.updates[0].update), 'the status is not written');
+			assert.deepEqual(db.updates[0].update.periodEnd, new Date(PERIOD_END * 1000));
+			assert.equal(db.updates[0].update.invoiceId, INVOICE);
+			assert.deepEqual(
+				db.history.map((h) => [h.action, h.previousStatus, h.newStatus]),
+				[['payment_succeeded', ended, ended]]
+			);
+		});
+	}
+
+	it('writes no status for an ACTIVE row, and moves a PENDING one to ACTIVE', async () => {
+		const row = store('stripe', SUBSCRIPTION, 'active');
+		await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, paidInvoice())));
+		assert.equal(row.status, 'active');
+		assert.deepEqual(db.conditionalWrites, []);
+		assert.ok(!('status' in db.updates[0].update));
+
+		row.status = 'pending';
+		await quiet(() => deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, paidInvoice())));
+		assert.equal(row.status, 'active');
+		assert.deepEqual(db.conditionalWrites, [{ expectedStatus: 'pending', matched: true }]);
+	});
+
+	it('keeps the CANCELLED a cancellation stored after the paid invoice read the row as PAUSED', async () => {
+		const row = store('stripe', SUBSCRIPTION, 'paused');
+		// customer.subscription.deleted, handled (real cancel handler) after the success handler read the
+		// row as PAUSED and before it wrote ACTIVE.
+		const deleted = {
+			id: SUBSCRIPTION,
+			object: 'subscription',
+			status: 'canceled',
+			cancel_at_period_end: false,
+			canceled_at: PERIOD_START + 7200,
+			customer: 'cus_TpaidA2b3C4',
+			currency: 'usd',
+			metadata: {},
+			items: { data: [{ price: { id: 'price_standard_monthly', unit_amount: 1900 } }] }
+		};
+		db.afterRead = async () => {
+			assert.deepEqual(await deliver(event(WebhookEventType.SUBSCRIPTION_CANCELLED, deleted)), OK);
+		};
+
+		const answer = await quiet(() =>
+			deliver(event(WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED, legacyPaidInvoice()))
+		);
+
+		assert.deepEqual(answer, OK, 'the webhook does not fail');
+		assert.equal(row.status, 'cancelled');
+		assert.deepEqual(db.conditionalWrites, [{ expectedStatus: 'paused', matched: false }]);
+		const last = db.updates.at(-1)?.update ?? {};
+		assert.ok(!('status' in last), 'the success handler wrote no status');
+		assert.deepEqual(last.periodEnd, new Date(PERIOD_END * 1000), 'the invoice details are still stored');
+		assert.equal(last.invoiceId, INVOICE);
+		assert.deepEqual(
+			db.history.map((h) => [h.action, h.previousStatus, h.newStatus]),
+			[
+				['subscription_cancelled', 'paused', 'cancelled'],
+				['payment_succeeded', 'cancelled', 'cancelled']
+			]
+		);
+		assert.deepEqual(emails, ['cancelled subscription', 'subscription payment success']);
 	});
 });
 
