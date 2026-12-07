@@ -5,9 +5,10 @@ import { beforeEach, describe, it } from 'node:test';
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
- * Spec 071: the submit route takes the relations the wizard sends, checks them against the
- * published items with the renderer's rules, and answers 400 before anything is written when one
- * cannot be shown.
+ * Spec 071: the submit route and the admin create and update routes take the relations an editor
+ * sends, check them against the published items with the renderer's rules, and answer 400 before
+ * anything is written when one cannot be shown. An admin update keeps the entries the editor did
+ * not show, and an unchanged list leaves the stored value as it is.
  *
  * The real route modules and the real client repository are loaded with `next/server`, the auth
  * guards, the item repository, the payment, location, settings and activity-feed modules and the
@@ -118,6 +119,8 @@ loader._load = function (this: unknown, request: string, parent?: { filename?: s
 	return originalLoad.call(this, request, parent, ...rest);
 };
 const clientItemsRoute = require('../../app/api/client/items/route') as { POST: Handler };
+const adminItemsRoute = require('../../app/api/admin/items/route') as { POST: Handler };
+const adminItemRoute = require('../../app/api/admin/items/[id]/route') as { PUT: Handler };
 loader._load = originalLoad;
 
 const jsonRequest = (method: string, url: string, payload: unknown) =>
@@ -126,6 +129,7 @@ const jsonRequest = (method: string, url: string, payload: unknown) =>
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(payload)
 	});
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 async function errorOf(response: Response): Promise<string> {
 	const body = (await response.json()) as { error?: string };
@@ -181,3 +185,71 @@ describe('POST /api/client/items with relations', () => {
 	});
 });
 
+describe('POST /api/admin/items with relations', () => {
+	const item = {
+		id: 'flowpilot',
+		name: 'Flowpilot',
+		slug: 'flowpilot',
+		description: 'Workflow automation for small teams.',
+		source_url: 'https://flowpilot.example.com'
+	};
+	const create = (payload: unknown) => adminItemsRoute.POST(jsonRequest('POST', '/api/admin/items', payload));
+
+	it('stores the relations sent', async () => {
+		const response = await create({ ...item, relations: [{ type: 'fork_of', item: 'taskmill' }] });
+		assert.equal(response.status, 201);
+		assert.deepEqual(state.created[0]?.relations, [{ type: 'fork_of', item: 'taskmill' }]);
+	});
+
+	it('answers 400 for a website that is not http or https', async () => {
+		const response = await create({
+			...item,
+			relations: [{ type: 'built_on', name: 'Corekit', url: 'javascript:alert(1)' }]
+		});
+		assert.equal(response.status, 400);
+		assert.equal(state.created.length, 0);
+	});
+});
+
+describe('PUT /api/admin/items/[id] with relations', () => {
+	const kept = { type: 'sponsored_by', name: 'Corekit', note: 'kept as written' };
+	const stored = [{ type: 'Alternative To', item: 'taskmill' }, kept];
+	const update = (payload: unknown) =>
+		adminItemRoute.PUT(jsonRequest('PUT', '/api/admin/items/flowpilot', payload), params('flowpilot'));
+
+	beforeEach(() => {
+		state.items.set('flowpilot', {
+			id: 'flowpilot',
+			slug: 'flowpilot',
+			name: 'Flowpilot',
+			status: 'approved',
+			relations: stored
+		});
+	});
+
+	it('leaves the stored relations as written when the list sent is the one the editor showed', async () => {
+		const response = await update({ description: 'Edited.', relations: [{ type: 'alternative_to', item: 'taskmill' }] });
+		assert.equal(response.status, 200);
+		assert.equal('relations' in state.updated[0], false);
+		assert.deepEqual(state.items.get('flowpilot')?.relations, stored);
+	});
+
+	it('writes the new list and keeps the entries the editor did not show', async () => {
+		const response = await update({ relations: [{ type: 'integrates_with', item: 'acme-chat' }] });
+		assert.equal(response.status, 200);
+		assert.deepEqual(state.updated[0]?.relations, [{ type: 'integrates_with', item: 'acme-chat' }, kept]);
+	});
+
+	it('answers 400 for a relation to the item itself and writes nothing', async () => {
+		const response = await update({ relations: [{ type: 'alternative_to', name: 'Flowpilot' }] });
+		assert.equal(response.status, 400);
+		assert.equal(state.updated.length, 0);
+	});
+
+	it('never passes a relations value through unchecked', async () => {
+		const response = await update({ description: 'No relations sent.' });
+		assert.equal(response.status, 200);
+		assert.equal('relations' in state.updated[0], false);
+		assert.deepEqual(state.items.get('flowpilot')?.relations, stored);
+	});
+});

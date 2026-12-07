@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ItemRepository } from '@/lib/repositories/item.repository';
 import { DuplicateItemError } from '@/lib/services/item-git.service';
+import { prepareEditedRelations, RelationEditRefusedError } from '@/lib/item-relations-server';
 import { CreateItemRequest, SortField, SortOrder } from '@/lib/types/item';
 import { validatePaginationParams } from '@/lib/utils/pagination-validation';
 import { getLocationEnabled } from '@/lib/utils/settings';
@@ -378,6 +379,13 @@ export async function GET(request: NextRequest) {
  *                 description: "Initial item status"
  *                 default: "draft"
  *                 example: "draft"
+ *               relations:
+ *                 type: array
+ *                 maxItems: 20
+ *                 description: "Optional relations (spec 071): `{ type, item }` for a published item of this directory, or `{ type, name, url? }` for a product outside it. A relation the item page could not show answers 400."
+ *                 items:
+ *                   type: object
+ *                 example: [{ "type": "alternative_to", "item": "taskmill" }, { "type": "integrates_with", "name": "Relaybox", "url": "https://relaybox.example.com" }]
  *             required: ["id", "name", "slug", "description", "source_url"]
  *     responses:
  *       201:
@@ -498,6 +506,7 @@ export async function POST(request: NextRequest) {
       status,
       location,
     }: CreateItemRequest = body;
+    const sentRelations: unknown = body?.relations;
 
     // Validate required fields
     if (!id || !name || !slug || !description || !source_url) {
@@ -525,6 +534,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Spec 071: checked against the published items before anything is written (400 when refused)
+    let relations: unknown[] | undefined;
+    if (sentRelations !== undefined) {
+      relations = await prepareEditedRelations(sentRelations, undefined, slug);
+    }
+
     // Create item with audit logging
     const auditUser = session.user.id
       ? { id: session.user.id, name: session.user.name ?? session.user.email ?? undefined }
@@ -543,6 +558,7 @@ export async function POST(request: NextRequest) {
       status: status || 'draft',
       submitted_by: session.user.id,
       location,
+      relations,
     }, auditUser);
 
     // The public listing is kept in memory (lib/content.ts fetchItems): clear it so the new item shows at once
@@ -660,6 +676,9 @@ export async function POST(request: NextRequest) {
     }, { status: 201 });
 
   } catch (error) {
+    if (error instanceof RelationEditRefusedError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
     // Another request (an import, a submission) created the id or slug after the checks above
     if (error instanceof DuplicateItemError) {
       return NextResponse.json({ success: false, error: error.message }, { status: 409 });
