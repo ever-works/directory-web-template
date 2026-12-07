@@ -10,6 +10,8 @@ interface SegmentedToggleProps {
 	leftLabel?: React.ReactNode;
 	rightLabel?: React.ReactNode;
 	className?: string;
+	/** Id of the visible label that names the choice, read out with the group. */
+	labelledBy?: string;
 }
 
 export function SegmentedToggle({
@@ -19,6 +21,7 @@ export function SegmentedToggle({
 	leftLabel,
 	rightLabel,
 	className,
+	labelledBy,
 }: SegmentedToggleProps) {
 	return (
 		<div
@@ -36,6 +39,7 @@ export function SegmentedToggle({
 				className
 			)}
 			role="group"
+			aria-labelledby={labelledBy}
 		>
 			{/* Sliding indicator with enhanced animation */}
 			<div
@@ -59,6 +63,7 @@ export function SegmentedToggle({
 				type="button"
 				onClick={() => !disabled && onChange(false)}
 				disabled={disabled}
+				aria-pressed={!value}
 				className={cn(
 					'relative z-10',
 					'px-4 py-2',
@@ -86,6 +91,7 @@ export function SegmentedToggle({
 				type="button"
 				onClick={() => !disabled && onChange(true)}
 				disabled={disabled}
+				aria-pressed={value}
 				className={cn(
 					'relative z-10',
 					'px-4 py-2',

@@ -148,6 +148,7 @@ export function ItemRelationsEditor({
 		name: `${baseId}-name`,
 		url: `${baseId}-url`,
 		error: `${baseId}-error`,
+		targetLabel: `${baseId}-target-label`,
 		targetNote: `${baseId}-target-note`
 	};
 
@@ -283,8 +284,11 @@ export function ItemRelationsEditor({
 						</select>
 					</div>
 					<div>
-						<span className={FORM_FIELD_CLASSES.label}>{t('TARGET')}</span>
+						<span id={ids.targetLabel} className={FORM_FIELD_CLASSES.label}>
+							{t('TARGET')}
+						</span>
 						<SegmentedToggle
+							labelledBy={ids.targetLabel}
 							value={target === 'outside'}
 							onChange={(outside) => {
 								let next: TargetKind = 'item';

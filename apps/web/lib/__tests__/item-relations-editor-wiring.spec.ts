@@ -157,6 +157,15 @@ describe('relations editor', () => {
 		assert.match(picker, /option\?\.scrollIntoView\(\{ block: 'nearest' \}\);\s*\}, \[activeDescendant\]\);/);
 	});
 
+	it('names the target switch and says which side is on', () => {
+		assert.match(editor, /<span id=\{ids\.targetLabel\} className=\{FORM_FIELD_CLASSES\.label\}>/);
+		assert.match(editor, /<SegmentedToggle\s+labelledBy=\{ids\.targetLabel\}/);
+		const toggle = read('components/ui/segmented-toggle.tsx');
+		assert.match(toggle, /role="group"\s+aria-labelledby=\{labelledBy\}/);
+		assert.match(toggle, /onChange\(false\)\}\s+disabled=\{disabled\}\s+aria-pressed=\{!value\}/);
+		assert.match(toggle, /onChange\(true\)\}\s+disabled=\{disabled\}\s+aria-pressed=\{value\}/);
+	});
+
 	it('names every remove button after the relation it removes', () => {
 		assert.match(editor, /aria-label=\{t\('REMOVE', \{ name \}\)\}/);
 	});
