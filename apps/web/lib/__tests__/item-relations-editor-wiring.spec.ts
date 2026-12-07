@@ -69,7 +69,7 @@ describe('admin item editor', () => {
 		const form = read('components/admin/items/multi-step-item-form.tsx');
 		assert.match(form, /relations: splitStoredRelations\(item\?\.relations\)\.edited/);
 		assert.match(form, /relations: splitStoredRelations\(item\.relations\)\.edited/);
-		assert.match(form, /keptCount: split\.kept\.length, unreadable: split\.unreadable/);
+		assert.match(form, /return \{ kept: split\.kept, unreadable: split\.unreadable \};/);
 		assert.match(form, /itemSlugs=\{itemSlugs\}\s*storedRelations=\{storedRelations\}/);
 		const step = read('components/admin/items/form-steps/classification-step.tsx');
 		assert.match(step, /selfSlugs=\{itemSlugs\}/);
@@ -128,7 +128,7 @@ describe('relations editor', () => {
 	const picker = read('components/item-relations-editor/relation-item-picker.tsx');
 
 	it('checks each addition with the rules the routes apply', () => {
-		assert.match(editor, /checkRelationToAdd\(candidate, value, \{ items: lookup, selfSlugs \}\)/);
+		assert.match(editor, /checkRelationToAdd\(candidate, value, \{ items: lookup, selfSlugs \}, kept\)/);
 		assert.match(editor, /<option key=\{type\} value=\{type\}>/);
 		assert.match(editor, /KNOWN_RELATION_TYPES\.map\(/);
 	});
@@ -184,7 +184,10 @@ describe('relations editor', () => {
 
 	it('shows the kept and unreadable notices and leaves an unreadable value alone', () => {
 		assert.match(editor, /if \(unreadable\) \{\s*return \(/);
+		assert.match(editor, /const keptCount = kept\.length;/);
 		assert.match(editor, /t\('KEPT', \{ count: keptCount \}\)/);
+		const step = read('components/admin/items/form-steps/classification-step.tsx');
+		assert.match(step, /kept=\{storedRelations\?\.kept\}/);
 	});
 });
 

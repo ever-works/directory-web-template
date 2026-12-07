@@ -311,7 +311,7 @@ export function MultiStepItemForm({
   const itemRelations = item?.relations;
   const storedRelations = useMemo(() => {
     const split = splitStoredRelations(itemRelations);
-    return { keptCount: split.kept.length, unreadable: split.unreadable };
+    return { kept: split.kept, unreadable: split.unreadable };
   }, [itemRelations]);
 
   const itemSlug = formData.basicInfo.slug;

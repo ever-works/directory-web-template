@@ -20,7 +20,7 @@ export interface ClassificationData {
 
 /** What the editor cannot show of the stored relations (spec 072). */
 export interface StoredRelationsNotice {
-  keptCount: number;
+  kept: readonly unknown[];
   unreadable: boolean;
 }
 
@@ -355,7 +355,7 @@ export function ClassificationStep({
             options={relationTargets.data ?? []}
             optionsStatus={relationTargetsStatus}
             selfSlugs={itemSlugs}
-            keptCount={storedRelations?.keptCount}
+            kept={storedRelations?.kept}
             unreadable={storedRelations?.unreadable}
           />
         </div>

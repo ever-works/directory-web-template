@@ -49,6 +49,7 @@ function addErrorKey(code: RelationEditErrorCode, target: TargetKind): AddErrorK
 }
 
 const NO_SELF_SLUGS: readonly string[] = [];
+const NO_KEPT_ENTRIES: readonly unknown[] = [];
 
 function isOneOfSlugs(slug: string, slugs: readonly string[]): boolean {
 	const lower = slug.toLowerCase();
@@ -94,8 +95,8 @@ export interface ItemRelationsEditorProps {
 	optionsStatus: RelationTargetOptionsStatus;
 	/** Slugs of the item being written, so it cannot be related to itself. */
 	selfSlugs?: readonly string[];
-	/** Stored entries this editor cannot show; the server keeps them as written. */
-	keptCount?: number;
+	/** Stored entries this editor cannot show; the server keeps them as written, and no new relation repeats one. */
+	kept?: readonly unknown[];
 	/** The stored value is not a list, so nothing can be changed here. */
 	unreadable?: boolean;
 	className?: string;
@@ -112,7 +113,7 @@ export function ItemRelationsEditor({
 	options,
 	optionsStatus,
 	selfSlugs = NO_SELF_SLUGS,
-	keptCount = 0,
+	kept = NO_KEPT_ENTRIES,
 	unreadable = false,
 	className
 }: ItemRelationsEditorProps) {
@@ -143,6 +144,7 @@ export function ItemRelationsEditor({
 		target = 'outside';
 	}
 	const listFull = value.length >= MAX_EDITED_RELATIONS;
+	const keptCount = kept.length;
 
 	const ids = {
 		type: `${baseId}-type`,
@@ -174,7 +176,7 @@ export function ItemRelationsEditor({
 
 	const addDraft = () => {
 		const candidate = toCandidate({ ...draft, target });
-		const result = checkRelationToAdd(candidate, value, { items: lookup, selfSlugs });
+		const result = checkRelationToAdd(candidate, value, { items: lookup, selfSlugs }, kept);
 		if (!result.ok) {
 			setError(addErrorKey(result.code, target));
 			return;
