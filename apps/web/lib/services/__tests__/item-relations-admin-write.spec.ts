@@ -7,6 +7,7 @@ import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import * as yaml from 'yaml';
 
 import type { ItemGitService as ItemGitServiceType } from '@/lib/services/item-git.service';
+import { checkEditedRelations, createRelationItemLookup } from '@/lib/item-relations-edit';
 
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
@@ -132,5 +133,50 @@ describe('an item relations list survives admin writes (spec 070)', () => {
 	it('an item without relations gets no relations key', async () => {
 		await service.updateItem('plain', { description: 'Still no relations.' } as never);
 		assert.equal('relations' in readYaml(PLAIN), false);
+	});
+});
+
+describe('relations written from an editor (spec 071)', () => {
+	const BASE = {
+		name: 'Taskmill',
+		slug: 'taskmill',
+		id: 'taskmill',
+		description: 'Task boards for small teams.',
+		source_url: 'https://taskmill.example.com',
+		category: ['tasks'],
+		tags: []
+	};
+	const TASKMILL = 'data/taskmill/taskmill.yml';
+
+	it('a created item keeps the relations it was submitted with', async () => {
+		const relations = [
+			{ type: 'alternative_to', item: 'relaybox' },
+			{ type: 'built_on', name: 'Corekit', url: 'https://corekit.example.com' }
+		];
+		await service.createItem({ ...BASE, status: 'pending', relations });
+		assert.deepEqual(readYaml(TASKMILL).relations, relations);
+	});
+
+	it('a created item without relations gets no relations key', async () => {
+		await service.createItem({ ...BASE, status: 'pending' });
+		assert.equal('relations' in readYaml(TASKMILL), false);
+	});
+
+	it('an edit writes the list the editor sent and keeps the entries it did not show', async () => {
+		const kept = { type: 'sponsored_by', name: 'Acme Chat', note: 'kept as written' };
+		writeFile(PLAIN, yaml.stringify({ ...readYaml(PLAIN), relations: [{ type: 'replaces', item: 'relaybox' }, kept] }));
+		const result = checkEditedRelations(
+			[{ type: 'integrates_with', name: 'Corekit' }],
+			readYaml(PLAIN).relations,
+			{ items: createRelationItemLookup(['plain', 'relaybox']), selfSlug: 'plain' }
+		);
+		assert.ok(result.ok && result.changed);
+		await service.updateItem('plain', { id: 'plain', relations: result.relations });
+		assert.deepEqual(readYaml(PLAIN).relations, [{ type: 'integrates_with', name: 'Corekit' }, kept]);
+	});
+
+	it('an edit that removes every relation removes the key', async () => {
+		await service.updateItem('relaybox', { id: 'relaybox', relations: [] });
+		assert.equal('relations' in readYaml(RELAYBOX), false);
 	});
 });
