@@ -152,6 +152,11 @@ describe('relations editor', () => {
 		assert.match(editor, /aria-invalid=\{urlInvalid \|\| undefined\}\s*aria-describedby=\{urlDescribedBy\}/);
 	});
 
+	it('keeps the item highlighted with the arrows in view', () => {
+		assert.match(picker, /useEffect\(\(\) => \{\s*if \(!activeDescendant\) return;/);
+		assert.match(picker, /option\?\.scrollIntoView\(\{ block: 'nearest' \}\);\s*\}, \[activeDescendant\]\);/);
+	});
+
 	it('names every remove button after the relation it removes', () => {
 		assert.match(editor, /aria-label=\{t\('REMOVE', \{ name \}\)\}/);
 	});

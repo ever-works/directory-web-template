@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -58,6 +58,13 @@ export function RelationItemPicker({
 	if (open && activeOption) {
 		activeDescendant = `${listId}-${activeOption.slug}`;
 	}
+
+	// The list shows about six rows: the arrows keep the highlighted one in view
+	useEffect(() => {
+		if (!activeDescendant) return;
+		const option = document.getElementById(activeDescendant);
+		option?.scrollIntoView({ block: 'nearest' });
+	}, [activeDescendant]);
 
 	const openList = () => {
 		setOpen(true);
