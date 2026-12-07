@@ -80,6 +80,11 @@ export interface FooterNavigationOptions {
 	customFooterItems?: CustomNavigationItem[];
 }
 
+/** A footer link to a file at the site root (sitemap, open data, feed), opened in a new tab. */
+function rootFileLink(label: string, href: string) {
+	return { label, href, target: '_blank', rel: 'noopener noreferrer', isExternal: true };
+}
+
 export function footerNavigation(t: (key: string) => string, options: FooterNavigationOptions = {}) {
 	const {
 		categoriesEnabled = true,
@@ -149,13 +154,11 @@ export function footerNavigation(t: (key: string) => string, options: FooterNavi
 		company: [
 			{ label: t('footer.ABOUT_US'), href: '/about' },
 			{ label: t('footer.ADMIN'), href: '/admin' },
-			{
-				label: t('footer.SITEMAP'),
-				href: '/sitemap.xml',
-				target: '_blank',
-				rel: 'noopener noreferrer',
-				isExternal: true
-			}
+			rootFileLink(t('footer.SITEMAP'), '/sitemap.xml'),
+			// Open data, llms.txt and the RSS feed: every directory links them from every page.
+			rootFileLink(t('footer.OPEN_DATA'), '/items.json'),
+			rootFileLink(t('footer.LLMS_TXT'), '/llms.txt'),
+			rootFileLink(t('footer.RSS_FEED'), '/feed.xml')
 		],
 		resources: [
 			// The legacy external blog shortcut is dropped once the site publishes
