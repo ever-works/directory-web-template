@@ -220,6 +220,15 @@ describe('llms.txt items', () => {
 		assert.ok(!capped.includes('- [Timer]'));
 	});
 
+	it('lists /feed.xml first among the feeds and keeps the others', () => {
+		const feeds = body.slice(body.indexOf('## Feeds'));
+		const lines = feeds.split('\n').filter((line) => line.startsWith('- '));
+		assert.equal(lines[0], '- [RSS 2.0](https://tools.example.com/feed.xml)');
+		for (const path of ['/feed.json', '/atom.xml', '/rss.xml']) {
+			assert.ok(lines.some((line) => line.includes(`https://tools.example.com${path})`)), path);
+		}
+	});
+
 	it('has no items section without items, as before', () => {
 		assert.ok(!buildLlmsTxt({ info, categories }).includes('## Tools\n'));
 	});

@@ -269,9 +269,9 @@ export function buildLlmsTxt({
 		'',
 		'## Feeds',
 		'',
+		`- [RSS 2.0](${base}/feed.xml)`,
 		`- [JSON Feed 1.1](${base}/feed.json)`,
 		`- [Atom](${base}/atom.xml)`,
-		`- [RSS 2.0](${base}/feed.xml)`,
 		`- [RSS 2.0, earlier URL](${base}/rss.xml)`,
 		''
 	);
