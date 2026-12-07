@@ -21,6 +21,7 @@ import { getTenantIdForSharedRender } from '@/lib/auth/tenant';
 import { extractHeadings } from '@/lib/utils/extract-headings';
 import { ratingWhenEnabled, summarizeRatings } from '@/lib/seo/aggregate-rating';
 import { getFeatureFlags } from '@/lib/config/feature-flags';
+import { getItemRelationSections } from '@/lib/item-relations-server';
 
 // Enable ISR with 10 minutes revalidation
 // Using dynamicParams allows on-demand generation without build-time MDX errors
@@ -204,8 +205,9 @@ export default async function ItemDetails({ params }: { params: Promise<{ slug: 
 						})
 					: undefined
 			);
-		const [[item, t]] = await Promise.all([
+		const [[item, t], relationSections] = await Promise.all([
 			Promise.all([getCachedItem(slug, { lang: locale }), getTranslations('common')]),
+			getItemRelationSections(slug, locale),
 			commentsPrefetch,
 		]);
 
@@ -258,6 +260,7 @@ export default async function ItemDetails({ params }: { params: Promise<{ slug: 
 							headings={headings}
 							rating={rating}
 							siteUrl={appUrl}
+							relationSections={relationSections}
 						/>
 					</Container>
 				</div>

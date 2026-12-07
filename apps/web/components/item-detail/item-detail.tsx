@@ -48,6 +48,8 @@ import { SidebarSponsor, useSponsorAdsContext } from '@/components/sponsor-ads';
 import { StickyMobileCTA } from './sticky-mobile-cta';
 import { TableOfContents } from './table-of-contents';
 import type { TocHeading } from '@/lib/utils/extract-headings';
+import type { RelationSection } from '@/lib/item-relation-index';
+import { ItemRelations } from './item-relations';
 
 export interface ItemDetailProps {
 	meta: {
@@ -88,6 +90,8 @@ export interface ItemDetailProps {
 	 * NEXT_PUBLIC_APP_URL, so the JSON-LD URLs use this when given.
 	 */
 	siteUrl?: string;
+	/** Relation cards built on the server from the directory's items (spec 070); none renders as before. */
+	relationSections?: RelationSection[];
 }
 
 /** An absolute http(s) URL for an item image, or undefined. */
@@ -114,7 +118,8 @@ function ItemDetailContent({
 	similarItemsPromise,
 	headings = [],
 	rating,
-	siteUrl
+	siteUrl,
+	relationSections = []
 }: ItemDetailProps) {
 	const t = useTranslations();
 	const params = useParams();
@@ -130,6 +135,11 @@ function ItemDetailContent({
 	const containerWidth = useContainerWidth();
 	const isFluid = containerWidth === 'fluid';
 	const price = itemPriceFullText(meta.price);
+	// The similar-items rail is titled "Alternatives to <item>" (spec 062). When the data lists the
+	// item's alternatives, the sidebar card carries that title and the rail goes back to "Similar Products".
+	const listsAlternatives = relationSections.some((section) => section.kind === 'ALTERNATIVES');
+	let similarRailItemName: string | undefined = meta.name;
+	if (listsAlternatives) similarRailItemName = undefined;
 	// Tags without text or a usable path are left out rather than linked to `/tags/`.
 	const tagLinks = (Array.isArray(meta.tags) ? meta.tags : []).flatMap((tag) => {
 		const label = tagLabel(tag);
@@ -517,6 +527,10 @@ function ItemDetailContent({
 							</div>
 						)}
 
+						{meta.slug && (
+							<ItemRelations sections={relationSections} itemName={meta.name} itemSlug={meta.slug} />
+						)}
+
 						<ItemStatsSection itemSlug={meta.slug || meta.name} publishedAt={meta.updated_at} />
 					</div>
 				</div>
@@ -526,9 +540,9 @@ function ItemDetailContent({
 				    similarity scan never blocks the page's first paint. */}
 				<Suspense fallback={<SimilarProductsSkeleton />}>
 					{similarItemsPromise ? (
-						<SimilarProductsSection promise={similarItemsPromise} max={12} itemName={meta.name} />
+						<SimilarProductsSection promise={similarItemsPromise} max={12} itemName={similarRailItemName} />
 					) : (
-						<SimilarProductsView items={meta.allItems ?? []} max={12} itemName={meta.name} />
+						<SimilarProductsView items={meta.allItems ?? []} max={12} itemName={similarRailItemName} />
 					)}
 				</Suspense>
 			</Container>
@@ -550,7 +564,8 @@ export function ItemDetail({
 	similarItemsPromise,
 	headings,
 	rating,
-	siteUrl
+	siteUrl,
+	relationSections
 }: ItemDetailProps) {
 	return (
 		<Suspense fallback={<ItemDetailSkeleton />}>
@@ -562,6 +577,7 @@ export function ItemDetail({
 				headings={headings}
 				rating={rating}
 				siteUrl={siteUrl}
+				relationSections={relationSections}
 			/>
 		</Suspense>
 	);

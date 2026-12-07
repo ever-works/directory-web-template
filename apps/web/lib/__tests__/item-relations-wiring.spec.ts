@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { describe, it } from 'node:test';
+
+/**
+ * The item page shows the item's relations as sidebar cards (spec 070): the page loads them on
+ * the server, the detail view renders them, outside websites are linked without ranking credit,
+ * and every heading the cards use exists in all 21 locales.
+ *
+ * Run with: `pnpm --filter @ever-works/web test:unit`
+ */
+
+const WEB_ROOT = path.resolve(__dirname, '../..');
+
+function read(relativePath: string): string {
+	return fs.readFileSync(path.join(WEB_ROOT, relativePath), 'utf8');
+}
+
+function messages(locale: string): Record<string, Record<string, string>> {
+	return JSON.parse(read(`messages/${locale}.json`));
+}
+
+describe('item page relation cards', () => {
+	it('loads the relation sections on the server and passes them to the detail view', () => {
+		const page = read('app/[locale]/items/[slug]/page.tsx');
+		assert.match(page, /getItemRelationSections\(slug, locale\)/);
+		assert.match(page, /relationSections=\{relationSections\}/);
+	});
+
+	it('renders the cards in the sidebar and retitles the similar rail when alternatives are listed', () => {
+		const detail = read('components/item-detail/item-detail.tsx');
+		assert.match(detail, /<ItemRelations sections=\{relationSections\}/);
+		assert.match(detail, /section\.kind === 'ALTERNATIVES'/);
+		assert.match(detail, /itemName=\{similarRailItemName\}/);
+	});
+
+	it('links outside websites with nofollow, noopener and noreferrer', () => {
+		const cards = read('components/item-detail/item-relations.tsx');
+		assert.match(cards, /OUTSIDE_LINK_REL = 'nofollow noopener noreferrer'/);
+		const outsideAnchors = cards.match(/rel=\{OUTSIDE_LINK_REL\}/g) ?? [];
+		assert.equal(outsideAnchors.length, 2);
+	});
+});
+
+describe('itemRelations strings', () => {
+	const english = messages('en').itemRelations;
+
+	it('has every heading key the cards use', () => {
+		const cards = read('components/item-detail/item-relations.tsx');
+		const block = cards.slice(cards.indexOf('const SECTION_HEADINGS'), cards.indexOf('const CHIP_CLASS'));
+		const keys = [...block.matchAll(/: '([A-Z_]+)'/g)].map((match) => match[1]);
+		assert.ok(keys.length >= 12);
+		for (const key of [...keys, 'OPEN_SOURCE', 'SEE_ALL_ALTERNATIVES', 'VISIT_WEBSITE_OF']) {
+			assert.ok(english[key], key);
+		}
+	});
+
+	it('translates every key in each of the 21 locales', () => {
+		const locales = fs.readdirSync(path.join(WEB_ROOT, 'messages')).filter((file) => file.endsWith('.json'));
+		assert.equal(locales.length, 21);
+		for (const file of locales) {
+			const locale = path.basename(file, '.json');
+			const strings = messages(locale).itemRelations ?? {};
+			for (const key of Object.keys(english)) {
+				assert.ok(typeof strings[key] === 'string' && strings[key].trim(), `${locale}: ${key}`);
+				const placeholders = (english[key].match(/\{(name|names|count)\b/g) ?? []).sort();
+				const translated = (strings[key].match(/\{(name|names|count)\b/g) ?? []).sort();
+				assert.deepEqual(translated, placeholders, `${locale}: ${key} placeholders`);
+			}
+		}
+	});
+});
