@@ -526,7 +526,7 @@
 		"COMMENTS_PLACEHOLDER": "Thêm bình luận..."
 	},
 	"itemRelations": {
-		"ALTERNATIVES_TO": "Các lựa chọn thay thế {name}",
+		"ALTERNATIVES_TO": "Các lựa chọn thay thế cho {name}",
 		"ALTERNATIVE_TO": "Thay thế cho",
 		"OPEN_SOURCE_ALTERNATIVE_TO": "Thay thế mã nguồn mở cho",
 		"COMPETITORS": "Đối thủ cạnh tranh",
