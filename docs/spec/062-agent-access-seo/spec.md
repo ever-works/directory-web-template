@@ -131,7 +131,9 @@ advertised in `<head>`):
 - **R14 `/feed.xml`.** RSS 2.0 of the items, newest `updated_at` first (undated items left out), the
   same entries as `/rss.xml`, with `/feed.xml` as its self link. Advertised in `<head>`
   (`alternate` `application/rss+xml`, after the `/rss.xml` link), allowed in robots.txt and listed
-  first in the llms.txt feeds. `/rss.xml`, `/atom.xml` and `/feed.json` stay.
+  first in the llms.txt feeds. `/rss.xml`, `/atom.xml` and `/feed.json` stay. A `]]>` in an item's name
+  or description is written `]]&gt;` in the RSS and Atom feeds, so it cannot close the CDATA section the
+  `feed` library writes it in and add elements to the feed (both feeds mark these fields as HTML).
 - **R15 Feeds per request.** `/rss.xml`, `/atom.xml`, `/feed.json`, `/feed.xml`, `/blog/rss.xml` and
   `/llms-full.txt` render per request and are cached by the CDN (`s-maxage`). They used
   `revalidate`, so `next build` prerendered them before the content was cloned and the deployed sites
