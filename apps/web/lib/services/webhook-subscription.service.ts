@@ -234,13 +234,19 @@ export class WebhookSubscriptionService {
 	/**
 	 * Process subscription created webhook
 	 * Creates new subscription record and logs history
+	 *
+	 * The row is keyed on the payload's own `id`, which for a subscription event is the subscription
+	 * id. A caller that holds another object (a paid invoice, whose `id` is the invoice id) passes
+	 * `providerSubscriptionId`, the subscription that object names, and the row is checked and stored
+	 * under it instead (spec 071 R8).
 	 */
-	async handleSubscriptionCreated(data: any): Promise<WebhookProcessingResult> {
+	async handleSubscriptionCreated(data: any, providerSubscriptionId?: string): Promise<WebhookProcessingResult> {
 		const response = formatData(data, this.paymentProvider);
+		const subscriptionId = providerSubscriptionId ?? response.subscriptionId;
 		try {
 			const existingSubscription = await queries.getSubscriptionByProviderSubscriptionId(
 				this.paymentProvider,
-				response.subscriptionId
+				subscriptionId
 			);
 
 			if (existingSubscription) {
@@ -262,7 +268,7 @@ export class WebhookSubscriptionService {
 				// Unknown period end stays open (null): "now" would end paid access immediately.
 				endDate: convertNumberToDate(response.endDate as unknown as number) ?? null,
 				paymentProvider: this.paymentProvider,
-				subscriptionId: response.subscriptionId,
+				subscriptionId,
 				priceId: response.priceId || null,
 				customerId: response.customerId,
 				currency: response.currency || 'usd',
@@ -292,7 +298,7 @@ export class WebhookSubscriptionService {
 				{
 					provider: response.paymentProvider,
 					webhookEvent: WebhookEventType.SUBSCRIPTION_CREATED,
-					providerSubscriptionId: response.subscriptionId
+					providerSubscriptionId: subscriptionId
 				}
 			);
 
@@ -492,36 +498,53 @@ export class WebhookSubscriptionService {
 	/**
 	 * Process subscription payment succeeded webhook
 	 * Updates subscription status and extends period if needed
+	 *
+	 * The row is looked up by the subscription the event names (Q-071a), read by
+	 * `extractProviderSubscriptionId` as the payment-failure handler does (spec 071 R8): the top-level
+	 * `subscription` of a Stripe `invoice.payment_succeeded` on an API version before 2025-03-31, else
+	 * `parent.subscription_details.subscription` (2025 and later; LemonSqueezy's adapter sets it too),
+	 * each a bare id or an expanded object. When the payload names no subscription the lookup gets what
+	 * it got before, `formatData(...).subscription` (normally `undefined`), so a Polar or Solidgate
+	 * subscription payload and a Stripe invoice that names no subscription behave as they did (Q-071d).
+	 * A row created because none was found is keyed on the subscription the payload names, not on the
+	 * invoice id.
+	 *
+	 * The status rule (`paidInvoiceStatus`, Q-071c) keeps a CANCELLED or EXPIRED row as it is and moves
+	 * any other to ACTIVE. A status change is written with `updateSubscriptionIfStatus`, only while the
+	 * row still holds the status the rule read; the invoice's period and amounts are written either way.
 	 */
 	async handleSubscriptionPaymentSucceeded(
 		data: any,
 		options: SubscriptionWriteOptions = {}
 	): Promise<WebhookProcessingResult> {
 		const response = formatData(data, this.paymentProvider);
+		const namedSubscriptionId = extractProviderSubscriptionId(data);
+		const providerSubscriptionId = namedSubscriptionId ?? response.subscription;
 		try {
 			const existingSubscription = await queries.getSubscriptionByProviderSubscriptionId(
 				this.paymentProvider,
-				response.subscription!
+				providerSubscriptionId!
 			);
 
 			if (!existingSubscription && options.createIfMissing === false) {
 				console.log(
-					`⚠️ Subscription ${response.subscription} not found for payment success; not created from an invoice`
+					`⚠️ Subscription ${providerSubscriptionId} not found for payment success; not created from an invoice`
 				);
 				return { success: true, message: 'Subscription not found; not created from this event' };
 			}
 
 			if (!existingSubscription) {
-				console.log(existingSubscription, `⚠️ Subscription not found for payment success: ${response}`);
-				return await this.handleSubscriptionCreated(data);
+				console.log(`⚠️ Subscription ${providerSubscriptionId} not found for payment success`);
+				// Keyed on the subscription the invoice names, so the events that follow for it find the row;
+				// the invoice's own `id` would store it under the invoice id (review of #1292).
+				return await this.handleSubscriptionCreated(data, namedSubscriptionId ?? undefined);
 			}
 			const previousStatus = existingSubscription.status;
 			// The invoice says which currency was charged. Subscription events do not always carry it
 			// (LemonSqueezy's never do), so the row takes it from here and the amounts are stored in it.
 			const currency = response.currency || existingSubscription.currency;
-			// Update subscription with successful payment
+			// The paid invoice's details, written whatever happens to the status.
 			const updateData = {
-				status: SubscriptionStatus.ACTIVE,
 				// Keep the stored end date when the event carries no period end.
 				endDate: convertNumberToDate(response.periodEnd) ?? existingSubscription.endDate,
 				currency,
@@ -534,23 +557,44 @@ export class WebhookSubscriptionService {
 				invoiceId: response.invoiceId,
 				updatedAt: new Date()
 			};
-			const updatedSubscription = await queries.updateSubscription(existingSubscription.id, updateData);
+			const newStatus = this.paidInvoiceStatus(previousStatus);
+
+			// A status change is written only while the row still holds the status it was decided from
+			// (compare-and-set), so a cancellation stored between the read and this write keeps its
+			// CANCELLED. An unchanged status is not written at all, so this event cannot put back a status
+			// that a subscription event stored after the read.
+			const statusChange = newStatus !== previousStatus;
+			let updatedSubscription = statusChange
+				? await queries.updateSubscriptionIfStatus(existingSubscription.id, previousStatus, {
+						...updateData,
+						status: newStatus
+					})
+				: null;
+			const statusApplied = updatedSubscription !== null;
+			if (statusChange && !statusApplied) {
+				console.warn(
+					`⚠️ Subscription ${providerSubscriptionId} is no longer ${previousStatus}; the payment success leaves its status as stored`
+				);
+			}
+
+			updatedSubscription ??= await queries.updateSubscription(existingSubscription.id, updateData);
+
 			if (!updatedSubscription) {
 				throw new Error('Failed to update subscription after payment success');
 			}
-			// Log payment success
+			// Log payment success: the status change this event made, none when it left the status as stored.
 			await queries.logSubscriptionChange(
 				existingSubscription.id,
 				'payment_succeeded',
-				previousStatus,
-				SubscriptionStatus.ACTIVE,
+				statusApplied ? previousStatus : updatedSubscription.status,
+				updatedSubscription.status,
 				existingSubscription.planId,
 				existingSubscription.planId,
 				'Subscription payment succeeded',
 				{
 					provider: response.paymentProvider,
 					webhookEvent: WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED,
-					providerSubscriptionId: response.subscriptionId,
+					providerSubscriptionId,
 					amount: convertCentsToDecimal(response.amount),
 					currency: response.currency
 				}
@@ -832,6 +876,21 @@ export class WebhookSubscriptionService {
 		const state = subscriptionStateOfFailedPayment(data)?.toLowerCase();
 		const overdue = !!state && OVERDUE_SUBSCRIPTION_STATES.has(state);
 		return finalFailure || overdue ? SubscriptionStatus.PAUSED : SubscriptionStatus.ACTIVE;
+	}
+
+	/**
+	 * The status a paid invoice leaves a stored row in (Q-071c, spec 071 R9).
+	 *
+	 * - A CANCELLED or EXPIRED row keeps its status. The subscription has ended, and an invoice paid after
+	 *   that (a final or proration invoice, or a late delivery, #1279) does not give access back. Before,
+	 *   every paid invoice wrote ACTIVE whatever the row held.
+	 * - Any other row (PENDING, PAUSED, ACTIVE) is ACTIVE: the payment went through.
+	 */
+	private paidInvoiceStatus(storedStatus: string): string {
+		if (storedStatus === SubscriptionStatus.CANCELLED || storedStatus === SubscriptionStatus.EXPIRED) {
+			return storedStatus;
+		}
+		return SubscriptionStatus.ACTIVE;
 	}
 
 	/**

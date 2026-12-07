@@ -13,7 +13,9 @@ sidebar_label: 071 Failed payment plan row
 `WebhookSubscriptionService.handleSubscriptionPaymentFailed`
 (`apps/web/lib/services/webhook-subscription.service.ts`) finds the plan row by the subscription a
 failed-payment event names, and decides the row's new status from the subscription's state, never from
-the invoice's own `status`. A failed payment never moves a row to ACTIVE.
+the invoice's own `status`. A failed payment never moves a row to ACTIVE. `handleSubscriptionPaymentSucceeded`
+reads a paid invoice's subscription the same way, from either Stripe invoice shape (R8, Q-071a), and never
+gives a CANCELLED or EXPIRED row access back (R9, Q-071c).
 
 ## 2. Motivation
 
@@ -71,6 +73,34 @@ PAUSED, CANCELLED, EXPIRED or PENDING row (a first invoice that failed) would ha
   event is answered 502. A failed payment never creates a row.
 - **R7. History.** The `payment_failed` history row records the provider, the provider subscription id it
   looked up, and the attempt: `metadata.retry_attempt`, else the invoice's `attempt_count`, else 1.
+- **R8. Payment success lookup (Q-071a).** `handleSubscriptionPaymentSucceeded` reads the subscription
+  with `extractProviderSubscriptionId` too, so the `invoice.payment_succeeded` of a webhook endpoint pinned
+  to an API version before 2025-03-31 (top-level `subscription`, no `parent`) finds its row as a 2025 one
+  does; before, it read only `parent.subscription_details.subscription` and looked the row up with no
+  subscription id. When the payload names no subscription, the lookup gets what it got before,
+  `formatData(...).subscription` (normally `undefined`), so the paths that name none are unchanged
+  (Q-071d). Its `payment_succeeded` history row records the subscription id it looked up, not the
+  invoice id. A missing row takes the not-found path as before: with `createIfMissing: false`
+  (LemonSqueezy) a success that changes nothing, otherwise `handleSubscriptionCreated`. That method now
+  takes an optional `providerSubscriptionId`, and the success handler passes the subscription the invoice
+  names, so the row is checked and stored under `sub_…`, not under the invoice id `in_…` (review of
+  #1292): the events that follow for the subscription find it, and its next invoice does not create
+  another row. Subscription events call it without that argument and are keyed on their own `id`, as
+  before. A row created from an invoice takes the invoice's metadata `planId` (else STANDARD), and a
+  `customer.subscription.created` delivered after it finds the row and leaves it as stored ("Subscription
+  already exists"); `customer.subscription.updated` then writes the plan (out-of-order events, #1279).
+- **R9. Payment success status (Q-071c).**
+  - A CANCELLED or EXPIRED row keeps its status: an invoice paid after the subscription ended (a final or
+    proration invoice, or a late delivery) does not give access back. Before, every paid invoice wrote
+    ACTIVE whatever the row held.
+  - Any other row (PENDING, PAUSED, ACTIVE) becomes ACTIVE.
+  - As in R5, an unchanged status is not written, and a status change is a compare-and-set on the status
+    the handler read (`updateSubscriptionIfStatus`). When no row matches (a cancellation stored CANCELLED
+    in between), a warning is logged, the stored status stays, and the handler still succeeds.
+  - The invoice's details (`endDate` and `periodEnd` from the invoice's top-level `period_end`,
+    `periodStart`, currency, amounts, invoice id and URLs, `updatedAt`) are written whatever happens to the
+    status: in the same statement as a status change, else with `updateSubscription`. The history row
+    records the status change this event made, none when it left the status as stored.
 
 ## 4. Providers
 
@@ -82,6 +112,23 @@ PAUSED, CANCELLED, EXPIRED or PENDING row (a first invoice that failed) would ha
 | Solidgate | passed through (`subscription_payment_failed`) | `data.id` | `data.id` unless the payload names a subscription | as Polar | R2, `failed` excluded (R4) |
 
 Polar and Solidgate do not read the write's result, so a missing row stays a logged no-op for them.
+
+The payment-success lookup (R8):
+
+| Provider | Payload | Lookup before | Lookup now |
+| --- | --- | --- | --- |
+| Stripe, API 2025 and later | the invoice, `parent.subscription_details.subscription` | the subscription | the subscription |
+| Stripe, before 2025-03-31 | the invoice, top-level `subscription` | `undefined` | the subscription |
+| Stripe, either version | an invoice that names no subscription | `undefined` | `undefined` (Q-071d) |
+| LemonSqueezy | adapter invoice: `parent` is the subscription | subscription | subscription |
+| Polar | a subscription, or an object with `subscription` | `undefined` | `data.subscription.id` when present (as on a failure), else `undefined` |
+| Solidgate | passed through (`subscription_payment_succeeded`) | `undefined` | `undefined` unless the payload names a subscription |
+
+A lookup with `undefined` never finds a row: drizzle passes it to postgres.js as a parameter, which
+rejects it (`UNDEFINED_VALUE`), so the write fails as retryable (Q-071d). The status rule (R9) applies
+to every provider. No Polar event reaches this
+handler today: the provider map's `subscription.payment_succeeded` and `invoice.paid` are not events
+Polar sends (`docs/api/polar-deep-dive.md`).
 
 ## 5. Tests
 
@@ -99,11 +146,24 @@ Polar and Solidgate do not read the write's result, so a missing row stays a log
   still matches on id and tenant only.
 - `stripe-plan-write-dispatch.spec.ts` now asserts the stored row is updated for a failed payment, and
   `lemonsqueezy-webhook-followups.spec.ts` checks the new "not found" message.
+- Unit (R8, R9): `apps/web/lib/payment/__tests__/stripe-invoice-payment-succeeded.spec.ts` runs the real
+  Stripe dispatcher and service over in-memory stubs (the lookup stub rejects an `undefined` id as
+  postgres.js does) with `invoice.payment_succeeded` payloads in both shapes: the row found by either
+  subscription reference (a bare id or an expanded object), set ACTIVE by compare-and-set with the
+  invoice's `period_end` and id, the history row naming the subscription, the same not-found path for both
+  shapes, a row created for a paid invoice keyed on `sub_…` and found by the next invoice, a subscription
+  event still keyed on its own id, a CANCELLED and an EXPIRED row kept on a pre-2025 paid invoice, no
+  status write for an ACTIVE row, PENDING to ACTIVE, a cancellation stored between the read and the write
+  (the real cancel handler; the compare-and-set matches nothing and the row stays CANCELLED), an invoice
+  that names no subscription and Polar and Solidgate subscription payloads looked up as before, and
+  LemonSqueezy and Polar payloads that name their subscription. 17 tests: 11 fail on the code before
+  #1292, 9 on its first head (`531efd09b`).
 
 ## 6. Out of scope
 
-- `handleSubscriptionPaymentSucceeded` reads only `parent.subscription_details.subscription`, so it misses
-  the row of a pre-2025 invoice (Q-071a).
+- A payment-success payload that names no subscription (Q-071d).
+- The plan of a row created from a paid invoice, and the `customer.subscription.created` that finds it
+  already stored (R8, #1279).
 - Out-of-order events (#1279, #1280).
 - Stripe's `next_payment_attempt: null` (no retry left) as a final-failure signal: the subscription event
   Stripe sends after the last retry already carries the outcome.
