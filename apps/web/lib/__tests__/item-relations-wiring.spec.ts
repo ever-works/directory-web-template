@@ -55,10 +55,17 @@ describe('alternatives pages', () => {
 		assert.match(index, /if \(targets\.length === 0\) notFound\(\);/);
 	});
 
-	it('reads the public items only and checks the key before reading', () => {
+	it('reads the public item list and checks the key before reading it', () => {
 		const server = read('lib/item-relations-server.ts');
+		// getCachedItems() is the listing read, which keeps public items only (spec 070 R11).
 		assert.match(server, /getCachedItems\(\{ lang: locale \}\)/);
 		assert.match(server, /return isItemSlug\(key\);/);
+		const page = read('app/[locale]/alternatives/[slug]/page.tsx');
+		const loadPage = page.slice(page.indexOf('async function loadPage'), page.indexOf('export async function generateMetadata'));
+		const keyCheck = loadPage.indexOf('if (!isAlternativesKey(slug)) return null;');
+		const contentRead = loadPage.indexOf('getAlternativesPage(slug, locale)');
+		assert.ok(keyCheck > 0, 'the key is checked');
+		assert.ok(contentRead > keyCheck, 'the content is read after the key check');
 	});
 
 	it('publishes CollectionPage and BreadcrumbList JSON-LD and links an outside website with nofollow', () => {
