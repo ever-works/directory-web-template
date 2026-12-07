@@ -123,7 +123,7 @@ Handles failed one-time payments:
 
 Handles successful recurring subscription payments:
 
-1. Updates the database via `webhookSubscriptionService.handleSubscriptionPaymentSucceeded(data)`
+1. Updates the database via `webhookSubscriptionService.handleSubscriptionPaymentSucceeded(data)`. The plan row is found by the invoice's subscription (`parent.subscription_details.subscription`, or `subscription` on API versions before 2025-03-31) and set to `ACTIVE` with the paid period ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R8)
 2. Extracts invoice and subscription details
 3. Sends a subscription payment receipt email
 

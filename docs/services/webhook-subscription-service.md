@@ -152,6 +152,8 @@ Processes successful payment webhooks (typically invoice.paid events). Activates
 
 **Key fields updated:** status (ACTIVE), endDate, amountDue, amountPaid, periodEnd, periodStart, invoicePdf, hostedInvoiceUrl, invoiceId.
 
+**Lookup:** the subscription the event names, read with `extractProviderSubscriptionId` as for a failed payment ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R8, Q-071a): a Stripe invoice's top-level `subscription` (API versions before 2025-03-31) or `parent.subscription_details.subscription` (2025 and later), which the LemonSqueezy adapter sets too. Until Q-071a only the second was read, so a paid invoice on an endpoint pinned to an older API version looked the row up with no subscription id and never found it. When the payload names no subscription, the lookup gets what it got before, `formatData(...).subscription` (normally `undefined`, which postgres.js rejects, so the write fails as retryable; Q-071d). A found row is set to `ACTIVE` whatever status it holds (Q-071c); a missing one goes to `handleSubscriptionCreated`, or with `createIfMissing: false` (LemonSqueezy) is a success that changes nothing. The `payment_succeeded` history row records the subscription id it looked up.
+
 ---
 
 #### `handleSubscriptionPaymentFailed(data: any): Promise<WebhookProcessingResult>`

@@ -492,27 +492,38 @@ export class WebhookSubscriptionService {
 	/**
 	 * Process subscription payment succeeded webhook
 	 * Updates subscription status and extends period if needed
+	 *
+	 * The row is looked up by the subscription the event names (Q-071a), read by
+	 * `extractProviderSubscriptionId` as the payment-failure handler does (spec 071 R8): the top-level
+	 * `subscription` of a Stripe `invoice.payment_succeeded` on an API version before 2025-03-31, else
+	 * `parent.subscription_details.subscription` (2025 and later; LemonSqueezy's adapter sets it too),
+	 * each a bare id or an expanded object. When the payload names no subscription the lookup gets what
+	 * it got before, `formatData(...).subscription` (normally `undefined`), so a Polar or Solidgate
+	 * subscription payload and a Stripe invoice that names no subscription behave as they did (Q-071d).
+	 *
+	 * The status written is ACTIVE whatever the row holds, as before (Q-071c).
 	 */
 	async handleSubscriptionPaymentSucceeded(
 		data: any,
 		options: SubscriptionWriteOptions = {}
 	): Promise<WebhookProcessingResult> {
 		const response = formatData(data, this.paymentProvider);
+		const providerSubscriptionId = extractProviderSubscriptionId(data) ?? response.subscription;
 		try {
 			const existingSubscription = await queries.getSubscriptionByProviderSubscriptionId(
 				this.paymentProvider,
-				response.subscription!
+				providerSubscriptionId!
 			);
 
 			if (!existingSubscription && options.createIfMissing === false) {
 				console.log(
-					`⚠️ Subscription ${response.subscription} not found for payment success; not created from an invoice`
+					`⚠️ Subscription ${providerSubscriptionId} not found for payment success; not created from an invoice`
 				);
 				return { success: true, message: 'Subscription not found; not created from this event' };
 			}
 
 			if (!existingSubscription) {
-				console.log(existingSubscription, `⚠️ Subscription not found for payment success: ${response}`);
+				console.log(`⚠️ Subscription ${providerSubscriptionId} not found for payment success`);
 				return await this.handleSubscriptionCreated(data);
 			}
 			const previousStatus = existingSubscription.status;
@@ -550,7 +561,7 @@ export class WebhookSubscriptionService {
 				{
 					provider: response.paymentProvider,
 					webhookEvent: WebhookEventType.SUBSCRIPTION_PAYMENT_SUCCEEDED,
-					providerSubscriptionId: response.subscriptionId,
+					providerSubscriptionId,
 					amount: convertCentsToDecimal(response.amount),
 					currency: response.currency
 				}

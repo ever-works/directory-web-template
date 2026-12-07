@@ -1322,7 +1322,10 @@ confirm, override, or refine.
 - **Default.** **Read both shapes in the success handler, in a follow-up**, with its own test, since it
   changes which row a paid invoice activates.
 - **Owner.** Maintainers.
-- **Status.** open
+- **Status.** resolved: https://github.com/ever-works/directory-web-template/pull/1292. The default
+  applies: the success handler reads the subscription with `extractProviderSubscriptionId` (spec 071
+  R8), with its own tests (`stripe-invoice-payment-succeeded.spec.ts`). A payload that names no
+  subscription is looked up as before (Q-071d), and the status it writes is unchanged (Q-071c).
 
 ### Q-071b Which subscription states pause a row on a failed payment
 
@@ -1337,6 +1340,46 @@ confirm, override, or refine.
 - **Default.** **`past_due`, `unpaid`, `paused`.** A `failed` status on a payment-failure event may be the
   payment's own, so it would pause the row on the first attempt; the subscription event after Stripe's
   last retry already carries the outcome.
+- **Owner.** Maintainers.
+- **Status.** open
+
+### Q-071c Which stored statuses a paid invoice moves to ACTIVE
+
+- **Context.** `handleSubscriptionPaymentSucceeded` sets the row it finds to ACTIVE whatever status it
+  holds, with `updateSubscription` (id and tenant only). A cancellation stored between its read and its
+  write is overwritten (CANCELLED becomes ACTIVE), the race #1291 closed for a failed payment. Unlike the
+  failure handler, though, it does not decide the status from the row it read, so a compare-and-set on
+  that status would only close that window: a CANCELLED or EXPIRED row read before the write is set to
+  ACTIVE all the same, for example by an invoice paid after the subscription was cancelled or by a late
+  delivery (#1279).
+- **Options.**
+  - Set ACTIVE whatever the row holds (current).
+  - Compare-and-set on the status read (`updateSubscriptionIfStatus`), and write the period, amounts and
+    invoice whatever the outcome.
+  - Keep a CANCELLED or EXPIRED row as it is, set any other to ACTIVE, and write the status by
+    compare-and-set.
+- **Default.** **Keep CANCELLED and EXPIRED, set any other status to ACTIVE, by compare-and-set**, in a
+  follow-up with its own tests, decided together with the event-ordering guard (#1279, #1280).
+- **Owner.** Maintainers.
+- **Status.** open
+
+### Q-071d A payment-success payload that names no subscription
+
+- **Context.** When the payload names no subscription, `handleSubscriptionPaymentSucceeded` looks the
+  row up with `formatData(...).subscription`, which is then `undefined` (Q-071a kept that). drizzle passes
+  it to postgres.js as a query parameter, which rejects it (`UNDEFINED_VALUE`), so the write fails as
+  retryable. The Stripe dispatcher answers 502 to the `invoice.payment_succeeded` of an invoice that names
+  no subscription (a one-off invoice, such as one made in the Stripe dashboard), and Stripe redelivers it
+  for up to three days. Polar and Solidgate do not read the result, so a subscription payload of theirs
+  never updates its row. The failure handler falls back to the payload's `id` instead (spec 071 R1).
+- **Options.**
+  - Leave it (current).
+  - Fall back to the payload's `id`, as the failure handler does: a Polar or Solidgate subscription
+    payload finds its row, but a one-off Stripe invoice finds none and `handleSubscriptionCreated` could
+    store a row keyed on the invoice id.
+  - Acknowledge a Stripe invoice that names no subscription without a write, and fall back to the
+    payload's `id` for the other providers.
+- **Default.** **The third option**, in a follow-up with its own tests.
 - **Owner.** Maintainers.
 - **Status.** open
 
