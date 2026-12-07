@@ -184,6 +184,43 @@ export async function updateSubscription(
 }
 
 /**
+ * Update a subscription only while it still holds the status the caller read (compare-and-set).
+ *
+ * For a webhook write that decided a new status from a row it read earlier: when another event has
+ * changed the status in between (a cancellation stored CANCELLED), no row matches, nothing is written
+ * and the later status stays (spec 071, #1285). `updateSubscription` matches on id and tenant only.
+ *
+ * @param subscriptionId - Subscription ID
+ * @param expectedStatus - The status the row must still hold
+ * @param data - Partial subscription data to update
+ * @returns Updated subscription, or null when no row of this tenant has that id and status
+ */
+export async function updateSubscriptionIfStatus(
+	subscriptionId: string,
+	expectedStatus: string,
+	data: Partial<NewSubscription>
+): Promise<Subscription | null> {
+	const tenantId = await getTenantId();
+	if (!tenantId) throw new Error('Tenant ID not found');
+	const result = await db
+		.update(subscriptions)
+		.set({
+			...data,
+			updatedAt: new Date()
+		})
+		.where(
+			and(
+				eq(subscriptions.id, subscriptionId),
+				eq(subscriptions.tenantId, tenantId),
+				eq(subscriptions.status, expectedStatus)
+			)
+		)
+		.returning();
+
+	return result[0] || null;
+}
+
+/**
  * Update subscription status
  * @param subscriptionId - Subscription ID
  * @param status - New status

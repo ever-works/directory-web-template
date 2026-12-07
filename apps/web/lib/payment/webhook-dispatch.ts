@@ -634,10 +634,11 @@ async function handleSubscriptionPaymentFailed(data: any) {
 
 	try {
 		// Unlike the other plan writes, an acknowledged failure here does not stop the handler. The
-		// service looks the row up by `data.id`, which for a Stripe invoice is the invoice id, so its
-		// "Subscription not found" does not say the subscription was never stored. The billing issue
-		// below reads the invoice's subscription reference and opens nothing when there is no row, and
-		// the customer's payment did fail, so the email stays (review of #1278).
+		// service looks the row up by the invoice's subscription (#1285), so "Subscription not found"
+		// means no row is stored for it: the invoice names no subscription, or the subscription's own
+		// event has not been stored (events can arrive out of order, #1279). The customer's payment did
+		// fail all the same, so the email stays; the billing issue below reads the same subscription
+		// reference and opens nothing when there is no row (review of #1278).
 		assertPlanWrite(
 			await webhookSubscriptionService.handleSubscriptionPaymentFailed(data),
 			'plan subscription payment failure'
