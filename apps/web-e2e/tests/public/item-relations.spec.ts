@@ -16,9 +16,9 @@ interface PublishedItem {
 	relations?: unknown[];
 }
 
-async function publishedItems(request: import('@playwright/test').APIRequestContext): Promise<PublishedItem[] | null> {
+async function publishedItems(request: import('@playwright/test').APIRequestContext): Promise<PublishedItem[]> {
 	const response = await request.get('/items.json');
-	if (response.status() !== 200) return null;
+	expect(response.status(), '/items.json answers').toBe(200);
 	const body = await response.json();
 	return body.items as PublishedItem[];
 }
@@ -42,10 +42,10 @@ test.describe('Public: item relations (spec 070)', () => {
 
 	test('the item page and the index follow the relations the data declares', async ({ page, request }) => {
 		const items = await publishedItems(request);
-		test.skip(!items || items.length === 0, '/items.json lists no items');
+		test.skip(items.length === 0, '/items.json lists no items');
 
-		const withRelations = items!.find((item) => item.slug && Array.isArray(item.relations));
-		const firstItem = items!.find((item) => item.slug);
+		const withRelations = items.find((item) => item.slug && Array.isArray(item.relations));
+		const firstItem = items.find((item) => item.slug);
 		const target = withRelations ?? firstItem;
 		test.skip(!target, 'No item slugs in /items.json');
 
