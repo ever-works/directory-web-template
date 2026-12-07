@@ -93,7 +93,7 @@ The body must be a JSON object. Every string is trimmed, then checked:
 
 | Field | Rule |
 |-------|------|
-| `itemSlug` | Required, non-blank string, at most 255 characters (the longest slug the item page serves, `MAX_ITEM_SLUG_LENGTH`) |
+| `itemSlug` | Required, non-blank string, at most 251 characters (the longest slug that can name an item, `MAX_SERVABLE_ITEM_SLUG_LENGTH`: the item file is `<slug>.yml` and a file name is at most 255 bytes) |
 | `itemName` | Required, non-blank string, at most 300 characters |
 | `itemIconUrl` | Optional string, at most 2048 characters; absent, `null` or blank means "not set" |
 | `itemCategory` | Optional string, at most 200 characters; absent, `null` or blank means "not set" |
