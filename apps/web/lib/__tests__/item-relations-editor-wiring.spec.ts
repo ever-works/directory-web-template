@@ -182,6 +182,12 @@ describe('relations editor', () => {
 		assert.match(editor, /aria-label=\{t\('REMOVE', \{ name \}\)\}/);
 	});
 
+	it('keeps an outside product being typed when the list of items comes back', () => {
+		assert.match(editor, /updateDraft\(\{ \.\.\.change, target: 'outside' \}\)/);
+		assert.match(editor, /onChange=\{\(event\) => updateOutsideDraft\(\{ name: event\.target\.value \}\)\}/);
+		assert.match(editor, /onChange=\{\(event\) => updateOutsideDraft\(\{ url: event\.target\.value \}\)\}/);
+	});
+
 	it('shows the kept and unreadable notices and leaves an unreadable value alone', () => {
 		assert.match(editor, /if \(unreadable\) \{\s*return \(/);
 		assert.match(editor, /const keptCount = kept\.length;/);

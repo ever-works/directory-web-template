@@ -169,6 +169,11 @@ export function ItemRelationsEditor({
 		setError(null);
 	};
 
+	// Typing an outside product keeps that choice, so a list of items that comes back later does not hide it
+	const updateOutsideDraft = (change: Pick<Partial<DraftRelation>, 'name' | 'url'>) => {
+		updateDraft({ ...change, target: 'outside' });
+	};
+
 	const removeAt = (index: number) => {
 		onChange(value.filter((_, position) => position !== index));
 		setError(null);
@@ -350,7 +355,7 @@ export function ItemRelationsEditor({
 								type="text"
 								value={draft.name}
 								maxLength={RELATION_TEXT_MAX_LENGTH}
-								onChange={(event) => updateDraft({ name: event.target.value })}
+								onChange={(event) => updateOutsideDraft({ name: event.target.value })}
 								onKeyDown={addOnEnter}
 								aria-invalid={nameInvalid || undefined}
 								aria-describedby={nameDescribedBy}
@@ -368,7 +373,7 @@ export function ItemRelationsEditor({
 								value={draft.url}
 								maxLength={RELATION_URL_MAX_LENGTH}
 								placeholder="https://"
-								onChange={(event) => updateDraft({ url: event.target.value })}
+								onChange={(event) => updateOutsideDraft({ url: event.target.value })}
 								onKeyDown={addOnEnter}
 								aria-invalid={urlInvalid || undefined}
 								aria-describedby={urlDescribedBy}
