@@ -66,6 +66,15 @@ describe('alternatives pages', () => {
 	});
 });
 
+describe('sitemap', () => {
+	it('lists each alternatives page and the index only when there is one', () => {
+		const sitemap = read('app/sitemap.ts');
+		assert.match(sitemap, /getRelationIndex\(items\)\.alternativeTargets\(\)/);
+		assert.match(sitemap, /if \(alternativeTargets\.length > 0\) \{\s*alternativesIndex\.push/);
+		assert.match(sitemap, /recordEntries\(\s*alternativeTargets,\s*'\/alternatives'/);
+	});
+});
+
 describe('itemRelations strings', () => {
 	const english = messages('en').itemRelations;
 
