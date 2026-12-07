@@ -44,6 +44,14 @@ describe('content feed routes', () => {
 	}
 });
 
+describe('item feed source', () => {
+	it('lets a failed item read reach the routes instead of publishing an empty feed', () => {
+		const source = code('lib/seo/item-feed-source.ts');
+		assert.ok(source.includes('Promise.all([getCachedConfig(), getCachedItems()])'));
+		assert.doesNotMatch(source, /\.catch\(/);
+	});
+});
+
 describe('/feed.xml', () => {
 	it('serves the RSS of the site-wide item feed under its own URL', () => {
 		const source = code('app/feed.xml/route.ts');

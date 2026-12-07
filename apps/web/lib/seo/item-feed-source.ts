@@ -11,10 +11,9 @@ export async function loadItemFeed(options: { rssFilename?: string } = {}): Prom
 	config: FeedConfig;
 	entries: FeedEntry[];
 }> {
-	const [config, fetched] = await Promise.all([
-		getCachedConfig(),
-		getCachedItems().catch(() => ({ items: [] }))
-	]);
+	// A failed item read rejects (the route answers an error): an empty feed would be cached by the CDN
+	// as if the directory had no items. A directory with no data folder still reads as empty.
+	const [config, fetched] = await Promise.all([getCachedConfig(), getCachedItems()]);
 	const items = (fetched as { items?: ItemData[] }).items ?? [];
 
 	const description =
