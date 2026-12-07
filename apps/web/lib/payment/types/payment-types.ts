@@ -127,6 +127,13 @@ export interface CheckoutParams {
 	customPrice?: number;
 	metadata?: Record<string, any>;
 	dark?: boolean;
+	/**
+	 * ISO 8601 time after which the checkout can no longer be paid (LemonSqueezy `expires_at`). Read only
+	 * by the LemonSqueezy provider's `createSubscription`, where a checkout without it never expires.
+	 * `createCustomCheckout` ignores it and always expires its checkout after 30 days; the other
+	 * providers ignore it.
+	 */
+	expiresAt?: string;
 }
 
 /**

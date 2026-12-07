@@ -7,7 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { and, count, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 
 import { requireClientAuth, badRequestResponse, serverErrorResponse } from '@/lib/utils/client-auth';
 import { db } from '@/lib/db/drizzle';
@@ -15,6 +15,7 @@ import { notifications } from '@/lib/db/schema';
 import { getTenantId } from '@/lib/auth/tenant';
 import { rowToListItem } from '@/lib/services/notification.service';
 import { isKnownType, NOTIFICATION_PRIORITIES } from '@/lib/notifications';
+import { parseNotificationDateRange } from '@/lib/notifications/date-range';
 import type { NotificationListResponse } from '@/lib/notifications/types';
 
 const DEFAULT_LIMIT = 25;
@@ -37,8 +38,10 @@ export async function GET(req: NextRequest) {
 				(NOTIFICATION_PRIORITIES as readonly string[]).includes(p)
 			);
 		const q = url.searchParams.get('q')?.trim() ?? '';
-		const dateFrom = url.searchParams.get('dateFrom');
-		const dateTo = url.searchParams.get('dateTo');
+		// A YYYY-MM-DD dateTo takes in its whole UTC day; a value that is not a date is a 400 (T-3049).
+		const dateRange = parseNotificationDateRange(url.searchParams.get('dateFrom'), url.searchParams.get('dateTo'));
+		if (!dateRange.ok) return badRequestResponse(dateRange.error);
+		const { from, toExclusive } = dateRange;
 		const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
 		const limit = clampLimit(url.searchParams.get('limit'));
 
@@ -59,8 +62,8 @@ export async function GET(req: NextRequest) {
 			q
 				? or(ilike(notifications.title, `%${q}%`), ilike(notifications.message, `%${q}%`))
 				: undefined,
-			dateFrom ? gte(notifications.createdAt, new Date(dateFrom)) : undefined,
-			dateTo ? lte(notifications.createdAt, new Date(dateTo)) : undefined
+			from ? gte(notifications.createdAt, from) : undefined,
+			toExclusive ? lt(notifications.createdAt, toExclusive) : undefined
 		);
 
 		const [totalResult, rows, unreadResult] = await Promise.all([

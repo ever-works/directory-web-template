@@ -7712,6 +7712,26 @@
 							}
 						}
 					},
+					"400": {
+						"description": "Bad request - dateFrom or dateTo is not YYYY-MM-DD or an ISO 8601 date-time with a time zone, or names a day or an instant outside the years 0001-9999 (UTC). An empty value is valid and sets no bound. A YYYY-MM-DD dateTo includes its whole UTC day.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Invalid dateFrom: use YYYY-MM-DD or an ISO 8601 date-time with a time zone, such as 2026-11-30T15:00:00Z"
+										}
+									}
+								}
+							}
+						}
+					},
 					"401": {
 						"description": "Unauthorized - Authentication required",
 						"content": {
@@ -12620,7 +12640,7 @@
 			"post": {
 				"tags": ["Favorites"],
 				"summary": "Add item to favorites",
-				"description": "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Strings are trimmed and bounded (itemSlug 200, itemName 300, itemIconUrl 2048, itemCategory 200 characters); a malformed JSON body or an invalid field is a 400, and losing a race with a concurrent add of the same item is a 409. Requires user authentication.",
+				"description": "Adds an item to the authenticated user's favorites list. Includes duplicate checking to prevent adding the same item twice. Stores item metadata for quick access without needing to query the items table. Strings are trimmed and bounded (itemSlug 251, itemName 300, itemIconUrl 2048, itemCategory 200 characters); a malformed JSON body or an invalid field is a 400, and losing a race with a concurrent add of the same item is a 409. Requires user authentication.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -12636,23 +12656,27 @@
 									"itemSlug": {
 										"type": "string",
 										"minLength": 1,
+										"maxLength": 251,
 										"description": "Unique item slug identifier",
 										"example": "awesome-productivity-tool"
 									},
 									"itemName": {
 										"type": "string",
 										"minLength": 1,
+										"maxLength": 300,
 										"description": "Item display name",
 										"example": "Awesome Productivity Tool"
 									},
 									"itemIconUrl": {
 										"type": "string",
 										"format": "uri",
+										"maxLength": 2048,
 										"description": "Optional item icon URL",
 										"example": "https://example.com/icons/tool.png"
 									},
 									"itemCategory": {
 										"type": "string",
+										"maxLength": 200,
 										"description": "Optional item category",
 										"example": "productivity"
 									}
@@ -13830,9 +13854,9 @@
 												},
 												"metadata": {
 													"type": "object",
-													"description": "Checkout custom data, set from the session",
+													"description": "Checkout custom data, set from the session (keys as LemonSqueezy receives them)",
 													"properties": {
-														"userId": {
+														"user_id": {
 															"type": "string",
 															"example": "user_123abc"
 														},
@@ -13862,7 +13886,7 @@
 										"email": "user@example.com",
 										"variantId": "123456",
 										"metadata": {
-											"userId": "user_123abc",
+											"user_id": "user_123abc",
 											"email": "user@example.com",
 											"name": "John Doe"
 										}
@@ -20834,6 +20858,31 @@
 								}
 							}
 						}
+					},
+					"502": {
+						"description": "Fulfilment failed - a handler could not apply the verified event; Stripe redelivers it",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"received": {
+											"type": "boolean",
+											"example": false
+										},
+										"retry": {
+											"type": "boolean",
+											"example": true
+										}
+									},
+									"required": ["received", "retry"]
+								},
+								"example": {
+									"received": false,
+									"retry": true
+								}
+							}
+						}
 					}
 				},
 				"x-webhook-events": {
@@ -24186,6 +24235,26 @@
 							}
 						}
 					},
+					"403": {
+						"description": "The account is suspended or banned (the author may still delete the comment)",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Your account is currently suspended. You cannot perform this action."
+										}
+									}
+								}
+							}
+						}
+					},
 					"404": {
 						"description": "Comment not found or not authorized to update",
 						"content": {
@@ -24480,7 +24549,7 @@
 			"post": {
 				"tags": ["Item Votes"],
 				"summary": "Cast or update vote",
-				"description": "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one. Supports upvote ('up') and downvote ('down') types. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile.",
+				"description": "Casts a new vote or updates an existing vote for an item. If the user has already voted, the previous vote is replaced with the new one in a single statement, so two concurrent casts (a double click) leave exactly one vote. Supports upvote ('up') and downvote ('down') types. Requires user authentication, a public item (any other slug, a draft, pending or rejected item included, is a 404 `Item not found`) and a valid client profile. A malformed JSON body, a body that is not an object or a missing or unknown `type` is a 400.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -24573,7 +24642,7 @@
 						}
 					},
 					"400": {
-						"description": "Bad request - Invalid vote type",
+						"description": "Bad request - the body is not valid JSON (`Invalid JSON body`), or it is not an object or has a missing or unknown `type`",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -24586,6 +24655,20 @@
 										"error": {
 											"type": "string",
 											"example": "Invalid vote type. Must be 'up' or 'down'"
+										}
+									}
+								},
+								"examples": {
+									"invalid_json": {
+										"value": {
+											"success": false,
+											"error": "Invalid JSON body"
+										}
+									},
+									"invalid_type": {
+										"value": {
+											"success": false,
+											"error": "Invalid vote type. Must be 'up' or 'down'"
 										}
 									}
 								}
@@ -26101,6 +26184,8 @@
 											"subscription.created",
 											"subscription.updated",
 											"subscription.canceled",
+											"subscription.revoked",
+											"order.paid",
 											"invoice.paid",
 											"invoice.payment_failed"
 										],
@@ -27075,7 +27160,7 @@
 						"description": "Unauthorized"
 					},
 					"403": {
-						"description": "Forbidden - Not the owner"
+						"description": "Forbidden - Not the owner, or the account is suspended or banned"
 					},
 					"404": {
 						"description": "Item not found"
@@ -27338,6 +27423,9 @@
 					"401": {
 						"description": "Unauthorized - Authentication required"
 					},
+					"403": {
+						"description": "Forbidden - The account is suspended or banned"
+					},
 					"409": {
 						"description": "Conflict - A pending or approved item already uses this link (compared ignoring http/https, www, trailing slash, fragment and tracking parameters), or another request created an item with the same slug while this one was being saved"
 					},
@@ -27504,7 +27592,7 @@
 						"description": "Unauthorized"
 					},
 					"403": {
-						"description": "Forbidden - Not the owner"
+						"description": "Forbidden - Not the owner, or the account is suspended or banned"
 					},
 					"404": {
 						"description": "Item not found"
@@ -29125,7 +29213,7 @@
 			"post": {
 				"tags": ["Items"],
 				"summary": "Extract item metadata from URL",
-				"description": "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true).",
+				"description": "Secure proxy route that extracts item metadata (name, description, etc.) from a given URL using the Ever Works Platform API. This endpoint requires PLATFORM_API_URL to be configured. If not configured, returns a graceful response indicating the feature is disabled (featureDisabled: true). Only http and https URLs are accepted. Signing in is optional; calls are rate-limited per user when signed in (30 per minute, EXTRACT_RATE_LIMIT_AUTH) and per client IP otherwise (10 per minute, EXTRACT_RATE_LIMIT_ANON). The client IP is x-real-ip, else the first x-forwarded-for entry, so the anonymous limit holds only behind a proxy that sets x-real-ip to the address it sees (Vercel, ingress-nginx, the nginx sample in the deployment guide); without one, a caller can send a new value on each call. Each server process counts on its own.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -29136,13 +29224,15 @@
 									"url": {
 										"type": "string",
 										"format": "uri",
-										"description": "The URL to extract metadata from",
+										"description": "The URL to extract metadata from (http or https only)",
 										"example": "https://example.com/product"
 									},
 									"existingCategories": {
 										"type": "array",
+										"maxItems": 200,
 										"items": {
-											"type": "string"
+											"type": "string",
+											"maxLength": 100
 										},
 										"description": "Optional array of existing category names to help with categorization",
 										"example": ["Productivity", "Developer Tools"]
@@ -29209,7 +29299,7 @@
 						}
 					},
 					"400": {
-						"description": "Bad request - Invalid URL format or validation error",
+						"description": "Bad request - Invalid URL format, a scheme other than http or https, or another validation error",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -29222,6 +29312,34 @@
 										"error": {
 											"type": "string",
 											"example": "Invalid URL format"
+										}
+									}
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Rate limit reached; the Retry-After header gives the seconds to wait",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds until the rate-limit window resets",
+								"schema": {
+									"type": "integer"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"success": {
+											"type": "boolean",
+											"example": false
+										},
+										"error": {
+											"type": "string",
+											"example": "Too many extraction requests. Please try again later."
 										}
 									}
 								}
@@ -30179,7 +30297,7 @@
 			"post": {
 				"tags": ["Sponsor Ads - User"],
 				"summary": "Renew a sponsor ad",
-				"description": "Creates a checkout session to renew an active or expired sponsor ad. The sponsor ad must be owned by the authenticated user.",
+				"description": "Creates a checkout session (a new subscription) to renew an expired sponsor ad, or an active one that stores no subscription (approved without payment). An active ad that stores a subscription already renews through it every cycle, so it is refused with 409: a renewal would start a second subscription while the first keeps billing. The sponsor ad must be owned by the authenticated user.",
 				"security": [
 					{
 						"sessionAuth": []
@@ -30230,6 +30348,9 @@
 					},
 					"404": {
 						"description": "Sponsor ad not found"
+					},
+					"409": {
+						"description": "Conflict - The sponsor ad is active and already renews through its stored subscription"
 					},
 					"500": {
 						"description": "Internal server error"
@@ -31860,6 +31981,9 @@
 					"401": {
 						"description": "Unauthorized"
 					},
+					"403": {
+						"description": "The account is suspended or banned"
+					},
 					"500": {
 						"description": "Internal server error"
 					}
@@ -31895,6 +32019,9 @@
 					},
 					"401": {
 						"description": "Unauthorized"
+					},
+					"403": {
+						"description": "The account is suspended or banned"
 					},
 					"404": {
 						"description": "Project not found"
@@ -31968,6 +32095,9 @@
 					},
 					"401": {
 						"description": "Unauthorized"
+					},
+					"403": {
+						"description": "The account is suspended or banned"
 					}
 				}
 			}
@@ -32011,6 +32141,9 @@
 					},
 					"401": {
 						"description": "Unauthorized"
+					},
+					"403": {
+						"description": "The account is suspended or banned"
 					},
 					"500": {
 						"description": "Internal server error"

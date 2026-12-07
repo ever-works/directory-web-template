@@ -15,7 +15,8 @@ import { readGitHeadRevision } from './content-revision';
 import { getContentConfigPaths, mergeConfigObjects, PRIMARY_CONTENT_CONFIG_FILENAME } from './content-config-file';
 import { parseWorksPricingConfig } from './config/schemas/works-pricing.schema';
 import { unstable_cache } from 'next/cache';
-import { PaymentInterval, type PricingProvider } from './constants';
+import { DEFAULT_LOCALE, PaymentInterval, type PricingProvider } from './constants';
+import { isSupportedLocale } from './i18n/locale-names';
 import { CACHE_TAGS, CACHE_TTL as CONTENT_CACHE_TTL, DATA_CACHE_MAX_ITEMS } from './cache-config';
 import { Collection } from '@/types/collection';
 import type { ComparisonData, ComparisonDetail, ComparisonDimension } from '@/types/comparison';
@@ -2425,6 +2426,13 @@ export async function fetchHeroContent(source: string, locale: string = 'en'): P
 const canPersistListing = (itemCount: number): boolean => itemCount <= DATA_CACHE_MAX_ITEMS;
 
 export const getCachedItems = async (options: FetchOptions = {}) => {
+	// Some public API routes pass `lang` from the query string. A value outside LOCALES would key its own
+	// `directoryCache`, `fetchItemsCache` and Data Cache entries on every request, so it reads the
+	// default locale instead (T-3050). A call without `lang` keeps its options as they are.
+	if (options.lang !== undefined && !isSupportedLocale(options.lang)) {
+		options = { ...options, lang: DEFAULT_LOCALE };
+	}
+
 	if (!CONTENT_CACHE_ENABLED) {
 		return fetchItems(options);
 	}

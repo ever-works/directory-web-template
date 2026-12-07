@@ -36,7 +36,7 @@ test('the checkout ignores a client customPrice, planId, type, sponsorAdId and m
 		email: 'me@example.com',
 		variantId: 111,
 		dark: true,
-		metadata: { userId: 'user_1', email: 'me@example.com', name: 'Me' }
+		metadata: { user_id: 'user_1', email: 'me@example.com', name: 'Me' }
 	});
 	assert.ok(!('customPrice' in params), 'a client price must never reach LemonSqueezy');
 });
@@ -44,7 +44,7 @@ test('the checkout ignores a client customPrice, planId, type, sponsorAdId and m
 test('the session, not the body, names the buyer', async () => {
 	const buildLemonSqueezyCheckoutParams = await loadBuilder();
 	const params = buildLemonSqueezyCheckoutParams({ id: 'user_2', email: 'two@example.com' }, { variantId: 5 });
-	assert.deepEqual(params.metadata, { userId: 'user_2', email: 'two@example.com', name: undefined });
+	assert.deepEqual(params.metadata, { user_id: 'user_2', email: 'two@example.com', name: undefined });
 	assert.equal(params.dark, undefined);
 });
 

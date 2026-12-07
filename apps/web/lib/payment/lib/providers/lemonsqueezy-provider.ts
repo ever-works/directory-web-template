@@ -397,6 +397,8 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 				},
 				checkoutData: {
 					email: params.email,
+					// The SDK sends these keys in snake_case: callers write the ones the webhook reads that way
+					// (`lemonsqueezy-custom-data.ts`, T-3037).
 					custom: params.metadata ?? {},
 					variantQuantities: [
 						{
@@ -427,7 +429,7 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 
 	async createSubscription(params: CheckoutParams): Promise<SubscriptionInfo> {
 		try {
-			const { variantId, email, customPrice, metadata } = params;
+			const { variantId, email, customPrice, metadata, expiresAt } = params;
 
 			const finalProductId = variantId;
 			if (!finalProductId) {
@@ -452,8 +454,12 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 				},
 				checkoutData: {
 					email: email || '',
+					// The SDK sends these keys in snake_case: callers write the ones the webhook reads that way
+					// (`lemonsqueezy-custom-data.ts`, T-3037).
 					custom: metadata ?? {}
 				},
+				// A sponsor-ad renewal checkout expires (T-3035); left out, the checkout never does.
+				expiresAt,
 				preview: false,
 				testMode: process.env.NODE_ENV === 'development'
 			});
@@ -542,6 +548,27 @@ export class LemonSqueezyProvider implements PaymentProviderInterface {
 			userEmail: subscription.attributes.user_email ?? null,
 			storeId: subscription.attributes.store_id
 		};
+	}
+
+	/**
+	 * The variant a subscription of this store is billed on, for the webhook's sponsor-ad renewal
+	 * check (`lib/payment/lemonsqueezy-subscription-events.ts`): a subscription invoice carries none.
+	 * Returns `null` when LemonSqueezy has no such subscription or it belongs to another store, and
+	 * throws when LemonSqueezy cannot be asked, so the webhook retries instead of guessing.
+	 */
+	async getSubscriptionVariantId(subscriptionId: string): Promise<string | null> {
+		const { statusCode, data, error } = await getLemonSqueezySubscription(subscriptionId);
+		if (error) {
+			if (statusCode === 404) return null;
+			throw new Error(`Lemonsqueezy get subscription error: ${error.message || 'Unknown error'}`, {
+				cause: error
+			});
+		}
+		const attributes = data?.data?.attributes;
+		if (!attributes || attributes.store_id !== Number(this.storeId)) return null;
+		return attributes.variant_id === undefined || attributes.variant_id === null
+			? null
+			: String(attributes.variant_id);
 	}
 
 	/**

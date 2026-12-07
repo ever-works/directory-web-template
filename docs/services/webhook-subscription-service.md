@@ -86,6 +86,12 @@ interface WebhookProcessingResult {
   subscriptionId?: string;
   customer?: { customer_email?: string; customer_name?: string };
   error?: string;
+  /**
+   * Set on a failure of a plan write (the handleSubscription* handlers): false when a redelivery
+   * cannot fix it (the subscription row or user does not exist), true otherwise. Other failure
+   * results omit it; assertPlanWrite treats an omitted value as retryable.
+   */
+  retryable?: boolean;
   data?: any;
 }
 ```
@@ -246,14 +252,16 @@ Sanitizes metadata by stripping non-primitive values. Only allows strings, numbe
 | Create subscription | `queries.createSubscription()` | `subscriptions` |
 | Update subscription | `queries.updateSubscription()` | `subscriptions` |
 | Log change | `queries.logSubscriptionChange()` | `subscription_history` |
-| Find user by ID | `queries.getUserById()` | `users` |
-| Find user by email | `queries.getUserByEmail()` | `users` |
+| Find user by ID | `queries.getUserByIdStrict()` (throws a database error; `getUserById()` answers `null`) | `users` |
+| Find user by email | `queries.getUserByEmailStrict()` (throws a database error; `getUserByEmail()` answers `null`) | `users` |
 
 ## Error Handling
 
 - All handlers return structured `WebhookProcessingResult` objects with `success: boolean` and `error?: string`.
 - Errors are caught at the handler level, logged to console with descriptive prefixes, and returned as failure results.
-- User lookup failures in `findUserByCustomerData` are logged as warnings and return `null` rather than throwing.
+- A failure of a plan write handler (`handleSubscriptionCreated`, `Updated`, `Cancelled`, `PaymentSucceeded`, `PaymentFailed`, `TrialEnding`) carries `retryable`. It is `false` when the event names a subscription row (cancel, payment failed, trial ending) or a user (new subscription) that does not exist, and `true` for any other error, such as a database error. The other failure results (invalid data, an unhandled event type, `handlePaymentSucceeded`, `handlePaymentFailed`) omit it.
+- The Stripe dispatcher reads a plan write's result through `assertPlanWrite` (`lib/payment/relay-fulfilment.ts`): a retryable failure, or one that omits `retryable`, is answered `502` so Stripe redelivers the event; `retryable: false` is logged and acknowledged, and the handler returns before its email, since no plan row was stored. The failed-payment handler goes on: `handleSubscriptionPaymentFailed` looks the row up by `data.id`, which for a Stripe invoice is the invoice id, so its "not found" says nothing about the subscription (the billing issue opens only for a stored subscription).
+- `findUserByCustomerData` returns `null` (with a warning) only when no user matches. It uses `getUserByIdStrict` and `getUserByEmailStrict`, which throw a database error (`getUserById` and `getUserByEmail` log it and answer `null`), so a failed lookup is reported as retryable instead of as a missing user.
 - Validation failures in `validateWebhookData` log specific missing fields.
 - The service never throws uncaught exceptions -- all errors are captured and returned.
 

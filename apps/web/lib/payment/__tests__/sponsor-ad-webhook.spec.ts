@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
+import { renewalBillingUpdate, sponsorAdRenewalCheckoutDecision } from '../sponsor-ad-lifecycle';
+import { stopSponsorAdSubscription } from '../sponsor-ad-subscription';
+
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
@@ -18,10 +21,23 @@ import { test, type TestContext } from 'node:test';
  * These tests run the Stripe sponsor-ad webhook handlers (`lib/payment/sponsor-ad-webhook.ts`, the
  * ones `webhook-dispatch.ts` calls) against an in-memory sponsor-ad service. `webhook-dispatch.ts`
  * itself imports the database through `server-only` and cannot be loaded under `tsx --test`.
+ *
+ * T-2962. A renewal is bought through the site's CURRENT provider, which may not be the one the ad
+ * was first bought through. The Stripe renewal stored its subscription on the ad but left the ad's
+ * `paymentProvider` as it was ('lemonsqueezy', 'polar'), so the in-app cancel
+ * (`sponsor-ad-subscription.ts`, which asks the ad's stored provider) asked the old provider to
+ * cancel a Stripe subscription: the call failed, the ad stayed active and Stripe kept billing.
  */
 
-type Billing = { subscriptionId?: string | null; customerId?: string | null };
-type Ad = { id: string; status: string; subscriptionId: string | null; customerId: string | null };
+/** What a renewal hands the service: the real type, so the in-memory service writes what the real one does. */
+type Billing = Parameters<typeof renewalBillingUpdate>[1];
+type Ad = {
+	id: string;
+	status: string;
+	subscriptionId: string | null;
+	customerId: string | null;
+	paymentProvider: string;
+};
 type Data = Record<string, unknown>;
 
 interface Handlers {
@@ -46,7 +62,9 @@ const loadHandlers = async (service: ReturnType<typeof memoryService>['service']
 
 /**
  * The sponsor-ad service methods the handlers call, on one in-memory ad. Like the real service,
- * a renewal that names a subscription stores it (and its customer) on the ad.
+ * a renewal writes the billing fields `renewalBillingUpdate` returns: the subscription it names,
+ * its customer and its provider. A first-purchase subscription is attached only to an active ad
+ * that stores none, without touching its status.
  */
 function memoryService(initial: Ad) {
 	const ad: Ad = { ...initial };
@@ -60,6 +78,22 @@ function memoryService(initial: Ad) {
 			ad.status = 'pending';
 			return { ...ad };
 		},
+		// The repository's conditional UPDATE: no row changes (null) unless the ad is active and stores none.
+		async attachFirstPurchaseSubscription(
+			id: string,
+			subscriptionId: string,
+			customerId: string | undefined,
+			paymentProvider: string
+		) {
+			calls.push(['attachFirstPurchaseSubscription', id, subscriptionId, customerId, paymentProvider]);
+			// Like SponsorAdService: a blank subscription id is refused (thrown) before any write.
+			if (!subscriptionId?.trim()) throw new Error(`Cannot attach a blank subscription to sponsor ad ${id}`);
+			if (id !== ad.id || ad.status !== 'active' || ad.subscriptionId?.trim()) return null;
+			ad.subscriptionId = subscriptionId;
+			ad.customerId = customerId ?? ad.customerId;
+			ad.paymentProvider = paymentProvider;
+			return { ...ad };
+		},
 		async cancelSponsorAd(id: string, cancelReason?: string) {
 			calls.push(['cancelSponsorAd', id, cancelReason]);
 			ad.status = 'cancelled';
@@ -68,10 +102,7 @@ function memoryService(initial: Ad) {
 		async renewSponsorAd(id: string, billing?: Billing) {
 			calls.push(['renewSponsorAd', id, billing]);
 			ad.status = 'active';
-			if (billing?.subscriptionId) {
-				ad.subscriptionId = billing.subscriptionId;
-				ad.customerId = billing.customerId ?? ad.customerId;
-			}
+			Object.assign(ad, renewalBillingUpdate(ad.subscriptionId, billing).fields);
 			return { ...ad };
 		}
 	};
@@ -124,7 +155,8 @@ const renewedAd = (): Ad => ({
 	id: 'ad_1',
 	status: 'active',
 	subscriptionId: 'sub_renewal',
-	customerId: 'cus_renewal'
+	customerId: 'cus_renewal',
+	paymentProvider: 'stripe'
 });
 
 test('deleting the subscription a renewal replaced does not cancel the renewed ad', async (t) => {
@@ -168,7 +200,8 @@ test("a renewal subscription's paid invoice stores that subscription and its cus
 			id: 'ad_1',
 			status: 'expired',
 			subscriptionId: 'sub_first',
-			customerId: 'cus_first'
+			customerId: 'cus_first',
+			paymentProvider: 'stripe'
 		});
 		const handlers = await loadHandlers(service);
 
@@ -178,7 +211,13 @@ test("a renewal subscription's paid invoice stores that subscription and its cus
 
 		assert.deepEqual(
 			calls,
-			[['renewSponsorAd', 'ad_1', { subscriptionId: 'sub_renewal', customerId: 'cus_renewal' }]],
+			[
+				[
+					'renewSponsorAd',
+					'ad_1',
+					{ subscriptionId: 'sub_renewal', customerId: 'cus_renewal', paymentProvider: 'stripe' }
+				]
+			],
 			build.name
 		);
 		assert.equal(ad.subscriptionId, 'sub_renewal', build.name);
@@ -191,7 +230,8 @@ test("a first purchase's cycle invoice renews the ad without moving it to anothe
 		id: 'ad_1',
 		status: 'active',
 		subscriptionId: 'sub_first',
-		customerId: 'cus_first'
+		customerId: 'cus_first',
+		paymentProvider: 'stripe'
 	});
 	const handlers = await loadHandlers(service);
 
@@ -201,12 +241,69 @@ test("a first purchase's cycle invoice renews the ad without moving it to anothe
 	assert.equal(ad.subscriptionId, 'sub_first');
 });
 
+test("a Stripe renewal of an ad bought through LemonSqueezy stores 'stripe' as the ad's provider", async () => {
+	const { ad, calls, service } = memoryService({
+		id: 'ad_1',
+		status: 'expired',
+		subscriptionId: 'ls_sub_first',
+		customerId: 'ls_cus_first',
+		paymentProvider: 'lemonsqueezy'
+	});
+	const handlers = await loadHandlers(service);
+
+	// The site moved to Stripe; the owner renews, and the renewal subscription's first invoice is paid.
+	await handlers.handleSponsorAdRenewal(
+		invoice('sub_renewal', 'cus_renewal', 'sponsor_ad_renewal', 'subscription_create')
+	);
+
+	assert.deepEqual(calls, [
+		[
+			'renewSponsorAd',
+			'ad_1',
+			{ subscriptionId: 'sub_renewal', customerId: 'cus_renewal', paymentProvider: 'stripe' }
+		]
+	]);
+	assert.equal(ad.subscriptionId, 'sub_renewal');
+	assert.equal(ad.paymentProvider, 'stripe', 'the Stripe subscription is stored under the old provider');
+
+	// The in-app cancel now asks Stripe, the provider that bills the stored subscription.
+	const asked: string[][] = [];
+	await stopSponsorAdSubscription(ad, (provider) => ({
+		async cancelSubscription(subscriptionId: string) {
+			asked.push([provider, subscriptionId]);
+		}
+	}));
+	assert.deepEqual(asked, [['stripe', 'sub_renewal']]);
+});
+
+test("a first purchase's cycle invoice leaves the ad's provider as it was", async () => {
+	// 'lemonsqueezy' never pairs with a Stripe invoice: it shows the provider is not written at all.
+	for (const paymentProvider of ['stripe', 'lemonsqueezy']) {
+		const { ad, calls, service } = memoryService({
+			id: 'ad_1',
+			status: 'active',
+			subscriptionId: 'sub_first',
+			customerId: 'cus_first',
+			paymentProvider
+		});
+		const handlers = await loadHandlers(service);
+
+		await handlers.handleSponsorAdRenewal(invoice('sub_first', 'cus_first', 'sponsor_ad', 'subscription_cycle'));
+
+		assert.deepEqual(calls, [['renewSponsorAd', 'ad_1', undefined]], paymentProvider);
+		assert.equal(ad.paymentProvider, paymentProvider);
+		assert.equal(ad.subscriptionId, 'sub_first', paymentProvider);
+		assert.equal(ad.customerId, 'cus_first', paymentProvider);
+	}
+});
+
 test('expired, renewed with another card, then the first subscription is deleted: the ad stays active', async () => {
 	const { ad, calls, service } = memoryService({
 		id: 'ad_1',
 		status: 'expired',
 		subscriptionId: 'sub_first',
-		customerId: 'cus_first'
+		customerId: 'cus_first',
+		paymentProvider: 'stripe'
 	});
 	const handlers = await loadHandlers(service);
 
@@ -227,6 +324,172 @@ test('expired, renewed with another card, then the first subscription is deleted
 		calls.map(([name]) => name),
 		['renewSponsorAd', 'cancelSponsorAd']
 	);
+});
+
+// T-2970: an admin force-approves an ad that still awaits payment, and the owner then pays a checkout
+// opened before that. The subscription bills every cycle and its invoices renew the ad, but the
+// activation acknowledged it and stored nothing: Renew stayed on offer (a second subscription, so
+// the owner paid twice per cycle), and the in-app cancel stopped nothing.
+
+/** `customer.subscription.created` of a first purchase: the subscription object, with the checkout's metadata. */
+const subscriptionCreated = (subscriptionId: string, customerId: string): Data => ({
+	id: subscriptionId,
+	object: 'subscription',
+	status: 'active',
+	customer: customerId,
+	metadata: { type: 'sponsor_ad', sponsorAdId: 'ad_1', itemSlug: 'featured-tool' }
+});
+
+/** An ad an admin approved without payment (`approveSponsorAd(id, admin, true)`): active, no subscription. */
+const forceApprovedAd = (subscriptionId: string | null = null, customerId: string | null = null): Ad => ({
+	id: 'ad_1',
+	status: 'active',
+	subscriptionId,
+	customerId,
+	paymentProvider: 'stripe'
+});
+
+test('a first purchase paid after the admin approved the ad without payment stores its subscription on the ad', async () => {
+	for (const blank of [null, '', '   ']) {
+		const { ad, calls, service } = memoryService(forceApprovedAd(blank));
+		const handlers = await loadHandlers(service);
+		assert.equal(sponsorAdRenewalCheckoutDecision(ad), 'allow', 'precondition: Renew is offered');
+
+		await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+		assert.deepEqual(
+			calls,
+			[['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late', 'stripe']],
+			`stored subscription ${JSON.stringify(blank)}`
+		);
+		assert.equal(ad.status, 'active');
+		assert.equal(ad.subscriptionId, 'sub_late');
+		assert.equal(ad.customerId, 'cus_late');
+		// The subscription renews the ad, so a second one can no longer be bought.
+		assert.equal(sponsorAdRenewalCheckoutDecision(ad), 'renewed-by-subscription');
+	}
+});
+
+test('once stored, the in-app cancel stops that subscription', async () => {
+	const { ad, service } = memoryService(forceApprovedAd());
+	const handlers = await loadHandlers(service);
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+	const cancelled: string[] = [];
+	const provider = {
+		async cancelSubscription(subscriptionId: string) {
+			cancelled.push(subscriptionId);
+		}
+	};
+	assert.equal(await stopSponsorAdSubscription({ ...ad, paymentProvider: 'stripe' }, () => provider), 'cancelled');
+	assert.deepEqual(cancelled, ['sub_late']);
+});
+
+test('a duplicate delivery of that subscription changes nothing and is not retried', async () => {
+	const { ad, calls, service } = memoryService(forceApprovedAd());
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+	// Resolves (acknowledged): the ad already stores this subscription.
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+	assert.deepEqual(calls, [['attachFirstPurchaseSubscription', 'ad_1', 'sub_late', 'cus_late', 'stripe']]);
+	assert.equal(ad.status, 'active');
+	assert.equal(ad.subscriptionId, 'sub_late');
+	assert.equal(ad.customerId, 'cus_late');
+});
+
+test('an active ad that stores another subscription keeps it, and both ids are logged', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(forceApprovedAd('sub_first', 'cus_first'));
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_second', 'cus_second'));
+
+	assert.deepEqual(calls, [], 'the stored subscription was overwritten');
+	assert.equal(ad.subscriptionId, 'sub_first');
+	assert.equal(ad.customerId, 'cus_first');
+	assert.ok(
+		lines.some((line) => line.includes('sub_first') && line.includes('sub_second')),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
+test('the attach stores stripe as the provider, so the in-app cancel asks Stripe even for an ad created under another', async () => {
+	// The ad row was created while the site used LemonSqueezy; the checkout the owner paid ran through Stripe.
+	const { ad, service } = memoryService({ ...forceApprovedAd(), paymentProvider: 'lemonsqueezy' });
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late'));
+
+	assert.equal(ad.paymentProvider, 'stripe');
+	const asked: string[] = [];
+	const outcome = await stopSponsorAdSubscription(ad, (provider) => {
+		asked.push(provider);
+		return { async cancelSubscription() {} };
+	});
+	assert.equal(outcome, 'cancelled');
+	assert.deepEqual(asked, ['stripe']);
+});
+
+test('of two deliveries that both read the ad before either writes, the second does not overwrite the first', async (t) => {
+	const lines = captureConsole(t);
+	const { ad, calls, service } = memoryService(forceApprovedAd());
+	// Both reads return the ad as it was before either write, as two concurrent webhook requests can.
+	let reads = 0;
+	let releaseReads!: () => void;
+	const bothRead = new Promise<void>((resolve) => (releaseReads = resolve));
+	const racing = {
+		...service,
+		async getSponsorAdById(id: string) {
+			const snapshot = await service.getSponsorAdById(id);
+			reads += 1;
+			if (reads === 2) releaseReads();
+			if (reads <= 2) await bothRead;
+			return snapshot;
+		}
+	};
+	const handlers = await loadHandlers(racing);
+
+	// Both resolve: the second is acknowledged, not retried (a retry would meet the same ad).
+	await Promise.all([
+		handlers.handleSponsorAdActivation(subscriptionCreated('sub_a', 'cus_a')),
+		handlers.handleSponsorAdActivation(subscriptionCreated('sub_b', 'cus_b'))
+	]);
+
+	assert.equal(calls.length, 2, 'both deliveries tried to attach');
+	const [winner, loser] = calls.map((call) => call[2] as string);
+	assert.equal(ad.subscriptionId, winner, 'the second write replaced the first subscription');
+	assert.equal(ad.customerId, winner === 'sub_a' ? 'cus_a' : 'cus_b');
+	assert.ok(
+		lines.some((line) => line.includes(winner) && line.includes(loser)),
+		`the acknowledgement does not name both subscriptions:\n${lines.join('\n')}`
+	);
+});
+
+test('an attach that changes no row while the re-read ad still takes it is retried', async () => {
+	const { ad, service } = memoryService(forceApprovedAd());
+	const failing = { ...service, attachFirstPurchaseSubscription: async () => null };
+	const handlers = await loadHandlers(failing);
+
+	await assert.rejects(handlers.handleSponsorAdActivation(subscriptionCreated('sub_late', 'cus_late')));
+	assert.equal(ad.subscriptionId, null);
+});
+
+test('a first purchase of an ad awaiting payment still confirms the payment', async () => {
+	const { ad, calls, service } = memoryService({
+		id: 'ad_1',
+		status: 'pending_payment',
+		subscriptionId: null,
+		customerId: null,
+		paymentProvider: 'stripe'
+	});
+	const handlers = await loadHandlers(service);
+
+	await handlers.handleSponsorAdActivation(subscriptionCreated('sub_first', 'cus_first'));
+
+	assert.deepEqual(calls, [['confirmPayment', 'ad_1', 'sub_first', 'cus_first']]);
+	assert.equal(ad.status, 'pending');
 });
 
 test('webhook-dispatch runs these handlers with the sponsor-ad service', () => {

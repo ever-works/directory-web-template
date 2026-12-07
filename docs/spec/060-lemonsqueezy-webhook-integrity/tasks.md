@@ -29,3 +29,6 @@ sidebar_label: 060 Tasks
 - [x] **T-010** Verified-email user fallback (R14) and acknowledged payment failure for a missing row (R15);
   `lemonsqueezy-webhook-followups.spec.ts`.
 - [ ] **T-011** Persisted event ids for cross-pod de-duplication (Q-060a, needs a migration).
+- [x] **T-012** Custom-data keys as the SDK delivers them (R19, T-3037): writers use `user_id`, `sponsor_ad_id`,
+  `item_slug`, `is_renewal`; readers go through `lemonSqueezyCustomField` (`lemonsqueezy-custom-data.ts`);
+  `lemonsqueezy-custom-data-roundtrip.spec.ts` and `lemonsqueezy-custom-data.spec.ts`.

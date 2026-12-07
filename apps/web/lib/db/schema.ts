@@ -977,6 +977,9 @@ export const sponsorAds = pgTable(
 		paymentProvider: text('payment_provider').notNull(),
 		subscriptionId: text('subscription_id'),
 		customerId: text('customer_id'),
+		// The payment (Stripe invoice, Polar order, LemonSqueezy subscription invoice) whose renewal
+		// the ad applied last: a redelivery of it does not extend the ad again (T-2972).
+		lastRenewalPaymentId: text('last_renewal_payment_id'),
 
 		// Subscription period
 		startDate: timestamp('start_date', { mode: 'date' }),

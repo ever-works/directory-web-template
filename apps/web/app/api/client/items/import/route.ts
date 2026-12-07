@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireClientAuth } from '@/lib/utils/client-auth';
+import { blockedAccountResponse } from '@/lib/utils/blocked-account';
 import { ItemImportService } from '@/lib/services/item-import.service';
 import { safeErrorResponse } from '@/lib/utils/api-error';
 import type { ImportRowValidation } from '@/lib/types/item-import-export';
@@ -22,6 +23,10 @@ export async function POST(request: NextRequest) {
 		if (!authResult.success) return authResult.response;
 
 		const { userId } = authResult;
+
+		// A suspended or banned account may not import items (T-3048)
+		const blocked = await blockedAccountResponse(userId);
+		if (blocked) return blocked;
 
 		const body = (await request.json()) as ClientImportRequestBody;
 

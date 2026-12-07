@@ -110,6 +110,7 @@ Spec 020 inverts the model:
 | #786  | `shared-card/index.tsx`                                        | Header "Showing X of Y" reads `props.total` (catalogue) and `items.length` (page slice) correctly.            |
 | #792  | `categories-list.tsx`, `categories-section.tsx`, `active-filters.tsx` | `slugify`-aware category-selection compare so the URL round-trip ("Practices" → "practices") doesn't break `isActive` or chip lookup. |
 | #798  | `useFilterURLSync`, `useFilterState`, `FilterURLParser`        | `?sort=` URL sync (was a bare `useState` no-op); locale-aware card click handlers; `LocaleCookieRedirect` `sessionStorage` loop guard. |
+| #1270 | `/api/items/listing`, `getCachedItems` (`lib/content.ts`)      | `?lang=` outside `LOCALES` reads `DEFAULT_LOCALE`, so unknown values add no cache entries of their own (T-3050). |
 
 ## 5. Trade-offs and rejected options
 
@@ -142,6 +143,11 @@ Spec 020 inverts the model:
   Ctrl/Cmd/Shift+click adds.
 - [x] Visual `aria-pressed` state of category buttons stays in sync
   with the URL through mixed-case IDs.
+- [x] `GET /api/items/listing?lang=` passes a locale to the content
+  layer only when it is in `LOCALES`, and reads `DEFAULT_LOCALE`
+  otherwise, so `?lang=a1`, `?lang=a2`, ... add no cache entries of
+  their own; `getCachedItems` maps an unknown `lang` the same way for
+  every other caller (T-3050).
 
 ## 7. Test plan
 
