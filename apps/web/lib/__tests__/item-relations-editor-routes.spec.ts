@@ -8,7 +8,8 @@ import { beforeEach, describe, it } from 'node:test';
  * Spec 071: the submit route and the admin create and update routes take the relations an editor
  * sends, check them against the published items with the renderer's rules, and answer 400 before
  * anything is written when one cannot be shown. An admin update keeps the entries the editor did
- * not show, and an unchanged list leaves the stored value as it is.
+ * not show, and an unchanged list leaves the stored value as it is. The admin picker reads the
+ * published items from GET /api/items/relation-targets.
  *
  * The real route modules and the real client repository are loaded with `next/server`, the auth
  * guards, the item repository, the payment, location, settings and activity-feed modules and the
@@ -121,6 +122,7 @@ loader._load = function (this: unknown, request: string, parent?: { filename?: s
 const clientItemsRoute = require('../../app/api/client/items/route') as { POST: Handler };
 const adminItemsRoute = require('../../app/api/admin/items/route') as { POST: Handler };
 const adminItemRoute = require('../../app/api/admin/items/[id]/route') as { PUT: Handler };
+const relationTargetsRoute = require('../../app/api/items/relation-targets/route') as { GET: Handler };
 loader._load = originalLoad;
 
 const jsonRequest = (method: string, url: string, payload: unknown) =>
@@ -251,5 +253,19 @@ describe('PUT /api/admin/items/[id] with relations', () => {
 		assert.equal(response.status, 200);
 		assert.equal('relations' in state.updated[0], false);
 		assert.deepEqual(state.items.get('flowpilot')?.relations, stored);
+	});
+});
+
+describe('GET /api/items/relation-targets', () => {
+	it('lists the published items by name, with their slug and name only', async () => {
+		const response = await relationTargetsRoute.GET(new Request('http://localhost/api/items/relation-targets?lang=fr'));
+		assert.equal(response.status, 200);
+		assert.match(response.headers.get('cache-control') ?? '', /^public, /);
+		const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+		assert.deepEqual(body.items, [
+			{ slug: 'acme-chat', name: 'acme-chat' },
+			{ slug: 'Relaybox', name: 'Relaybox' },
+			{ slug: 'taskmill', name: 'taskmill' }
+		]);
 	});
 });

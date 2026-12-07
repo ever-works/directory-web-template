@@ -92,6 +92,12 @@ export type RelationEditResult =
 
 export type RelationAddResult = { ok: true; relation: EditedRelation } | { ok: false; code: RelationEditErrorCode };
 
+/** An item an editor's picker offers: what it stores and what it shows. */
+export interface RelationTargetOption {
+	slug: string;
+	name: string;
+}
+
 const ITEM_ENTRY_KEYS: ReadonlySet<string> = new Set(['type', 'item']);
 const OUTSIDE_ENTRY_KEYS: ReadonlySet<string> = new Set(['type', 'name', 'url']);
 
@@ -356,6 +362,25 @@ export function checkEditedRelations(
 	}
 	relations.push(...split.kept);
 	return { ok: true, changed: true, relations };
+}
+
+/** Item YAML is not validated: an unquoted `name: 1984` is a number, and a missing name reads as the slug. */
+function optionName(name: unknown, slug: string): string {
+	if (typeof name === 'string' && name.trim()) return name.trim();
+	if (typeof name === 'number' && Number.isFinite(name)) return String(name);
+	return slug;
+}
+
+/** The picker's options: one per item with a slug, by name. */
+export function toRelationTargetOptions(
+	items: ReadonlyArray<{ slug?: unknown; name?: unknown }>
+): RelationTargetOption[] {
+	const options: RelationTargetOption[] = [];
+	for (const item of items) {
+		if (typeof item.slug !== 'string' || !item.slug) continue;
+		options.push({ slug: item.slug, name: optionName(item.name, item.slug) });
+	}
+	return options.sort((left, right) => left.name.localeCompare(right.name));
 }
 
 const ERROR_MESSAGES: Record<RelationEditErrorCode, string> = {

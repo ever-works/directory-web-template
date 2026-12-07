@@ -9,6 +9,7 @@ import {
 	createRelationItemLookup,
 	relationEditErrorMessage,
 	splitStoredRelations,
+	toRelationTargetOptions,
 	type RelationEditContext
 } from '../item-relations-edit';
 
@@ -251,5 +252,23 @@ describe('relationEditErrorMessage', () => {
 			'relations[2]: The website of a relation must be an http or https URL'
 		);
 		assert.equal(relationEditErrorMessage({ code: 'NOT_A_LIST' }), 'relations must be a list');
+	});
+});
+
+describe('toRelationTargetOptions', () => {
+	it('gives every item with a slug its name, by name', () => {
+		const options = toRelationTargetOptions([
+			{ slug: 'taskmill', name: ' Taskmill ' },
+			{ slug: 'year-tool', name: 1984 },
+			{ slug: 'nameless' },
+			{ name: 'No slug' },
+			{ slug: 'acme-chat', name: 'Acme Chat' }
+		]);
+		assert.deepEqual(options, [
+			{ slug: 'year-tool', name: '1984' },
+			{ slug: 'acme-chat', name: 'Acme Chat' },
+			{ slug: 'nameless', name: 'nameless' },
+			{ slug: 'taskmill', name: 'Taskmill' }
+		]);
 	});
 });
