@@ -90,8 +90,14 @@ function harness(ads: Record<string, SponsorAdRecord> = {}, options: HarnessOpti
 				sponsorCalls.push(['confirmPayment', id, subscriptionId, customerId]);
 				return ads[id];
 			},
-			cancelSponsorAd: async (id: string, reason?: string) => {
-				sponsorCalls.push(['cancelSponsorAd', id, reason]);
+			// The options name the subscription the cancel was decided on; the service writes only while
+			// the ad still stores it (T-2972), so they are recorded with the call.
+			cancelSponsorAd: async (
+				id: string,
+				reason?: string,
+				options?: { expectedSubscriptionId?: string | null }
+			) => {
+				sponsorCalls.push(['cancelSponsorAd', id, reason, options]);
 				return ads[id];
 			},
 			renewSponsorAd: async (id: string, renewal?: SponsorAdRenewalBilling, paymentId?: string | null) => {
@@ -280,7 +286,9 @@ test('a cancellation cancels only the sponsor ad bound to that subscription', as
 	const ads = { ad_1: { id: 'ad_1', status: 'active', interval: 'weekly', subscriptionId: '42' } };
 	const bound = harness(ads);
 	await bound.events.cancelled(subscription(SPONSOR_WEEKLY_VARIANT, { type: 'sponsor_ad', sponsorAdId: 'ad_1' }));
-	assert.deepEqual(bound.sponsorCalls, [['cancelSponsorAd', 'ad_1', 'LemonSqueezy subscription cancelled']]);
+	assert.deepEqual(bound.sponsorCalls, [
+		['cancelSponsorAd', 'ad_1', 'LemonSqueezy subscription cancelled', { expectedSubscriptionId: '42' }]
+	]);
 	assert.deepEqual(bound.planCalls, []);
 
 	// Someone else's subscription naming ad_1 cannot cancel it.
@@ -687,7 +695,13 @@ test('a paid LemonSqueezy renewal extends the ad and stores the new subscription
 
 		// And cancelling the renewal subscription in LemonSqueezy ends the ad.
 		assert.equal(await events.cancelled(renewalSubscription()), true);
-		assert.deepEqual(sponsorCalls.at(-1), ['cancelSponsorAd', 'ad_1', 'LemonSqueezy subscription cancelled']);
+		// Bound to the renewal subscription, so it cannot overwrite a subscription stored after it.
+		assert.deepEqual(sponsorCalls.at(-1), [
+			'cancelSponsorAd',
+			'ad_1',
+			'LemonSqueezy subscription cancelled',
+			{ expectedSubscriptionId: RENEWAL_SUBSCRIPTION }
+		]);
 		assert.deepEqual(planCalls, []);
 	}
 });
@@ -1020,5 +1034,15 @@ test('the webhook route reads the variant of a renewal invoice off its subscript
 	assert.ok(
 		storeCheck >= 0 && storeCheck < method.indexOf('variant_id'),
 		'a subscription of another store must not count'
+	);
+	// A variant that cannot be read must throw (the event answers 503 and LemonSqueezy retries it, see the
+	// test above), never resolve null, which hands the invoice to the plan path. Only a 404, LemonSqueezy
+	// saying this store has no such subscription, is null (cubic on #1277).
+	const notFound = method.indexOf('if (statusCode === 404) return null;');
+	const thrown = method.indexOf('throw new Error(');
+	assert.ok(notFound >= 0, 'only a 404 may read as "no such subscription"');
+	assert.ok(
+		thrown > notFound && thrown < storeCheck,
+		'a failed read other than a 404 must throw, so the renewal retries'
 	);
 });
