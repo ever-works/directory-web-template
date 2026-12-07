@@ -315,7 +315,15 @@ export function MultiStepItemForm({
   }, [itemRelations]);
 
   const itemSlug = formData.basicInfo.slug;
-  const itemSlugs = useMemo(() => [itemSlug], [itemSlug]);
+  const storedSlug = item?.slug;
+  const itemSlugs = useMemo(() => {
+    // An item renamed in this editor still has its stored slug until the save, so both are itself
+    const slugs = [itemSlug];
+    if (storedSlug) {
+      slugs.push(storedSlug);
+    }
+    return slugs;
+  }, [itemSlug, storedSlug]);
 
   const canGoNext = stepValidation[currentStep];
   const canGoPrevious = !isFirstStep && !isLoading;

@@ -70,10 +70,18 @@ describe('admin item editor', () => {
 		assert.match(form, /relations: splitStoredRelations\(item\?\.relations\)\.edited/);
 		assert.match(form, /relations: splitStoredRelations\(item\.relations\)\.edited/);
 		assert.match(form, /keptCount: split\.kept\.length, unreadable: split\.unreadable/);
-		assert.match(form, /useMemo\(\(\) => \[itemSlug\], \[itemSlug\]\)/);
 		assert.match(form, /itemSlugs=\{itemSlugs\}\s*storedRelations=\{storedRelations\}/);
 		const step = read('components/admin/items/form-steps/classification-step.tsx');
 		assert.match(step, /selfSlugs=\{itemSlugs\}/);
+	});
+
+	it('treats the stored slug and the slug being typed as the item itself', () => {
+		const form = read('components/admin/items/multi-step-item-form.tsx');
+		const memo = form.slice(form.indexOf('const itemSlugs = useMemo'), form.indexOf('[itemSlug, storedSlug]);'));
+		assert.match(form, /const itemSlug = formData\.basicInfo\.slug;/);
+		assert.match(form, /const storedSlug = item\?\.slug;/);
+		assert.match(memo, /const slugs = \[itemSlug\];/);
+		assert.match(memo, /if \(storedSlug\) \{\s*slugs\.push\(storedSlug\);\s*\}/);
 	});
 
 	it('sends the relations on a create, and on an edit only when the editor changed them', () => {
