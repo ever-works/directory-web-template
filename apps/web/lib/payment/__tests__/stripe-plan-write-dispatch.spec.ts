@@ -394,8 +394,8 @@ describe('dispatchWebhookEvent: plan subscription writes (real WebhookSubscripti
 		assert.deepEqual(answer, { status: 200, body: { received: true } });
 		assert.deepEqual(db.writes, []);
 		assert.deepEqual(billingIssues, []);
-		// The plan write looks the row up by the invoice id, so its "not found" cannot tell a stored
-		// subscription from a missing one; the payment did fail, so the customer still hears of it.
+		// No row is stored for `sub_unknown`, so the plan write answers "not found" and is acknowledged;
+		// the payment did fail, so the customer still hears of it (review of #1278).
 		assert.deepEqual(emails, ['subscription payment failed']);
 	});
 
@@ -411,8 +411,7 @@ describe('dispatchWebhookEvent: plan subscription writes (real WebhookSubscripti
 	});
 
 	it('opens the billing issue and sends the email for a failed payment of a stored subscription', async () => {
-		// The plan write misses this row (it looks up the invoice id, `in_7`); the billing issue and the
-		// email must not depend on it.
+		// The plan write finds this row by the invoice's subscription, not by the invoice id `in_7` (#1285).
 		db.rows.set('sub_7', { id: 'row_sub_7', status: 'active', planId: 'standard', subscriptionId: 'sub_7' });
 		const answer = await quiet(() =>
 			deliver(
@@ -425,6 +424,7 @@ describe('dispatchWebhookEvent: plan subscription writes (real WebhookSubscripti
 			)
 		);
 		assert.deepEqual(answer, { status: 200, body: { received: true } });
+		assert.deepEqual(db.writes, ['update sub_7']);
 		assert.deepEqual(billingIssues, ['sub_7']);
 		assert.deepEqual(emails, ['subscription payment failed']);
 	});

@@ -328,7 +328,9 @@ test('the shared service skips a missing row only when asked, so the other provi
 	);
 	// Still a failure for the other providers; the class marks it `retryable: false`, so the Stripe
 	// dispatcher acknowledges it instead of asking for a redelivery that would meet the same answer.
-	assert.ok(body.includes('throw new WebhookTargetMissingError(`Subscription not found: ${data.subscriptionId}`)'));
+	assert.ok(
+		body.includes('throw new WebhookTargetMissingError(`Subscription not found: ${providerSubscriptionId}`)')
+	);
 
 	// The email fallback is LemonSqueezy's: the shared service must not look a user up by email on its own.
 	const created = source.slice(
