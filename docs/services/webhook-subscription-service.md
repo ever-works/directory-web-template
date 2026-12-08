@@ -125,7 +125,7 @@ The row is keyed on the payload's own `id`, the subscription id of a subscriptio
 **Behavior:**
 1. Formats raw data using `formatData`
 2. Checks for existing subscription (prevents duplicates)
-3. Resolves user via `findUserByCustomerData`
+3. Checks that the metadata `userId` names a user that exists (`userExists`); the customer email is never looked up ([spec 060](../spec/060-lemonsqueezy-webhook-integrity/spec.md) R14). Otherwise nothing is inserted and the event is acknowledged (`WebhookTargetMissingError`, `retryable: false`), except a paid invoice (a caller that passes `providerSubscriptionId`) whose subscription's metadata (`extractSubscriptionMetadataUserId`) names an existing user: it fails as retryable (`SubscriptionRowPendingError`), so it is redelivered until its subscription event stores the row ([spec 071](../spec/071-failed-payment-subscription-row/spec.md) R10, #1294)
 4. Creates subscription with `PENDING` status mapped from provider status
 5. Logs to subscription history
 6. Returns created subscription
@@ -210,12 +210,9 @@ Main entry point that routes webhook events to the appropriate handler based on 
 
 ### Private Methods
 
-#### `findUserByCustomerData(response: any): Promise<string | null>`
+#### `userExists(userId: unknown): Promise<boolean>`
 
-Resolves a user ID from webhook data using a priority chain:
-1. Direct `userId` field
-2. `metadata.userId`
-3. `customer_email` lookup
+Whether a user id taken from webhook metadata names a user that exists (`getUserByIdStrict`). A created row's owner is only ever the user the payload's metadata `userId` names; a paid invoice's subscription metadata user decides only whether the invoice waits for the subscription event. The customer email is never looked up: the buyer sets it, and a match by email is the LemonSqueezy webhook's alone, for a verified address, which passes the user it found as `metadata.userId` (spec 060 R14). It replaced `findUserByCustomerData` (#1294), which also looked the email up, only to decide whether to attempt an insert the NOT NULL `userId` column then refused.
 
 ---
 
@@ -268,15 +265,14 @@ Sanitizes metadata by stripping non-primitive values. Only allows strings, numbe
 | Change the status a failed payment decided, only while the row holds the status read | `queries.updateSubscriptionIfStatus()` | `subscriptions` |
 | Log change | `queries.logSubscriptionChange()` | `subscription_history` |
 | Find user by ID | `queries.getUserByIdStrict()` (throws a database error; `getUserById()` answers `null`) | `users` |
-| Find user by email | `queries.getUserByEmailStrict()` (throws a database error; `getUserByEmail()` answers `null`) | `users` |
 
 ## Error Handling
 
 - All handlers return structured `WebhookProcessingResult` objects with `success: boolean` and `error?: string`.
 - Errors are caught at the handler level, logged to console with descriptive prefixes, and returned as failure results.
-- A failure of a plan write handler (`handleSubscriptionCreated`, `Updated`, `Cancelled`, `PaymentSucceeded`, `PaymentFailed`, `TrialEnding`) carries `retryable`. It is `false` when the event names a subscription row (cancel, payment failed, trial ending) or a user (new subscription) that does not exist, and `true` for any other error, such as a database error. The other failure results (invalid data, an unhandled event type, `handlePaymentSucceeded`, `handlePaymentFailed`) omit it.
+- A failure of a plan write handler (`handleSubscriptionCreated`, `Updated`, `Cancelled`, `PaymentSucceeded`, `PaymentFailed`, `TrialEnding`) carries `retryable`. It is `false` when the event names a subscription row (cancel, payment failed, trial ending) or a user (new subscription) that does not exist, and `true` for any other error, such as a database error, or a paid invoice whose subscription row has not been stored yet while its subscription's metadata names an existing user (`SubscriptionRowPendingError`, spec 071 R10). The other failure results (invalid data, an unhandled event type, `handlePaymentSucceeded`, `handlePaymentFailed`) omit it.
 - The Stripe dispatcher reads a plan write's result through `assertPlanWrite` (`lib/payment/relay-fulfilment.ts`): a retryable failure, or one that omits `retryable`, is answered `502` so Stripe redelivers the event; `retryable: false` is logged and acknowledged, and the handler returns before its email, since no plan row was stored. The failed-payment handler goes on: the customer's payment did fail whether or not a row is stored (the invoice names no subscription, or its subscription event was not stored yet), so the email is still sent, and the billing issue opens only for a stored subscription.
-- `findUserByCustomerData` returns `null` (with a warning) only when no user matches. It uses `getUserByIdStrict` and `getUserByEmailStrict`, which throw a database error (`getUserById` and `getUserByEmail` log it and answer `null`), so a failed lookup is reported as retryable instead of as a missing user.
+- `userExists` returns `false` (with a warning) only when no user matches. It uses `getUserByIdStrict`, which throws a database error (`getUserById` logs it and answers `null`), so a failed lookup is reported as retryable instead of as a missing user.
 - Validation failures in `validateWebhookData` log specific missing fields.
 - The service never throws uncaught exceptions -- all errors are captured and returned.
 

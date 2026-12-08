@@ -1413,6 +1413,25 @@ confirm, override, or refine.
 - **Owner.** Maintainers.
 - **Status.** open
 
+### Q-071e The user id on a Stripe invoice's subscription details
+
+- **Context.** A paid Stripe invoice whose subscription has no row creates one only when the invoice's own
+  `metadata.userId` names a user (spec 071 R10). The checkout writes the user id on the subscription, and
+  Stripe copies it to the invoice's `parent.subscription_details.metadata` (`subscription_details.metadata`
+  before 2025-03-31), which the service reads only to decide whether the subscription event will store the
+  row: when that user exists, the invoice is answered 502 and redelivered until `customer.subscription.created`
+  stores the row; otherwise it is acknowledged (#1294). That id is written by this site's server, not by the
+  buyer, so it could also be trusted as the owner.
+- **Options.**
+  - Leave it (current): the redelivery stores the invoice once the subscription event has stored the row,
+    with the plan of the paid price (`withPlanOfPaidStripePrice`), which only the subscription event applies.
+  - Take the subscription details' `userId` (and `planId`) as the owner, so the invoice creates the row
+    itself; the plan would then come from metadata, not from the paid price.
+- **Default.** **Leave it**: no event is lost, the row gets the plan of the paid price, and the delay is
+  Stripe's first retry.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ## How to add a question
 
 1. Pick the next available `Q-NNN…` id under the relevant spec.

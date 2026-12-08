@@ -71,7 +71,10 @@ export interface DirectoryInput {
 	comparisonsCount: number;
 	dataRepository?: string | null;
 	submitUrl?: string | null;
-	/** False on a deployment that serves no `/mcp` (the full template always does). */
+	/**
+	 * False on a deployment with no server runtime: it then serves no `/mcp`, `/a2a` or
+	 * `/.well-known/search` (the full template always does).
+	 */
 	mcpEnabled?: boolean;
 }
 
@@ -379,7 +382,10 @@ export function buildDirectoryInfo(
 			llms: `${base}/llms.txt`,
 			llms_full: `${base}/llms-full.txt`,
 			sitemap: `${base}/sitemap.xml`,
-			mcp: mcpEnabled ? `${base}/mcp` : null
+			mcp: mcpEnabled ? `${base}/mcp` : null,
+			a2a: mcpEnabled ? `${base}/a2a` : null,
+			agent_card: mcpEnabled ? `${base}/.well-known/agent-card.json` : null,
+			search: mcpEnabled ? `${base}/.well-known/search?q={query}` : null
 		},
 		generator: AGENT_ACCESS_GENERATOR
 	};

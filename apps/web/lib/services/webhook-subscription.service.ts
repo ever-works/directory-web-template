@@ -14,7 +14,11 @@ import {
 import { PaymentPlan, PaymentProvider } from '@/lib/constants';
 import { convertCentsToDecimal, convertNumberToDate, WebhookEventType } from '@/lib/payment/types/payment-types';
 import { toStoredAmount, updatedSubscriptionAmount } from '@/lib/payment/stored-amount';
-import { extractProviderSubscriptionId, readField } from '@/lib/payment/stripe-payload-refs';
+import {
+	extractProviderSubscriptionId,
+	extractSubscriptionMetadataUserId,
+	readField
+} from '@/lib/payment/stripe-payload-refs';
 
 /**
  * The raw (pre-`formatData`) layout the service reads, for providers that adapt their events to it
@@ -161,11 +165,12 @@ export interface WebhookProcessingResult {
 	/**
 	 * Set on a failure of a plan subscription write (the `handleSubscription*` handlers). `false` when
 	 * no redelivery of the event can fix it: the subscription row or the user the write needs does not
-	 * exist (`WebhookTargetMissingError`). `true` for any other failure (a database error), which a
-	 * redelivery can fix. The Stripe dispatcher answers 502 for a retryable failure and acknowledges the
-	 * other (`assertPlanWrite`, `lib/payment/relay-fulfilment.ts`). Other failure results (invalid data,
-	 * an unhandled event type, `handlePaymentSucceeded`, `handlePaymentFailed`) omit it, and
-	 * `assertPlanWrite` treats an omitted value as retryable.
+	 * exist (`WebhookTargetMissingError`). `true` for any other failure, which a redelivery can fix: a
+	 * database error, or a paid invoice whose subscription row its subscription event has not stored yet
+	 * (`SubscriptionRowPendingError`). The Stripe dispatcher answers 502 for a retryable failure and
+	 * acknowledges the other (`assertPlanWrite`, `lib/payment/relay-fulfilment.ts`). Other failure
+	 * results (invalid data, an unhandled event type, `handlePaymentSucceeded`, `handlePaymentFailed`)
+	 * omit it, and `assertPlanWrite` treats an omitted value as retryable.
 	 */
 	retryable?: boolean;
 	data?: any;
@@ -177,6 +182,17 @@ export interface WebhookProcessingResult {
  * `retryable: false`.
  */
 class WebhookTargetMissingError extends Error {}
+
+/**
+ * A paid invoice names a subscription that has no row yet, and the invoice's own metadata names no user
+ * that exists, so it cannot create the row; but the subscription's metadata, which the invoice carries
+ * in its subscription details, names a user of this site (the user id the checkout wrote), so the
+ * subscription event (Stripe's `customer.subscription.created`) will store the row. Reported as
+ * `retryable: true`: the provider redelivers the invoice, and a redelivery after the subscription event
+ * finds the row and updates it (spec 071 R8, R10). Only the Stripe dispatcher reads `retryable`; the
+ * LemonSqueezy webhook redelivers every failure, and Polar and Solidgate do not read the result.
+ */
+class SubscriptionRowPendingError extends Error {}
 
 /** The failure result every handler returns from its catch block. */
 function failure(message: string, error: unknown): WebhookProcessingResult {
@@ -239,6 +255,17 @@ export class WebhookSubscriptionService {
 	 * id. A caller that holds another object (a paid invoice, whose `id` is the invoice id) passes
 	 * `providerSubscriptionId`, the subscription that object names, and the row is checked and stored
 	 * under it instead (spec 071 R8).
+	 *
+	 * The row's owner is the user the payload's metadata `userId` names, and the row is created only when
+	 * that user exists; the customer email is never looked up here (spec 060 R14, spec 071 R10). Otherwise
+	 * nothing is inserted, and the failure is acknowledged (`WebhookTargetMissingError`), as before, since no
+	 * redelivery can name another user. One exception: a caller that passes `providerSubscriptionId` (a
+	 * paid invoice, whose own metadata does not carry the user id the checkout wrote on the subscription)
+	 * fails as retryable (`SubscriptionRowPendingError`) when the subscription's metadata, as the invoice
+	 * carries it (`extractSubscriptionMetadataUserId`), names a user that exists: the subscription event
+	 * stores that row, and the invoice is redelivered until then. An invoice of a subscription this site
+	 * will never store (made in the Stripe dashboard, or another product on the same account) is
+	 * acknowledged.
 	 */
 	async handleSubscriptionCreated(data: any, providerSubscriptionId?: string): Promise<WebhookProcessingResult> {
 		const response = formatData(data, this.paymentProvider);
@@ -256,9 +283,26 @@ export class WebhookSubscriptionService {
 					subscriptionId: existingSubscription.id
 				};
 			}
-			const userId = await this.findUserByCustomerData(response);
-			if (!userId) {
-				throw new WebhookTargetMissingError(`User not found for customer: ${data.customerId}`);
+			if (!(await this.userExists(response.userId))) {
+				const named = response.userId ? `names user ${response.userId}, which does not exist` : 'names no user';
+				// A paid invoice: this site's checkout wrote the user id on the subscription, which Stripe
+				// copies onto the invoice's subscription details. Only when that user exists will the
+				// subscription event store the row, so only then is the invoice redelivered.
+				const subscriptionUserId = providerSubscriptionId ? extractSubscriptionMetadataUserId(data) : null;
+				if (subscriptionUserId && (await this.userExists(subscriptionUserId))) {
+					throw new SubscriptionRowPendingError(
+						`No row for subscription ${subscriptionId} yet; its subscription's metadata names user ` +
+							`${subscriptionUserId}, so the subscription event stores the row, and this event is ` +
+							'redelivered until then'
+					);
+				}
+				let reason = `this event's metadata ${named}`;
+				if (providerSubscriptionId) {
+					reason += subscriptionUserId
+						? `; its subscription's metadata names user ${subscriptionUserId}, which does not exist`
+						: "; its subscription's metadata names no user";
+				}
+				throw new WebhookTargetMissingError(`No row created for subscription ${subscriptionId}: ${reason}`);
 			}
 			const newSubscription: NewSubscription = {
 				userId: response.userId,
@@ -827,34 +871,23 @@ export class WebhookSubscriptionService {
 	}
 
 	/**
-	 * Find user by customer data (customer ID or metadata). `null` only when no user matches; a
-	 * failed lookup (database error) is thrown, so the caller reports it as retryable instead of
-	 * as a missing user, which a redelivery could not fix. The lookups are the strict variants:
-	 * `getUserById` and `getUserByEmail` log a database error and answer `null` (review of #1278).
+	 * Whether a user id taken from webhook metadata names a user that exists. A created row's owner is
+	 * only ever the user the payload's metadata `userId` names. Users are found by id only, never by the
+	 * customer email: the buyer sets it, and a match by email is the LemonSqueezy webhook's alone, for a
+	 * verified address, which passes the user it found as `metadata.userId` (spec 060 R14, spec 071
+	 * R10). Before, the shared service also looked the email up, but only to decide whether to attempt
+	 * the insert of a row with no `userId`, which the NOT NULL column refused as a retryable database
+	 * error.
+	 *
+	 * `false` only when no user matches; a failed lookup (database error) is thrown, so the caller reports
+	 * it as retryable instead of as a missing user. `getUserByIdStrict` is the strict variant:
+	 * `getUserById` logs a database error and answers `null` (review of #1278).
 	 */
-	private async findUserByCustomerData(response: any): Promise<string | null> {
-		const data = formatData(response, this.paymentProvider);
-		// First try to find by userId in metadata
-		if (data.userId) {
-			const user = await queries.getUserByIdStrict(data.userId);
-			if (user) return user.id;
-		}
-
-		// Try to find by metadata userId
-		if (data.metadata?.userId) {
-			const user = await queries.getUserByIdStrict(data.metadata.userId);
-			if (user) return user.id;
-		}
-
-		// Try to find by customer email in metadata
-		if (data.customer_email) {
-			const user = await queries.getUserByEmailStrict(data.customer_email);
-			if (user) return user.id;
-		}
-
-		// If no user found, this might be a new customer
-		console.warn(`⚠️ User not found for customer: ${data.customerId}`);
-		return null;
+	private async userExists(userId: unknown): Promise<boolean> {
+		if (typeof userId !== 'string' || !userId) return false;
+		if (await queries.getUserByIdStrict(userId)) return true;
+		console.warn(`⚠️ User ${userId}, named by webhook metadata, not found`);
+		return false;
 	}
 
 	/**

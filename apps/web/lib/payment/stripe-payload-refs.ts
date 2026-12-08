@@ -45,3 +45,30 @@ export function extractProviderSubscriptionId(data: unknown): string | null {
 
 	return null;
 }
+
+/**
+ * Read the user id this site's checkout wrote on the subscription (`subscription_data.metadata.userId`,
+ * `app/api/stripe/checkout/helpers.ts`) off an invoice payload (spec 071 R10).
+ *
+ * Stripe snapshots the subscription's metadata onto each invoice: under
+ * `parent.subscription_details.metadata` in the 2025 API versions, and under
+ * `subscription_details.metadata` before 2025-03-31 (filled for invoices created on or after
+ * 2023-06-29). An expanded subscription object carries it as its own `metadata`. The invoice's own
+ * `metadata` is not the subscription's and is not read. `null` when none names a user id.
+ */
+export function extractSubscriptionMetadataUserId(data: unknown): string | null {
+	const parentDetails = readField(readField(data, 'parent'), 'subscription_details');
+	const sources = [
+		readField(parentDetails, 'metadata'),
+		readField(readField(data, 'subscription_details'), 'metadata'),
+		readField(readField(parentDetails, 'subscription'), 'metadata'),
+		readField(readField(data, 'subscription'), 'metadata')
+	];
+
+	for (const metadata of sources) {
+		const userId = readField(metadata, 'userId');
+		if (typeof userId === 'string' && userId) return userId;
+	}
+
+	return null;
+}
