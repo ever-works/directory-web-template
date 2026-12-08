@@ -10,8 +10,9 @@ Every directory built from this template can be used by AI agents (ChatGPT, Clau
 Gemini, coding agents, any MCP client) without scraping HTML and without an account. Nothing to
 configure: the endpoints below are on by default, read-only and built from the same content the pages
 show. They follow **Agent Access Contract v1**, shared with the Ever Works minimal template, so an
-agent that knows one Ever Works directory knows them all. Spec:
-[062](../spec/062-agent-access-seo/spec.md).
+agent that knows one Ever Works directory knows them all. Specs:
+[062](../spec/062-agent-access-seo/spec.md) (Read API, MCP) and
+[069](../spec/069-agent-card-and-agent-search/spec.md) (A2A agent, agent search).
 
 ## Connect an MCP client
 
@@ -48,6 +49,42 @@ clients that take a remote (HTTP) server in their configuration file.
 `category` / `tag` accept an id, a display name or a slug. `sort`: `featured` (default: featured
 first, then A-Z), `name-asc`, `name-desc`, `date-desc`, `date-asc`.
 
+## A2A agent
+
+Agents that speak [A2A](https://a2a-protocol.org) find the Agent Card at
+`/.well-known/agent-card.json` (also `/.well-known/agent.json`). It declares one JSON-RPC endpoint,
+`https://<your-directory>/a2a`, for A2A 1.0 (`supportedInterfaces`) and 0.3 (`url`,
+`preferredTransport`). No authentication, no streaming, no tasks: every answer is a direct message.
+
+```bash
+curl -s https://<your-directory>/a2a -H 'Content-Type: application/json' -H 'A2A-Version: 1.0' -d '{
+  "jsonrpc": "2.0", "id": 1, "method": "SendMessage",
+  "params": { "message": { "messageId": "1", "role": "ROLE_USER", "parts": [{ "text": "open source" }] } }
+}'
+```
+
+A text part is a search query. A data part can ask for more: `{ "slug": "<slug>" }` for one item,
+`{ "category": "<id or name>" }` (or `tag`, `featured: true`) to browse. The reply has a Markdown text
+part and a JSON data part (the same result as the MCP tool: for one item, the `ItemDetail` itself),
+left out when `configuration.acceptedOutputModes` names no JSON type. A2A 0.3 clients send
+`message/send` (no `A2A-Version` header needed) and get the 0.3 message shape. A request that names a
+version must use that version's method (`SendMessage` for `1.0`, `message/send` for `0.3`), else
+`-32601`. The agent keeps no tasks: a message with a `taskId` gets TaskNotFound (`-32001`).
+
+## Agent search
+
+`GET /.well-known/search?q=<query>` (optional `limit`, 1-50) answers the best matches as Markdown:
+each with its page, website, categories, tags and JSON link. Only the first 500 characters of `q` are
+searched, and a query with no letter or digit matches nothing. CORS and caching are those of the Read
+API. Every page advertises it in `<head>`:
+
+```html
+<meta name="agent:instructions" content="Use this search API to find … Results are returned in Markdown. …" />
+<meta name="agent:endpoint" content="https://<your-directory>/.well-known/search?q={query}" />
+<meta name="agent:method" content="GET" />
+<meta name="agent:documentation" content="https://<your-directory>/llms.txt" />
+```
+
 ## Read API (JSON)
 
 | URL | Content |
@@ -67,8 +104,11 @@ The older `/items.json` keeps its own shape for existing integrations.
 - `/llms.txt` — what the directory is and how to query it ([llmstxt.org](https://llmstxt.org)),
   `/llms-full.txt` — the whole directory as Markdown, and a `.md` twin of every public page.
 - `/.well-known/mcp.json` — MCP server card; `/.well-known/api-catalog` — RFC 9727 API catalog.
-- Every page's `<head>` links `/data/items.json`, `/data/openapi.json` and `/llms.txt`.
-- `robots.txt` allows all crawlers, AI crawlers included, on these URLs (`AI_CRAWLERS` env var to
+- `/.well-known/agent-card.json` (and `/.well-known/agent.json`) — A2A Agent Card;
+  `/.well-known/search` — agent search (Markdown).
+- Every page's `<head>` links `/data/items.json`, `/data/openapi.json` and `/llms.txt`, and carries the
+  `agent:*` meta tags of the agent search.
+- `robots.txt` allows all crawlers, AI crawlers included, on these URLs (`/a2a` too) (`AI_CRAWLERS` env var to
   change the AI-crawler stance, see [SEO](seo.md)).
 
 ## What is published

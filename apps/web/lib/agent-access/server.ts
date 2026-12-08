@@ -17,7 +17,7 @@ import { getHeaderSubmitEnabled } from '@/lib/utils/settings';
 import { isItemSlug, MAX_ITEM_SLUG_LENGTH } from '@/lib/item-slug';
 import { getLocalizedUrl } from '@/lib/seo/hreflang';
 import { DEFAULT_LOCALE } from '@/lib/constants';
-import { buildCatalog, toDataset, type BuiltCatalog, type RawItem, type RawTaxonomy } from './dataset';
+import { buildCatalog, text, toDataset, type BuiltCatalog, type RawItem, type RawTaxonomy } from './dataset';
 import type { AgentDataset } from './types';
 
 /** Rebuilding the catalogue is cheap, but a burst of MCP calls should not each redo it. */
@@ -76,7 +76,8 @@ async function buildFromContent(): Promise<BuiltCatalog> {
 	return buildCatalog({
 		baseUrl,
 		pagesBaseUrl,
-		name: config.company_name?.trim() || (await getSiteName()),
+		// `text()`: a non-string `company_name` in works.yml must not throw (same read as the agent:* meta tags).
+		name: text(config.company_name) || (await getSiteName()),
 		description,
 		itemName: config.item_name,
 		itemsName: config.items_name,
