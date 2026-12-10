@@ -10,9 +10,12 @@ import { getLocalizedUrl } from '@/lib/seo/hreflang';
 import { generateBreadcrumbSchema, generateCollectionSchema, jsonLdScript } from '@/lib/seo/schema';
 import type { Locale } from '@/lib/constants';
 
-// Rendered on demand and revalidated at most every 10 minutes, like the item pages; the item list it
-// reads has its own, shorter cache.
-export const revalidate = 600;
+// Rendered per request, never prerendered: the content is cloned at run time, so a copy rendered at
+// build time can predate the data's relations. Such a copy is a 404 kept on disk, and the page cache
+// (memory only, spec 061) serves it again each time its entry is evicted, long after the data gained
+// relations. A route without a dynamic segment of its own cannot opt out of the locale layout's
+// `generateStaticParams()`, so it is dynamic instead. The item list it reads has its own cache.
+export const dynamic = 'force-dynamic';
 
 type PageParams = Promise<{ locale: string }>;
 
