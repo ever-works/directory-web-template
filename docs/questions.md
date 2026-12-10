@@ -156,6 +156,26 @@ confirm, override, or refine.
 - **Owner.** Maintainers.
 - **Status.** open
 
+### Q-061g No localized page is prerendered at build
+
+- **Context.** The locale layout's `generateStaticParams()` returned `[{ locale: 'en' }]`, so the
+  build prerendered every `/en/*` route without a dynamic segment of its own. Images are built
+  without content, so those copies were the no-data pages, and the memory-only page cache (Q-061c)
+  served them `STALE` whenever an entry was missing: on all 15 classic sites about 1 uncached
+  request in 6 to 12 to `/about`, `/faq`, `/privacy-policy`, `/terms-of-service`, … got generic
+  text, and `/alternatives` and `/map` a 404 (2026-12-10). The layout now returns `[]` (spec 061
+  R17): every localized page renders on its first request, then is cached in memory.
+- **Options.**
+  - Prerender nothing at build (current).
+  - Give the build the content (`DATA_REPOSITORY` and a token as build inputs), so the copies are
+    real pages; they still go out of date when the data changes, and every data change would need
+    a new image.
+  - Have `cache-handler.cjs` ignore build-time copies, keeping the prerender only as a build check.
+- **Default.** **Prerender nothing at build.** The first request to each page after a deploy renders
+  it, the same cost as an eviction.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ---
 
 ## Spec 060 — LemonSqueezy webhook integrity
@@ -1349,7 +1369,8 @@ confirm, override, or refine.
     and have the same build-time copy.
   - Partial Prerendering / cache components, once the template turns them on.
 - **Default.** **Keep it per request**; caching it again is a follow-up, to be measured against crawler
-  traffic first.
+  traffic first. Since Q-061g the layout prerenders no locale, so returning the index to ISR would no
+  longer leave a build-time copy.
 - **Owner.** Maintainers.
 - **Status.** open
 

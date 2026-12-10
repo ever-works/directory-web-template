@@ -59,8 +59,15 @@ const appUrl = getBaseUrl();
 
 export const dynamicParams = true;
 
+// No locale is prerendered at build: every page below renders on its first request, then the page
+// cache (spec 061) keeps it. Builds have no content (the image is built without DATA_REPOSITORY and
+// the content is cloned at run time), so a build-time copy of `/en/about`, `/en/map`, … is the
+// no-data version. The page cache is memory only: whenever an entry is missing (a new pod, or
+// evicted under crawler traffic) Next read that copy back from disk and served it `STALE`, a 404
+// on `/alternatives` and `/map`, generic text on the others (all 15 classic sites, 2026-12-10).
+// With nothing on disk a missing entry renders again instead.
 export async function generateStaticParams() {
-	return [{ locale: 'en' }];
+	return [];
 }
 
 /**

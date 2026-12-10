@@ -159,6 +159,18 @@ Found on a local production build with that data repo:
   dropped the item: three mcpserver.ever.works items were missing until their data was
   fixed. There is no fallback to the file's last commit date, because walking the content
   checkout's history for each undated file costs more than the date is worth.
+- **R17.** No localized page is prerendered at build: the locale layout's
+  `generateStaticParams()` returns `[]` (any locale renders on demand, `dynamicParams`), and a
+  page that is not `force-dynamic` names no locale in its own `generateStaticParams()`. Images
+  are built without content (the content is cloned at run time), so a build-time copy is the
+  no-data version, and with the cache in memory only (R6) Next read that copy back from disk
+  whenever an entry was missing (a new pod, or an eviction) and served it `STALE`. Before, the
+  layout prerendered `en`: `/en/about`, `/en/alternatives`, `/en/comparisons`, `/en/cookies`,
+  `/en/docs`, `/en/faq`, `/en/help`, `/en/map`, `/en/privacy-policy` and
+  `/en/terms-of-service` were on disk in their no-data form, and on all 15 classic sites
+  about 1 uncached request in 6 to 12 got that copy: a 404 on `/alternatives` and `/map`,
+  generic text on the others (2026-12-10). A missing entry now renders again (`MISS`).
+  Q-061g.
 
 ## 4. Out of scope
 
