@@ -45,9 +45,22 @@ function generateStaticParamsBody(source: string): string | null {
 
 /** True when the build would prerender this page for a locale it names. */
 function namesLocaleAtBuild(source: string): boolean {
-	if (/^export const dynamic = 'force-dynamic';/m.test(source)) return false; // never prerendered
+	if (FORCE_DYNAMIC.test(source)) return false; // never prerendered
 	const body = generateStaticParamsBody(source);
 	return body !== null && /\blocale\b/.test(body);
+}
+
+const FORCE_DYNAMIC = /^export const dynamic = 'force-dynamic';/m;
+
+/** True when the page, or a layout between it and `app/[locale]`, renders it per request. */
+function rendersPerRequest(pageFile: string): boolean {
+	if (FORCE_DYNAMIC.test(fs.readFileSync(pageFile, 'utf8'))) return true;
+	for (let dir = path.dirname(pageFile); dir.startsWith(LOCALE_ROOT); dir = path.dirname(dir)) {
+		const layout = path.join(dir, 'layout.tsx');
+		if (fs.existsSync(layout) && FORCE_DYNAMIC.test(fs.readFileSync(layout, 'utf8'))) return true;
+		if (dir === LOCALE_ROOT) break;
+	}
+	return false;
 }
 
 describe('build-time prerender', () => {
@@ -80,5 +93,23 @@ describe('build-time prerender', () => {
 		}
 		assert.equal(namesLocaleAtBuild('export function generateStaticParams() {\n\treturn [];\n}\n'), false);
 		assert.equal(namesLocaleAtBuild('export default function Page() {\n\treturn null;\n}\n'), false);
+	});
+
+	// With nothing made at build, a cached page is first rendered on a request, and a cached render
+	// that reads the request (headers, cookies, the query string) fails with DYNAMIC_SERVER_USAGE, a
+	// 500 (the blog pages, 2026-12-10). next-intl reads the locale from the request headers unless the
+	// page sets it, so every cached page sets it.
+	it('sets the request locale on every page that is rendered into the page cache', () => {
+		const offenders = pagesBelow(LOCALE_ROOT)
+			.filter((file) => !rendersPerRequest(file))
+			.filter((file) => !/\bsetRequestLocale\(/.test(fs.readFileSync(file, 'utf8')))
+			.map((file) => path.relative(WEB_ROOT, file));
+		assert.deepEqual(offenders, [], 'these cached pages let next-intl read the locale from the request headers');
+	});
+
+	it('renders the blog listings per request, as they search and paginate from the query string', () => {
+		for (const page of ['blog/(index)/page.tsx', 'blog/category/[slug]/page.tsx', 'blog/tag/[slug]/page.tsx']) {
+			assert.match(read(`app/[locale]/${page}`), FORCE_DYNAMIC, page);
+		}
 	});
 });
