@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getTranslations } from 'next-intl/server';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { PageContainer } from '@/components/ui/container';
 import { Breadcrumb, type BreadcrumbItem } from '@/components/ui/breadcrumb';
@@ -93,6 +93,9 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
 
 export default async function BlogPostPage({ params }: PostPageProps) {
 	const { slug, locale } = await params;
+	// Sets the request locale for next-intl's server helpers, so they do not read it from the request
+	// headers: a cached render that reads headers fails (spec 061).
+	setRequestLocale(locale);
 	const post = await getCachedPost(slug, locale);
 
 	if (!post) {

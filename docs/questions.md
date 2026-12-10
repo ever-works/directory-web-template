@@ -156,6 +156,31 @@ confirm, override, or refine.
 - **Owner.** Maintainers.
 - **Status.** open
 
+### Q-061g No localized page is prerendered at build
+
+- **Context.** The locale layout's `generateStaticParams()` returned `[{ locale: 'en' }]`, so the
+  build prerendered every `/en/*` route without a dynamic segment of its own. Images are built
+  without content, so those copies were the no-data pages, and the memory-only page cache (Q-061c)
+  served them `STALE` whenever an entry was missing: on all 15 classic sites about 1 uncached
+  request in 6 to 12 to `/about`, `/faq`, `/privacy-policy`, `/terms-of-service`, … got generic
+  text, and `/alternatives` and `/map` a 404 (2026-12-10). The layout now returns `[]` (spec 061
+  R17): every localized page renders on its first request, then is cached in memory.
+- **Options.**
+  - Prerender nothing at build (current).
+  - Give the build the content (`DATA_REPOSITORY` and a token as build inputs), so the copies are
+    real pages; they still go out of date when the data changes, and every data change would need
+    a new image.
+  - Have `cache-handler.cjs` ignore build-time copies, keeping the prerender only as a build check.
+- **Default.** **Prerender nothing at build.** The first request to each page after a deploy renders
+  it, the same cost as an eviction.
+- **Consequence (R18).** The build no longer finds a cached page that reads the request: it fails
+  at run time instead (`DYNAMIC_SERVER_USAGE`, a 500; the blog pages, stage e2e 2026-12-10). Every
+  cached localized page sets the request locale, the blog listings render per request, and a unit
+  test enforces both. A page added later that reads headers, cookies or the query string needs
+  `force-dynamic`.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ---
 
 ## Spec 060 — LemonSqueezy webhook integrity
@@ -1328,6 +1353,29 @@ confirm, override, or refine.
   - Keep them out (current).
   - Add an optional `relations` field to the dataset item and an "Alternatives" section to `llms.txt`.
 - **Default.** **Keep them out** until a consumer asks for them; `/items.json` already carries them.
+- **Owner.** Maintainers.
+- **Status.** open
+
+### Q-070c `/alternatives` renders per request, not cached
+
+- **Context.** Constitution Article V wants public listing pages statically renderable (or on Partial
+  Prerendering / cache components). The index was ISR, but a route without a dynamic segment of its own is
+  prerendered at build for the locale layout's `en`, and the page cache (memory only, Q-061c) reads that
+  copy back from disk whenever its entry is missing. An image built before the data had relations kept
+  answering its build-time 404 (timetrack.ever.works, 2026-12-10). A page-level `generateStaticParams()`
+  returning `[]` cannot drop the layout's locale, so the index is `force-dynamic` (#1303): no build-time
+  copy, no cached page, no CDN copy. It reads the cached item list, so a render costs the page shell and
+  one list of links per locale.
+- **Options.**
+  - Keep it per request (current), like the sitemap, the feeds and the Q-061b grids.
+  - Cache it again without a build-time copy: serve it from a route with a segment of its own (a rewrite,
+    like the cached listing twins of spec 061), or have `cache-handler.cjs` treat a build-time copy as a
+    miss. The second would also cover `/map`, `/surveys` and `/sponsor`, which 404 on a content setting
+    and have the same build-time copy.
+  - Partial Prerendering / cache components, once the template turns them on.
+- **Default.** **Keep it per request**; caching it again is a follow-up, to be measured against crawler
+  traffic first. Since Q-061g the layout prerenders no locale, so returning the index to ISR would no
+  longer leave a build-time copy.
 - **Owner.** Maintainers.
 - **Status.** open
 

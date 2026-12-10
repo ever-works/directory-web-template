@@ -84,7 +84,11 @@ relations:
   publishes `CollectionPage` and `BreadcrumbList` JSON-LD and answers 404 (with `noindex`) when nothing is
   listed. A key that is not a possible slug answers 404 without reading the content.
 - **R8. Alternatives index.** `/alternatives` lists every product with at least one alternative, most
-  alternatives first, and answers 404 when there is none.
+  alternatives first, and answers 404 when there is none. It is rendered per request and never prerendered
+  at build: the content is cloned at run time, and a copy built before the data had relations is a 404 that
+  the page cache (memory only, spec 061) reads back from disk each time its entry is evicted, so the index
+  404'd for part of the requests hours after the data gained relations (timetrack.ever.works, 2026-12-10).
+  `/alternatives/<key>` has no key at build, so it is rendered on demand only and then cached.
 - **R9. Sitemap.** The index and each alternatives page are in the sitemap only when they exist.
 - **R10. Open data.** `/items.json` adds `relations` to an item only when it has at least one, each entry
   resolved as in R3: `{ type, item }` or `{ type, name, url? }`. An item without relations keeps the exact
@@ -113,8 +117,9 @@ relations:
 - **AC-3.** `/items.json` publishes resolved relations and leaves an item without relations unchanged
   (`lib/__tests__/items-json-relations.spec.ts`).
 - **AC-4.** The item page loads the cards on the server, outside links carry `nofollow`, the alternatives
-  pages answer 404 when empty, publish their JSON-LD and are in the sitemap only when they exist, and every
-  string exists in all 21 locales (`lib/__tests__/item-relations-wiring.spec.ts`).
+  pages answer 404 when empty, publish their JSON-LD and are in the sitemap only when they exist, neither is
+  prerendered at build (R8), and every string exists in all 21 locales
+  (`lib/__tests__/item-relations-wiring.spec.ts`).
 - **AC-5.** An admin edit or review of an item with relations keeps them in the YAML
   (`lib/services/__tests__/item-relations-admin-write.spec.ts`, a real git repository in a temp folder).
 - **AC-6.** A directory whose items have no `relations` shows no change on any page, and

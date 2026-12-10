@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getTranslations } from 'next-intl/server';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { getCachedItems } from '@/lib/content';
 import { getSiteName } from '@/lib/seo/site-identity';
 import { generateListingMetadata } from '@/lib/seo/listing-metadata';
@@ -34,6 +34,9 @@ export async function generateMetadata({
  */
 export default async function MapPage({ params }: { params: Promise<{ locale: string }> }) {
 	const { locale } = await params;
+	// Sets the request locale for next-intl's server helpers, so they do not read it from the request
+	// headers: a cached render that reads headers fails (spec 061).
+	setRequestLocale(locale);
 
 	if (!getLocationEnabled()) {
 		notFound();

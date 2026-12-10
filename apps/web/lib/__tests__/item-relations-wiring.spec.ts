@@ -62,6 +62,27 @@ describe('alternatives pages', () => {
 		assert.match(index, /if \(targets\.length === 0\) notFound\(\);/);
 	});
 
+	it('never prerenders an alternatives page at build, so a build-time 404 cannot outlive the data', () => {
+		// The locale layout prerenders no locale (see the build-time prerender test below), and the
+		// index is dynamic as well: rendered per request, with no build-time copy for the page cache
+		// to fall back to once its entry is evicted (timetrack.ever.works, 2026-12-10).
+		const index = read('app/[locale]/alternatives/page.tsx');
+		assert.match(index, /^export const dynamic = 'force-dynamic';/m);
+		assert.doesNotMatch(index, /^export const revalidate\b/m, 'revalidate has no effect on a dynamic page');
+		assert.doesNotMatch(
+			index,
+			/export async function generateStaticParams/,
+			'the index cannot opt out of the locale layout this way'
+		);
+
+		// `/alternatives/<key>` has a segment of its own with no value at build, so it is rendered on
+		// demand only, then cached: an evicted entry renders again instead of reading a stale copy.
+		const page = read('app/[locale]/alternatives/[slug]/page.tsx').replace(/\s+/g, ' ');
+		assert.ok(page.includes('export async function generateStaticParams() { return []; }'));
+		assert.ok(page.includes('export const dynamicParams = true;'));
+		assert.doesNotMatch(page, /export const dynamic = /);
+	});
+
 	it('reads the public item list and checks the key before reading it', () => {
 		const server = read('lib/item-relations-server.ts');
 		// getCachedItems() is the listing read, which keeps public items only (spec 070 R11).
