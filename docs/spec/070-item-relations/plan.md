@@ -44,8 +44,9 @@ sidebar_label: 070 Plan
 - **No removal without migration:** `relations` is optional; a directory without it renders exactly as
   before and `/alternatives` answers 404 there (AC-6). Nothing is removed or renamed.
 - **Performance budget:** the index is built once per cached item list; the item page streams the cards
-  behind Suspense, so the first paint does not wait for the catalogue read; `/alternatives/<key>` is ISR
-  and the index, one page per locale that reads the cached item list, renders per request like the sitemap
-  and the feeds.
+  behind Suspense, so the first paint does not wait for the catalogue read; `/alternatives/<key>` is ISR.
+  **Deviation:** the `/alternatives` index renders per request (R8), which Article V's "public listing pages
+  must be statically renderable" does not allow; the item list it reads is cached, the rendered page is
+  not. Recorded as Q-070c, default "keep it per request" until it can be cached without a build-time copy.
 - **Test coverage:** unit tests for the reader, the index, `/items.json`, the wiring and the admin writes
   (real git repository), plus an e2e spec that adapts to the data repository.
