@@ -63,12 +63,8 @@ describe('alternatives pages', () => {
 	});
 
 	it('never prerenders an alternatives page at build, so a build-time 404 cannot outlive the data', () => {
-		// The locale layout prerenders every route below it that has no dynamic segment of its own
-		// (here for `en`); a page whose generateStaticParams() returns [] passes that locale through.
-		const layout = read('app/[locale]/layout.tsx').replace(/\s+/g, ' ');
-		assert.match(layout, /export async function generateStaticParams\(\) \{ return \[\{ locale: 'en' \}\]; \}/);
-
-		// So the index is dynamic: rendered per request, with no build-time copy for the page cache
+		// The locale layout prerenders no locale (see the build-time prerender test below), and the
+		// index is dynamic as well: rendered per request, with no build-time copy for the page cache
 		// to fall back to once its entry is evicted (timetrack.ever.works, 2026-12-10).
 		const index = read('app/[locale]/alternatives/page.tsx');
 		assert.match(index, /^export const dynamic = 'force-dynamic';/m);
