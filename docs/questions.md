@@ -1331,6 +1331,28 @@ confirm, override, or refine.
 - **Owner.** Maintainers.
 - **Status.** open
 
+### Q-070c `/alternatives` renders per request, not cached
+
+- **Context.** Constitution Article V wants public listing pages statically renderable (or on Partial
+  Prerendering / cache components). The index was ISR, but a route without a dynamic segment of its own is
+  prerendered at build for the locale layout's `en`, and the page cache (memory only, Q-061c) reads that
+  copy back from disk whenever its entry is missing. An image built before the data had relations kept
+  answering its build-time 404 (timetrack.ever.works, 2026-12-10). A page-level `generateStaticParams()`
+  returning `[]` cannot drop the layout's locale, so the index is `force-dynamic` (#1303): no build-time
+  copy, no cached page, no CDN copy. It reads the cached item list, so a render costs the page shell and
+  one list of links per locale.
+- **Options.**
+  - Keep it per request (current), like the sitemap, the feeds and the Q-061b grids.
+  - Cache it again without a build-time copy: serve it from a route with a segment of its own (a rewrite,
+    like the cached listing twins of spec 061), or have `cache-handler.cjs` treat a build-time copy as a
+    miss. The second would also cover `/map`, `/surveys` and `/sponsor`, which 404 on a content setting
+    and have the same build-time copy.
+  - Partial Prerendering / cache components, once the template turns them on.
+- **Default.** **Keep it per request**; caching it again is a follow-up, to be measured against crawler
+  traffic first.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ## Spec 071 — A failed subscription payment updates the right plan row
 
 ### Q-071a The payment-success handler and the pre-2025 invoice shape
