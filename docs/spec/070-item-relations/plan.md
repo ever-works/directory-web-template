@@ -24,9 +24,11 @@ sidebar_label: 070 Plan
 - **Item page**: `page.tsx` starts `getItemRelationSections(slug, locale)` without awaiting it and passes the
   promise to `ItemDetail`, which unwraps it with `use()` behind its own `Suspense`, like the similar items.
   The similar rail reads the same promise to drop "to {name}" when an alternatives card is shown.
-- **Pages**: `app/[locale]/alternatives/page.tsx` and `[slug]/page.tsx`, ISR every 10 minutes like the item
-  pages. The key is checked with `isAlternativesKey` before any content read; an empty page answers 404 with
-  `noindex`. The `[slug]` page lists the items with the shared item card; both pages publish their JSON-LD
+- **Pages**: `app/[locale]/alternatives/page.tsx` and `[slug]/page.tsx`. `[slug]` is ISR every 10 minutes
+  like the item pages, with no key prerendered; the index is dynamic (rendered per request), because a route
+  without a segment of its own is prerendered for the locale layout's `en` and its build-time copy outlives
+  the data (R8). The key is checked with `isAlternativesKey` before any content read; an empty page answers
+  404 with `noindex`. The `[slug]` page lists the items with the shared item card; both pages publish their JSON-LD
   through `generateCollectionSchema` and `generateBreadcrumbSchema`.
 - **Sitemap and open data**: `app/sitemap.ts` adds the index and one entry per target through the existing
   `recordEntries` helper; `/items.json` adds `relations` only to an item that has some (R10).
@@ -42,6 +44,8 @@ sidebar_label: 070 Plan
 - **No removal without migration:** `relations` is optional; a directory without it renders exactly as
   before and `/alternatives` answers 404 there (AC-6). Nothing is removed or renamed.
 - **Performance budget:** the index is built once per cached item list; the item page streams the cards
-  behind Suspense, so the first paint does not wait for the catalogue read; the alternatives pages are ISR.
+  behind Suspense, so the first paint does not wait for the catalogue read; `/alternatives/<key>` is ISR
+  and the index, one page per locale that reads the cached item list, renders per request like the sitemap
+  and the feeds.
 - **Test coverage:** unit tests for the reader, the index, `/items.json`, the wiring and the admin writes
   (real git repository), plus an e2e spec that adapts to the data repository.
