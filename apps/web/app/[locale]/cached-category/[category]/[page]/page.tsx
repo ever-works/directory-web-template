@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { setRequestLocale } from 'next-intl/server';
 import CategoryListing, { generateMetadata as generateCategoryMetadata } from '../../../categories/[category]/page';
 
 /**
@@ -35,6 +36,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 export default async function CachedCategoryListing({ params }: { params: Params }) {
 	const { category, page, locale } = await params;
+	// Sets the request locale for next-intl's server helpers, so they do not read it from the request
+	// headers: a cached render that reads headers fails (spec 061).
+	setRequestLocale(locale);
 	// Only real page numbers get a cache entry (the rewrite only sends 1-6 digits).
 	if (!/^[1-9]\d{0,5}$/.test(page)) {
 		notFound();

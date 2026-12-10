@@ -3,6 +3,7 @@ export const dynamicParams = true;
 
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { setRequestLocale } from 'next-intl/server';
 import { surveyService } from '@/lib/services/survey.service';
 import { SurveyPageClient } from '@/components/surveys/pages/public-survey-page';
 import { Container } from '@/components/ui/container';
@@ -69,7 +70,10 @@ export default async function ItemSurveyPage({ params }: ItemSurveyPageProps) {
 		notFound();
 	}
 
-	const { surveySlug, slug } = await params;
+	const { surveySlug, slug, locale } = await params;
+	// Sets the request locale for next-intl's server helpers, so they do not read it from the request
+	// headers: a cached render that reads headers fails (spec 061).
+	setRequestLocale(locale);
 
 	// Fetch survey data on the server
 	const survey = await getSurvey(surveySlug);

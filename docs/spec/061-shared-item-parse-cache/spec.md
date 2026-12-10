@@ -170,6 +170,16 @@ Found on a local production build with that data repo:
   `/en/terms-of-service` were on disk in their no-data form, and on all 15 classic sites
   about 1 uncached request in 6 to 12 got that copy: a 404 on `/alternatives` and `/map`,
   generic text on the others (2026-12-10). A missing entry now renders again (`MISS`).
+- **R18.** A localized page that is not rendered per request (`force-dynamic` in the page or a
+  layout above it) calls `setRequestLocale(locale)`, so next-intl's server helpers do not read
+  the locale from the request headers. Since R17 such a page is first rendered on a request, as a
+  cached render, and a cached render that reads the request (headers, cookies, the query string)
+  fails with `DYNAMIC_SERVER_USAGE`, a 500. While `en` was prerendered, the build caught that read
+  and quietly made the route per request. The blog pages never set the locale, so after R17
+  `/blog`, `/blog/category/<slug>` and `/blog/tag/<slug>` answered 500 (stage e2e, 2026-12-10).
+  The three blog listings are `force-dynamic` as well: they search (`q`) and paginate (`page`)
+  from the query string on the server, and a cached copy would answer every query with the first,
+  unfiltered page; `/blog` was per request before R17 too. `build-time-prerender.spec.ts` checks both.
   Q-061g.
 
 ## 4. Out of scope

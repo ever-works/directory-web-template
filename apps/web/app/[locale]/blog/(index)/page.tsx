@@ -1,5 +1,5 @@
 import { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
 import Hero from '@/components/hero';
 import { Container } from '@/components/ui/container';
 import DecorativeBg, { DotBgsible } from '@/components/shared/decorative-bg';
@@ -10,11 +10,11 @@ import { generateListingMetadata } from '@/lib/seo/listing-metadata';
 import { BLOG_BASE_PATH, buildBlogListingHref, firstSearchParam, listingRobots, parsePageParam } from '@/lib/blog/urls';
 import { DEFAULT_LOCALE } from '@/lib/constants';
 
-// ISR: the blog listing is content-driven and changes only when the data
-// repository syncs, so mirror the 10-minute revalidation the other public
-// listings use.
-export const revalidate = 600;
-export const dynamicParams = true;
+// Rendered per request: search (`q`) and pagination (`page`) are read from the query string on the
+// server, and a cached copy would answer every query with the first, unfiltered page. Nothing under
+// [locale] is made at build any more (spec 061 R17), so a cached render reading the query string
+// would fail instead (DYNAMIC_SERVER_USAGE, a 500). The post list it reads has its own cache.
+export const dynamic = 'force-dynamic';
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -51,6 +51,9 @@ export async function generateMetadata({ params, searchParams }: BlogPageProps):
 
 export default async function BlogPage({ params, searchParams }: BlogPageProps) {
 	const [{ locale }, resolvedSearchParams] = await Promise.all([params, searchParams]);
+	// Sets the request locale for next-intl's server helpers, so they do not read it from the request
+	// headers: a cached render that reads headers fails (spec 061).
+	setRequestLocale(locale);
 
 	const page = parsePageParam(resolvedSearchParams.page);
 	const query = firstSearchParam(resolvedSearchParams.q)?.trim() ?? '';

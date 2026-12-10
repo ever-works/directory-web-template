@@ -173,6 +173,11 @@ confirm, override, or refine.
   - Have `cache-handler.cjs` ignore build-time copies, keeping the prerender only as a build check.
 - **Default.** **Prerender nothing at build.** The first request to each page after a deploy renders
   it, the same cost as an eviction.
+- **Consequence (R18).** The build no longer finds a cached page that reads the request: it fails
+  at run time instead (`DYNAMIC_SERVER_USAGE`, a 500; the blog pages, stage e2e 2026-12-10). Every
+  cached localized page sets the request locale, the blog listings render per request, and a unit
+  test enforces both. A page added later that reads headers, cookies or the query string needs
+  `force-dynamic`.
 - **Owner.** Maintainers.
 - **Status.** open
 
