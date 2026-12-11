@@ -47,9 +47,9 @@ export function withWorkMetadata<T extends Record<string, string> | undefined>(
 
 /**
  * Stamp `work_id` across a Checkout Session / PaymentIntent / Subscription /
- * SetupIntent params object, including the nested `subscription_data` and
- * `payment_intent_data` bags that Stripe does NOT populate from the session's
- * own metadata.
+ * SetupIntent params object, including the nested `subscription_data`,
+ * `payment_intent_data` and `invoice_creation.invoice_data` bags that Stripe
+ * does NOT populate from the session's own metadata.
  *
  * Applied at the call site so every object this directory creates is routable,
  * without touching each individual metadata literal.
@@ -81,6 +81,21 @@ export function stampWorkId<T extends object>(params: T): T {
 				)
 			};
 		}
+	}
+
+	// A one-time checkout's post-payment invoice (`invoice_creation.invoice_data`): its
+	// `invoice.*` events carry only the invoice's own metadata, so it needs the routing
+	// key too. Again only a bag the caller built (`invoice_creation` is payment mode only).
+	const invoiceCreation = source.invoice_creation;
+	if (invoiceCreation && typeof invoiceCreation === 'object') {
+		const invoiceData = (invoiceCreation as { invoice_data?: Record<string, unknown> }).invoice_data;
+		stamped.invoice_creation = {
+			...(invoiceCreation as Record<string, unknown>),
+			invoice_data: {
+				...(invoiceData ?? {}),
+				metadata: withWorkMetadata(invoiceData?.metadata as Record<string, string> | undefined)
+			}
+		};
 	}
 
 	return stamped as T;

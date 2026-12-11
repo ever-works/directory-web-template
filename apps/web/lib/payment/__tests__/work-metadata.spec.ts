@@ -77,6 +77,26 @@ describe('work metadata stamping', () => {
 		// Sending `subscription_data` on a `mode: 'payment'` session is a Stripe 400.
 		assert.equal(out.subscription_data, undefined);
 		assert.equal(out.payment_intent_data, undefined);
+		// `invoice_creation` on a `mode: 'subscription'` session is a Stripe 400 too.
+		assert.equal(out.invoice_creation, undefined);
+		const subscription = stampWorkId({ mode: 'subscription' }) as Record<string, unknown>;
+		assert.equal(subscription.invoice_creation, undefined);
+	});
+
+	it("🛑 stamps a one-time checkout's invoice metadata, so its invoice.* events can be routed", () => {
+		stubEnv('PLATFORM_WORK_ID', 'work-abc');
+
+		const out = stampWorkId({
+			mode: 'payment',
+			metadata: { userId: 'u1' },
+			invoice_creation: { enabled: true, invoice_data: { metadata: { planId: 'p1' } } }
+		}) as { invoice_creation: { enabled: boolean; invoice_data: { metadata: Record<string, string> } } };
+
+		assert.equal(out.invoice_creation.enabled, true);
+		assert.deepEqual(out.invoice_creation.invoice_data.metadata, {
+			[WORK_ID_METADATA_KEY]: 'work-abc',
+			planId: 'p1'
+		});
 	});
 
 	it('never clobbers a deliberate caller override', () => {
