@@ -1107,6 +1107,25 @@ confirm, override, or refine.
 - **Owner.** Maintainers (both templates).
 - **Status.** open
 
+## Spec 073 — A one-time checkout gets a Stripe invoice
+
+### Q-073a The bare PaymentIntent route
+
+- **Context.** `POST /api/stripe/payment-intent` calls `StripeProvider.createPaymentIntent`, a bare
+  `paymentIntents.create`, which never creates a Stripe invoice. Nothing in the app calls the route: only
+  the API e2e guards (`stripe-payment-intent-body.spec.ts`, `stripe-endpoints-rejection.spec.ts`) and the
+  sample code on the help page name it. Its amount also comes from the `PRICES` config, not from the
+  site's plan configuration (spec 065).
+- **Options.**
+  - Leave it (current): unused, so no sale goes through it without an invoice today.
+  - Create an Invoice with one invoice item and pay it (`invoices.create` + `invoices.pay`, or a
+    `send_invoice` invoice the Payment Element confirms), so a sale through it is invoiced.
+  - Gate it off (answer 410) behind a flag until a caller needs it.
+- **Default.** **Leave it**, tracked in a follow-up issue; change it to invoice + pay before anything in
+  the app starts calling it.
+- **Owner.** Maintainers.
+- **Status.** open
+
 ## How to add a question
 
 ### Q-047a Should the internal mirror segment stay reachable as a public URL?
@@ -1459,7 +1478,9 @@ confirm, override, or refine.
     payload's `id` for the other providers.
 - **Default.** **The third option**, in a follow-up with its own tests.
 - **Owner.** Maintainers.
-- **Status.** open
+- **Status.** open for the other providers. The Stripe half is done by spec 073 R5: the Stripe event map
+  sends an invoice that names no subscription to no subscription handler, so it is acknowledged without a
+  write and is not redelivered. Polar and Solidgate still look the row up as before.
 
 ### Q-071e The user id on a Stripe invoice's subscription details
 

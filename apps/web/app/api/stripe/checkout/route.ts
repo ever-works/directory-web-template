@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { stampWorkId } from '@/lib/payment/work-metadata';
 import { auth, getOrCreateStripeProvider } from '@/lib/auth';
-import { buildCheckoutLineItems, createBaseCheckoutParams, applySubscriptionConfig } from './helpers';
+import {
+	buildCheckoutLineItems,
+	createBaseCheckoutParams,
+	applySubscriptionConfig,
+	applyPaymentInvoiceConfig
+} from './helpers';
 import { safeErrorMessage } from '@/lib/utils/api-error';
 import { checkoutRedirect } from '@/lib/payment/checkout-redirect';
 import { isOwnCheckout } from '@/lib/payment/checkout-ownership';
@@ -241,6 +246,15 @@ export async function POST(request: NextRequest) {
 				planName,
 				billingInterval,
 				trialPeriodDays: trial?.days ?? 0
+			});
+		}
+
+		// A one-time payment gets a Stripe invoice only when the session asks for one.
+		if (stripeMode === 'payment') {
+			applyPaymentInvoiceConfig(checkoutParams, {
+				userId: session.user.id || '',
+				planId,
+				planName
 			});
 		}
 
