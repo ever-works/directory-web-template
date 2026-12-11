@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { type FilterState } from '@/lib/utils/url-filter-sync';
+import {
+  buildFilterSearch,
+  createFilterURLWriteTracker,
+  type FilterURLWriteTracker,
+} from '@/lib/utils/filter-url-writes';
 
 interface UseFilterURLSyncOptions {
   basePath?: string;
@@ -20,13 +25,25 @@ interface UseFilterURLSyncOptions {
  * trigger a real RSC navigation so the server produces a new filtered
  * slice. Debounce stays at 300ms so search-box typing still feels live.
  *
+ * A newer edit always wins over an older write (see `filter-url-writes.ts`):
+ * every edit records the URL it wants before the debounce, a write goes out
+ * when an older one is still loading even if the address bar already shows
+ * the new URL, and `acceptURLChange` tells `FilterURLParser` not to copy a
+ * stale write back into the filter state when it lands.
+ *
  * Note: Does not parse from URL to avoid useSearchParams() SSR issues.
  * Initial state should be passed via initialTag/initialCategory props instead.
  */
 export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
   const { debounceMs = 300 } = options;
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trackerRef = useRef<FilterURLWriteTracker | null>(null);
   const router = useRouter();
+
+  const getTracker = useCallback(() => {
+    trackerRef.current ??= createFilterURLWriteTracker();
+    return trackerRef.current;
+  }, []);
 
   /**
    * Update URL based on filter state.
@@ -36,6 +53,12 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
    */
   const updateURL = useCallback(
     (filters: FilterState, immediate = false) => {
+      const search = buildFilterSearch(filters);
+      const tracker = getTracker();
+      // Record the newest edit now, not when the debounce fires: a URL that
+      // lands in between must not overwrite it.
+      tracker.intend(search);
+
       const update = () => {
         if (typeof window === 'undefined') return;
 
@@ -45,65 +68,43 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         const currentPath = window.location.pathname;
         if (/\/(categories|tags)\/[^/]+/.test(currentPath)) return;
 
-        const params = new URLSearchParams();
+        // Compare with what the address bar shows AND with the writes still
+        // loading: while `?q=test` loads the bar still shows `/`, and a clear
+        // that wrote nothing would let `?q=test` land and stay.
+        const current = new URLSearchParams(window.location.search).toString();
+        if (!tracker.claimWrite(search, current)) return;
 
-        if (filters.tags.length > 0) {
-          params.set('tags', filters.tags.join(','));
-        }
-        if (filters.categories.length > 0) {
-          params.set('categories', filters.categories.join(','));
-        }
-        if (filters.q) {
-          params.set('q', filters.q);
-        }
-        if (filters.sort && filters.sort !== 'popularity') {
-          // 'popularity' is the implicit default — omit it from the URL
-          // so bookmarks stay clean.
-          params.set('sort', filters.sort);
-        }
-        if (filters.nearLat != null && filters.nearLng != null) {
-          params.set('near_lat', String(filters.nearLat));
-          params.set('near_lng', String(filters.nearLng));
-          if (filters.radius != null) params.set('radius', String(filters.radius));
-        } else if (filters.city) {
-          params.set('city', filters.city);
-        } else if (filters.country) {
-          params.set('country', filters.country);
-        }
-
-        const queryString = params.toString();
-        const newURL = queryString
-          ? `${window.location.pathname}?${queryString}`
-          : window.location.pathname;
-
-        const currentFullPath = window.location.pathname + window.location.search;
-
-        // Only push if the URL actually changed.
-        if (newURL !== currentFullPath) {
-          // `replace` (not `push`) — filter changes shouldn't grow the back
-          // stack. `scroll: false` keeps the user's scroll position so the
-          // listing doesn't jump back to the top while typing.
-          router.replace(newURL, { scroll: false });
-        }
+        // `replace` (not `push`) — filter changes shouldn't grow the back
+        // stack. `scroll: false` keeps the user's scroll position so the
+        // listing doesn't jump back to the top while typing.
+        router.replace(search ? `${currentPath}?${search}` : currentPath, { scroll: false });
       };
 
+      // A newer edit replaces any write still waiting for its debounce.
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
       if (immediate) {
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current);
-        }
         update();
       } else {
         // Debounce URL updates to avoid creating too many history entries
-        if (debounceTimerRef.current) {
-          clearTimeout(debounceTimerRef.current);
-        }
         debounceTimerRef.current = setTimeout(() => {
+          debounceTimerRef.current = null;
           update();
         }, debounceMs);
       }
     },
-    [debounceMs]
+    [debounceMs, getTracker, router]
   );
+
+  /**
+   * Whether `FilterURLParser` should copy the URL's query string `search`
+   * into the filter state. False for one of our own writes that a newer edit
+   * has replaced (for example the user cleared the search box while
+   * `?q=test` was loading): the newer write follows.
+   */
+  const acceptURLChange = useCallback((search: string) => getTracker().acceptURL(search), [getTracker]);
 
   /**
    * Cleanup debounce timer on unmount
@@ -118,5 +119,6 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
 
   return {
     updateURL,
+    acceptURLChange,
   };
 }

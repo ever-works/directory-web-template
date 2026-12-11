@@ -22,6 +22,7 @@ function FilterURLParserContent() {
     setNearMe, setLocationCity, setLocationCountry, clearLocationFilter, locationFilter,
     setSearchTerm, searchTerm,
     setSortBy, sortBy,
+    acceptURLChange,
   } = useFilters();
   const lastUrlRef = useRef('');
   const isUpdatingRef = useRef(false);
@@ -45,6 +46,15 @@ function FilterURLParserContent() {
 
     // Capture previous URL BEFORE updating (critical for transition detection)
     const prevUrl = lastUrlRef.current;
+
+    // A URL the provider wrote itself that a newer edit has replaced: the
+    // user typed "test", the debounced `?q=test` was still loading, and they
+    // cleared the box. Copying it into state would put "test" back into the
+    // search box; the newer write follows instead.
+    if (!acceptURLChange(searchParams.toString())) {
+      lastUrlRef.current = currentUrl;
+      return;
+    }
 
     // Skip if we're currently updating (prevents race conditions)
     if (isUpdatingRef.current) {
