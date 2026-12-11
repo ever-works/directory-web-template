@@ -73,6 +73,38 @@ export function applySubscriptionConfig(
 }
 
 /**
+ * Asks Stripe for a post-payment invoice on a one-time (`mode: 'payment'`) checkout.
+ *
+ * Stripe invoices a subscription every period on its own, but a one-time payment gets an
+ * invoice (and the receipt email its PDF link) only when the session asks for one. Call it
+ * for payment mode only: Stripe rejects `invoice_creation` on a subscription session. The
+ * seller's tax ID and the invoice footer come from the Stripe account's invoice settings,
+ * not from here. `stampWorkId` adds the routing `work_id` to the invoice's metadata.
+ *
+ * @param params - Base checkout parameters to extend
+ * @param options - What the invoice is for
+ */
+export function applyPaymentInvoiceConfig(
+	params: CheckoutSessionParams,
+	options: {
+		userId: string;
+		planId?: string;
+		planName?: string;
+	}
+): void {
+	params.invoice_creation = {
+		enabled: true,
+		invoice_data: {
+			metadata: {
+				userId: String(options.userId),
+				planId: String(options.planId || ''),
+				planName: String(options.planName || '')
+			}
+		}
+	};
+}
+
+/**
  * Converts metadata values to strings as required by Stripe API.
  * Stripe metadata only accepts string values.
  *

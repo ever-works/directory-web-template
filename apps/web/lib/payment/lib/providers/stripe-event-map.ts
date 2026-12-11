@@ -1,5 +1,6 @@
 import type Stripe from 'stripe';
 
+import { extractProviderSubscriptionId } from '../../stripe-payload-refs';
 import type { WebhookResult } from '../../types/payment-types';
 
 /**
@@ -52,12 +53,20 @@ export function mapStripeEventToWebhookResult(event: Stripe.Event): WebhookResul
 			eventType = 'subscription_trial_ending';
 			eventData = event.data.object;
 			break;
+		// An invoice is a subscription payment only when it names a subscription. A one-time
+		// checkout's post-payment invoice (`invoice_creation`) names none: it keeps its own type,
+		// which the dispatcher acknowledges without touching a plan row or sending the
+		// subscription payment email (the payment itself is handled by payment_intent.*).
 		case 'invoice.payment_succeeded':
-			eventType = 'subscription_payment_succeeded';
+			eventType = extractProviderSubscriptionId(event.data.object)
+				? 'subscription_payment_succeeded'
+				: event.type;
 			eventData = event.data.object;
 			break;
 		case 'invoice.payment_failed':
-			eventType = 'subscription_payment_failed';
+			eventType = extractProviderSubscriptionId(event.data.object)
+				? 'subscription_payment_failed'
+				: event.type;
 			eventData = event.data.object;
 			break;
 		default:
