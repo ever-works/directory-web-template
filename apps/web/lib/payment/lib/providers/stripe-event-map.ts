@@ -64,9 +64,7 @@ export function mapStripeEventToWebhookResult(event: Stripe.Event): WebhookResul
 			eventData = event.data.object;
 			break;
 		case 'invoice.payment_failed':
-			eventType = extractProviderSubscriptionId(event.data.object)
-				? 'subscription_payment_failed'
-				: event.type;
+			eventType = extractProviderSubscriptionId(event.data.object) ? 'subscription_payment_failed' : event.type;
 			eventData = event.data.object;
 			break;
 		default:

@@ -117,6 +117,10 @@ describe('POST /api/stripe/checkout: a one-time payment asks Stripe for an invoi
 		};
 
 		assert.equal(params.mode, 'payment');
+		// The seller's tax ID and footer come from the Stripe account's invoice settings.
+		const invoiceData: Record<string, unknown> | undefined = params.invoice_creation?.invoice_data;
+		assert.equal(invoiceData?.account_tax_ids, undefined);
+		assert.equal(invoiceData?.footer, undefined);
 		assert.deepEqual(params.invoice_creation, {
 			enabled: true,
 			invoice_data: {
@@ -128,9 +132,6 @@ describe('POST /api/stripe/checkout: a one-time payment asks Stripe for an invoi
 				}
 			}
 		});
-		// The seller's tax ID and footer come from the Stripe account's invoice settings.
-		assert.equal(params.invoice_creation?.invoice_data?.account_tax_ids, undefined);
-		assert.equal(params.invoice_creation?.invoice_data?.footer, undefined);
 		// Subscription-only parameters would make Stripe reject a payment-mode session.
 		assert.equal(params.subscription_data, undefined);
 	});
