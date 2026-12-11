@@ -10,7 +10,7 @@ import { WORK_ID_METADATA_KEY } from '../work-metadata';
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
- * Spec 072: Stripe invoices a subscription every period on its own, but a one-time payment gets an
+ * Spec 073: Stripe invoices a subscription every period on its own, but a one-time payment gets an
  * invoice only when its Checkout Session sends `invoice_creation`. `POST /api/stripe/checkout` sold
  * `one_time` plans (its default mode) with no invoice. It now sends `invoice_creation` in payment mode
  * only (Stripe rejects it on a subscription session), with the plan in the invoice metadata and the
