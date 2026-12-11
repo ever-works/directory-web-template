@@ -7,6 +7,10 @@ sidebar_position: 99
 
 # Documentation & Specs Change Log
 
+## 2026-12-12
+
+- [spec-020](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/020-server-side-listings/spec.md) `apps/web/components/filters/hooks/use-filter-url-sync.ts` `apps/web/components/filters/filter-url-parser.tsx` `apps/web/components/filters/hooks/use-filter-state.ts` `apps/web/components/filters/types.ts` `apps/web/lib/utils/filter-url-writes.ts` `apps/web/lib/utils/__tests__/filter-url-writes.spec.ts` `apps/web-e2e/tests/public/search.spec.ts`: a newer filter edit wins over an older debounced URL write. When the user typed "test" and cleared the search box after the 300 ms debounce had sent `?q=test` but before that RSC navigation landed, the clear compared itself with the address bar (still `/`) and wrote nothing, and when `?q=test` landed `FilterURLParser` copied it back: the box showed "test" again and the listing stayed filtered. The e2e test "search input accepts text and clears on blank" failed this way on stage (`1bbf75f7`) and main (`0931fe0a`) on 2026-12-11 (`Expected: ""`, `Received: "test"`), and release #1316 was merged over it. `useFilterURLSync` now records the query string of every edit before the debounce, writes when an older write is still loading even if the address bar already shows the new URL, and gives `FilterURLParser` `acceptURLChange`, which refuses one of the provider's own writes that a newer edit replaced; a URL it did not write is still copied in, and a write that never shows up is forgotten after 30 s. New e2e test holds the `?q=test` RSC request until the clear's debounce has fired (fails on the old code with the stage error, passes on the new); 16 unit tests. (#1317)
+
 ## 2026-12-11
 
 - `engines` `package.json` `apps/web/package.json` `apps/docs/package.json` `README.md` `CLAUDE.md` docs (all locales): the Node minimum goes from 24.0.0 to 24.11.0, which Babel 8 (`@babel/core` ^8.1.5, see the 2026-12-08 entry) requires. Owner decision 2026-12-11. Builds already use Node 26; pnpm stops warning about the mismatch.

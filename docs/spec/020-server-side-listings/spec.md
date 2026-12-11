@@ -111,6 +111,7 @@ Spec 020 inverts the model:
 | #792  | `categories-list.tsx`, `categories-section.tsx`, `active-filters.tsx` | `slugify`-aware category-selection compare so the URL round-trip ("Practices" → "practices") doesn't break `isActive` or chip lookup. |
 | #798  | `useFilterURLSync`, `useFilterState`, `FilterURLParser`        | `?sort=` URL sync (was a bare `useState` no-op); locale-aware card click handlers; `LocaleCookieRedirect` `sessionStorage` loop guard. |
 | #1270 | `/api/items/listing`, `getCachedItems` (`lib/content.ts`)      | `?lang=` outside `LOCALES` reads `DEFAULT_LOCALE`, so unknown values add no cache entries of their own (T-3050). |
+| #1317 | `useFilterURLSync`, `FilterURLParser`, `lib/utils/filter-url-writes.ts` | A newer filter edit wins over an older debounced URL write: a clear made while `?q=` loads is written, and the stale URL is not copied back into the search box. |
 
 ## 5. Trade-offs and rejected options
 
@@ -148,6 +149,18 @@ Spec 020 inverts the model:
   otherwise, so `?lang=a1`, `?lang=a2`, ... add no cache entries of
   their own; `getCachedItems` maps an unknown `lang` the same way for
   every other caller (T-3050).
+- [x] A filter edit made while an older URL write is still loading
+  wins: typing "test", waiting for `?q=test` to go out, then clearing
+  the box before it lands leaves the box empty and the URL without
+  `?q=`. Every edit records the query string it wants before the
+  300 ms debounce; a write goes out when an older one is still loading
+  even if the address bar already shows the new URL (it showed `/`
+  while `?q=test` loaded, so the clear used to write nothing); and
+  `FilterURLParser` does not copy one of the provider's own writes
+  that a newer edit replaced back into the filter state. A URL the
+  provider did not write (link, back/forward, typed URL, first visit)
+  is still copied in. A write that never shows up (the router drops a
+  navigation a newer one overtook) is forgotten after 30 s.
 
 ## 7. Test plan
 
@@ -174,6 +187,16 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
 - `locale-redirect-loop-guard.spec.ts` — tag/category card click
   ≤ 2 navigations; `NEXT_LOCALE` cookie pairing redirects at most
   once.
+- `search.spec.ts` — "clearing the search while its ?q= update is
+  still loading keeps the box empty" holds the `?q=test` RSC request
+  until the clear's debounce has fired, so the race above happens on
+  every run (it failed on the code before #1317 with the stage error,
+  `Expected: ""`, `Received: "test"`).
+
+Unit tests: `apps/web/lib/utils/__tests__/filter-url-writes.spec.ts`
+(`buildFilterSearch`, the write tracker's ordering rules, and wiring
+checks that the hook records each edit before the debounce and that
+`FilterURLParser` asks the tracker before copying a URL into state).
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and
