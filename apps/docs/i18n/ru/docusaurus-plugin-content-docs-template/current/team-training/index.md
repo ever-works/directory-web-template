@@ -67,7 +67,7 @@ sidebar_position: 1
 
 ### Инструменты для установки
 
-- Node.js 24.0.0+ (используйте nvm)
+- Node.js 24.11.0+ (используйте nvm)
 - pnpm ([установка](https://pnpm.io/installation))
 - PostgreSQL 14+
 - Git
