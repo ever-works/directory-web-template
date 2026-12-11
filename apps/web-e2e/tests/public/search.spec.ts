@@ -81,8 +81,13 @@ test.describe('UI: Public Search Bar', () => {
 			}
 		);
 
-		await searchBar.search('test');
-		await expect.poll(() => heldRequests, { timeout: 10_000 }).toBeGreaterThan(0);
+		// Text typed before React hydrates is lost (the controlled input is
+		// reset), so type again until the debounced `?q=test` request goes out.
+		await expect(async () => {
+			await searchBar.clear();
+			await searchBar.search('test');
+			await expect.poll(() => heldRequests, { timeout: 2_000 }).toBeGreaterThan(0);
+		}).toPass({ timeout: 30_000 });
 
 		await searchBar.clear();
 		// Past the clear's 300 ms debounce, then let `?q=test` land.
