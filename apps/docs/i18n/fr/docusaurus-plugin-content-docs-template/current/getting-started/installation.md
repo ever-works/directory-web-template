@@ -6,7 +6,7 @@ Ce guide vous accompagne à travers la configuration d'Ever Works sur votre mach
 
 Avant de commencer, assurez-vous d'avoir les éléments suivants installés :
 
-- **Node.js >= 24.0.0** - [Télécharger ici](https://nodejs.org/)
+- **Node.js >= 24.11.0** - [Télécharger ici](https://nodejs.org/)
 - **pnpm** - Gestionnaire de paquets requis (installer avec `npm install -g pnpm`)
 - **Git** - Pour le contrôle de version
 - **PostgreSQL** (optionnel) - Pour la base de données
