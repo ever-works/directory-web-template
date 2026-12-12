@@ -78,6 +78,10 @@ Spec 020 inverts the model:
 - `GET /api/items/listing` returning `{ items, total, page, perPage }`.
 - `useFilterURLSync` writes `?tags=`, `?categories=`, `?q=`, `?sort=`,
   and location params via debounced `router.replace`.
+- The listing's default sort is the site's `homepage.default_sort`
+  (popularity unless the site sets another): a URL without `sort=` shows
+  it, on the server (`discover/[page]`, `/api/items/listing`) and in the
+  filter state, and no URL write carries it (`buildFilterSearch`).
 - `FilterURLParser` reads the same params on mount + on URL change
   and pushes them into `FilterContext`.
 - URL-driven pagination via `usePaginationLogic.serverPagination` mode
@@ -112,6 +116,7 @@ Spec 020 inverts the model:
 | #798  | `useFilterURLSync`, `useFilterState`, `FilterURLParser`        | `?sort=` URL sync (was a bare `useState` no-op); locale-aware card click handlers; `LocaleCookieRedirect` `sessionStorage` loop guard. |
 | #1270 | `/api/items/listing`, `getCachedItems` (`lib/content.ts`)      | `?lang=` outside `LOCALES` reads `DEFAULT_LOCALE`, so unknown values add no cache entries of their own (T-3050). |
 | #1317 | `useFilterURLSync`, `FilterURLParser`, `lib/utils/filter-url-writes.ts` | A newer filter edit wins over an older debounced URL write: a clear made while `?q=` loads is written, and the stale URL is not copied back into the search box. |
+| #1321 | `buildFilterSearch`, `useFilterURLSync`, `useFilterState`, `FilterURLParser`, `discover/[page]/page.tsx`, `/api/items/listing` | The site's `homepage.default_sort` is left out of every URL write (it was left out only when it was popularity), and the server sorts by it when `sort=` is absent. |
 
 ## 5. Trade-offs and rejected options
 
@@ -174,6 +179,21 @@ Spec 020 inverts the model:
   listing for another path abandons the writes still on their way, so
   coming back to `/?tags=x` from a tag card on `/tags` (`router.push`)
   is not refused as stale.
+- [x] The listing's default sort is the site's `homepage.default_sort`,
+  not always popularity. No URL write carries it: with `name-asc` as the
+  default, typing a search wrote `/?q=time&sort=name-asc` and clearing it
+  left `/?sort=name-asc`, which `next.config.ts` sends to the dynamic
+  route instead of the cached twin of `/` (Spec 061); now they write
+  `/?q=time` and `/`. Any other sort stays in the URL, popularity
+  included (`?sort=popularity` on such a site). A URL that loses `sort=`
+  restores the configured default, whichever it is. The SSR route and
+  `/api/items/listing` sort by the default when `sort=` is absent, so a
+  URL without it shows the same items as `?sort=<default>` did. Before,
+  the server kept the content order there while the sort control showed
+  the default (the browser does not re-sort a server-sliced page), so
+  `/` itself was not in the configured order. Sites whose default is
+  popularity see no change: the server's popularity order is the content
+  order.
 
 ## 7. Test plan
 
@@ -196,7 +216,12 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
   SSR/API agreement, dropdown click writes `?sort=`, clearing back to
-  default removes the param.
+  default removes the param. "picking the site's default sort drops
+  ?sort=, and any other sort keeps it" and "a filter edit and its clear
+  leave the site's default sort out of the URL" read the default from
+  the sort trigger on the plain listing, so they hold for any
+  `homepage.default_sort`; the e2e content's is popularity, and both
+  failed on the code before #1321 with `default_sort: name-asc`.
 - `locale-redirect-loop-guard.spec.ts` — tag/category card click
   ≤ 2 navigations; `NEXT_LOCALE` cookie pairing redirects at most
   once.
@@ -215,7 +240,9 @@ Unit tests: `apps/web/lib/utils/__tests__/filter-url-writes.spec.ts`
 per-window tracker and its listeners, and wiring checks that the hook
 records each edit before the debounce, keeps no per-mount tracker or
 timer, and that `FilterURLParser` asks the tracker before copying a URL
-into state).
+into state). The same file covers `listingDefaultSort` and
+`buildFilterSearch` with a default other than popularity, and checks that
+the filter state, the parser and both server sorts use that one default.
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and

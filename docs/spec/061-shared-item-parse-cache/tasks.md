@@ -47,5 +47,8 @@ sidebar_label: 061 Tasks
   configured default without a write.
 - [x] **T-018** The location setters' URL write carries the sort like every other setter's, so picking a
   city on `/?sort=name-desc` keeps the sort (R19).
+- [x] **T-019** No URL write carries the site's `homepage.default_sort` (it was left out only when it was
+  popularity), so clearing the last filter on a `name-asc` site lands on `/`, the cached twin, not on
+  `/?sort=name-asc`; the server sorts by that default when `sort=` is absent (R19, Spec 020).
 - [ ] **T-014** Measure on the live site; run the e2e suite.
 - [ ] **T-015** Open questions Q-061a–f.
