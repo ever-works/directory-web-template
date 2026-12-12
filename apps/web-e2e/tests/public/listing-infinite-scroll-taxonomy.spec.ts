@@ -8,11 +8,17 @@ import { test, expect, type APIRequestContext, type Page, type Request } from '@
  * holds neither, so scrolling appended pages of the whole catalogue: on a production build of
  * develop (2026-12-12), the 12 items appended on `/categories/project-management` were catalogue
  * page 2, none of them in the category, and `/tags/gtd/2` appended catalogue page 3. The request
- * now carries `categories=<id>` or `tags=<id>` (`buildListingPageUrl`), and the items it appends
+ * now carries `category=<id>` or `tag=<id>` (`buildListingPageUrl`), and the items it appends
  * are the ones the route's own next page lists, in the same order.
  *
  * The expected items are read from the grid of the next page itself (`?page=2`, `/tags/<id>/3`),
  * which renders its server slice on load in infinite mode too.
+ *
+ * `/tags/<id>` itself ships the whole catalogue and the browser narrows it to the tag, but the grid
+ * was handed the catalogue's count, so it took the tag's items for page 1 of the catalogue: all of
+ * them above a 275-page bar, and in infinite mode more pages fetched from `/api/items/listing`
+ * (catalogue items on develop, the tag's own again once the request named the tag). It now pages
+ * through the tag's items in the browser (`listingGridTotal`).
  */
 
 const PAGE_READY_TIMEOUT = 30_000;
@@ -42,17 +48,19 @@ async function findListing(
 	request: APIRequestContext,
 	field: 'category' | 'tags',
 	param: 'categories' | 'tags',
-	pages: number
+	pages: number,
+	maxTotal = Number.POSITIVE_INFINITY
 ): Promise<string | null> {
 	const candidates = new Set<string>();
 	for (const pageNumber of [1, 2, 3]) {
 		for (const item of (await listing(request, `page=${pageNumber}`)).items) {
-			for (const id of ids(item[field])) candidates.add(id);
+			// Ids with a comma would be split by the comma-separated filter used to count them.
+			for (const id of ids(item[field])) if (!id.includes(',')) candidates.add(id);
 		}
 	}
 	for (const id of candidates) {
 		const { total, perPage } = await listing(request, `${param}=${encodeURIComponent(id)}&page=1`);
-		if (total > perPage * (pages - 1)) return id;
+		if (total > perPage * (pages - 1) && total <= maxTotal) return id;
 	}
 	return null;
 }
@@ -66,6 +74,21 @@ async function gridSlugs(page: Page): Promise<string[]> {
 			)
 		)
 	]);
+}
+
+/** Cards in the listing grid, one per item shown (duplicates included). */
+async function cardCount(page: Page): Promise<number> {
+	return page.locator('.listing-client .animate-fade-in-up-subtle').count();
+}
+
+/** Scrolls down to the end of the page the way a wheel does, so the load-more sentinel is crossed. */
+async function scrollToEnd(page: Page): Promise<void> {
+	for (let step = 0; step < 200; step++) {
+		await page.mouse.wheel(0, 300);
+		await page.waitForTimeout(100);
+		const atEnd = await page.evaluate(() => window.innerHeight + window.scrollY >= document.body.scrollHeight - 5);
+		if (atEnd) return;
+	}
 }
 
 async function openInInfiniteMode(page: Page, path: string): Promise<string[]> {
@@ -122,7 +145,7 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		expect(first).toHaveLength(12);
 
 		const req = await scrollUntilRequest(page, 2);
-		expect(new URL(req.url()).searchParams.get('categories')).toBe(id);
+		expect(new URL(req.url()).searchParams.get('category')).toBe(id);
 		const body = (await (await req.response())?.json()) as Listing;
 		for (const item of body.items) {
 			expect(ids(item.category), `${item.slug} is in ${id}`).toContain(id);
@@ -142,7 +165,7 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		expect(first).toHaveLength(12);
 
 		const req = await scrollUntilRequest(page, 3);
-		expect(new URL(req.url()).searchParams.get('tags')).toBe(id);
+		expect(new URL(req.url()).searchParams.get('tag')).toBe(id);
 		const body = (await (await req.response())?.json()) as Listing;
 		for (const item of body.items) {
 			expect(ids(item.tags), `${item.slug} has tag ${id}`).toContain(id);
@@ -150,5 +173,57 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 
 		await expect.poll(async () => (await gridSlugs(page)).length).toBe(first.length + expected.length);
 		expect((await gridSlugs(page)).slice(first.length)).toEqual(expected);
+	});
+
+	test('scrolling /tags/<id> shows each of its items once and asks /api/items/listing for nothing', async ({
+		page,
+		request
+	}) => {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		const { total } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
+		const requests: string[] = [];
+		page.on('request', (req) => {
+			if (req.url().includes('/api/items/listing')) requests.push(req.url());
+		});
+
+		const first = await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}`);
+		expect(first).toHaveLength(12);
+
+		await expect
+			.poll(
+				async () => {
+					await scrollToEnd(page);
+					return (await gridSlugs(page)).length;
+				},
+				{ timeout: 60_000 }
+			)
+			.toBe(total);
+		await scrollToEnd(page);
+		expect(await cardCount(page)).toBe(total);
+		expect(requests).toEqual([]);
+	});
+});
+
+test.describe('Public: /tags/<id> in standard pagination', () => {
+	test("shows the tag's first page under a bar of the tag's pages, not the catalogue's", async ({
+		page,
+		request
+	}) => {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		const { total, perPage } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
+
+		await page.goto(`/tags/${encodeURIComponent(id)}`, {
+			waitUntil: 'domcontentloaded',
+			timeout: PAGE_READY_TIMEOUT
+		});
+		const nav = page.locator('nav[aria-label*="pagination" i]').first();
+		await expect(nav).toBeVisible({ timeout: PAGE_READY_TIMEOUT });
+		expect(await cardCount(page)).toBe(perPage);
+		const pageNumbers = (await nav.innerText()).match(/\d+/g)?.map(Number) ?? [];
+		expect(Math.max(...pageNumbers)).toBe(Math.ceil(total / perPage));
 	});
 });

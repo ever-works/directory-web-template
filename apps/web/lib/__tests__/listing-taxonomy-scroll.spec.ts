@@ -4,7 +4,7 @@ import Module from 'node:module';
 import { join } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 
-import { buildListingPageUrl } from '../utils/listing-page-url';
+import { buildListingPageUrl, listingGridTotal } from '../utils/listing-page-url';
 
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
@@ -13,8 +13,11 @@ import { buildListingPageUrl } from '../utils/listing-page-url';
  * `GET /api/items/listing`, with the page's own query string as the filters. `/categories/<id>`
  * lists its category and `/tags/<id>/<n>` its tag by the path, not the query, and the request
  * never carried them: scrolling a category page appended pages 2, 3, ... of the whole catalogue
- * (reproduced on a production build, 2026-12-12). `buildListingPageUrl` now adds the path's
- * category as `categories=` and its tag as `tags=`.
+ * (reproduced on a production build, 2026-12-12). `buildListingPageUrl` now sends the path's
+ * category as `category=` and its tag as `tag=`: one id each, read whole, since an id can hold a
+ * comma that the comma-separated `categories=` / `tags=` would split. `listingGridTotal` keeps
+ * `/tags/<id>`, which ships the whole catalogue and filters it in the browser, from paging by the
+ * catalogue's count.
  *
  * The real route module is loaded with `next/server`, `@/lib/content` (a 90-item catalogue) and
  * `@/lib/utils/settings` (the site's default sort) replaced. The expected pages are worked out
@@ -31,7 +34,7 @@ const slugOf = (i: number) => `item-${String(i).padStart(2, '0')}`;
  * `blue` when `i % 5 === 0`. Names run backwards (`item-00` is `Name 89`), so Name A-Z is the
  * reverse of the content order, which is the popularity order the server keeps.
  */
-const CATALOGUE = Array.from({ length: COUNT }, (_, i) => ({
+const CATALOGUE: Record<string, unknown>[] = Array.from({ length: COUNT }, (_, i) => ({
 	slug: slugOf(i),
 	name: `Name ${String(COUNT - 1 - i).padStart(2, '0')}`,
 	description: '',
@@ -45,6 +48,7 @@ const CATALOGUE = Array.from({ length: COUNT }, (_, i) => ({
 }));
 
 let defaultSort = 'popularity';
+let catalogue = CATALOGUE;
 
 class StubNextResponse extends Response {
 	static json(body: unknown, init?: ResponseInit) {
@@ -58,7 +62,13 @@ const routeStubs: Record<string, unknown> = {
 	'server-only': {},
 	'next/server': { NextResponse: StubNextResponse, NextRequest: Request },
 	'@/lib/content': {
-		getCachedItems: async () => ({ items: CATALOGUE, categories: [], tags: [], collections: [], total: COUNT })
+		getCachedItems: async () => ({
+			items: catalogue,
+			categories: [],
+			tags: [],
+			collections: [],
+			total: catalogue.length
+		})
 	},
 	'@/lib/utils/settings': { getListingDefaultSort: () => defaultSort }
 };
@@ -93,6 +103,7 @@ const isRed = (i: number) => i % 3 === 0;
 
 beforeEach(() => {
 	defaultSort = 'popularity';
+	catalogue = CATALOGUE;
 });
 
 describe('buildListingPageUrl', () => {
@@ -104,35 +115,50 @@ describe('buildListingPageUrl', () => {
 		assert.equal(buildListingPageUrl('', 3), '/api/items/listing?page=3');
 	});
 
-	it("adds a category page's category and a tag page's tag", () => {
-		assert.equal(buildListingPageUrl('', 2, { category: 'alpha' }), '/api/items/listing?categories=alpha&page=2');
+	it("adds a category page's category and a tag page's tag, as one id each", () => {
+		assert.equal(buildListingPageUrl('', 2, { category: 'alpha' }), '/api/items/listing?category=alpha&page=2');
 		assert.equal(
 			buildListingPageUrl('?categories=beta&q=x', 3, { tag: 'red' }),
-			'/api/items/listing?categories=beta&q=x&tags=red&page=3'
+			'/api/items/listing?categories=beta&q=x&tag=red&page=3'
+		);
+		assert.equal(
+			buildListingPageUrl('?tags=red', 2, { category: 'alpha' }),
+			'/api/items/listing?tags=red&category=alpha&page=2'
 		);
 	});
 
-	it('replaces a value the route never read, and drops lang (the caller appends the locale)', () => {
+	it('drops what the route never read, and lang (the caller appends the locale)', () => {
+		// `/categories/<id>` reads no `categories=`; `/tags/<id>/<n>` no `tags=`; no route reads
+		// `category=` or `tag=` from its query string.
 		const url = new URL(
-			buildListingPageUrl('?categories=beta&tags=blue&lang=fr&page=7', 2, { category: 'alpha' }),
+			buildListingPageUrl('?categories=beta&tags=blue&lang=fr&page=7&category=x&tag=y', 2, { category: 'alpha' }),
 			'http://localhost'
 		);
-		assert.deepEqual(url.searchParams.getAll('categories'), ['alpha']);
+		assert.equal(url.searchParams.get('categories'), null);
+		assert.deepEqual(url.searchParams.getAll('category'), ['alpha']);
 		assert.deepEqual(url.searchParams.getAll('tags'), ['blue']);
+		assert.equal(url.searchParams.get('tag'), null);
 		assert.equal(url.searchParams.get('lang'), null);
 		assert.deepEqual(url.searchParams.getAll('page'), ['2']);
 
-		const tagUrl = new URL(buildListingPageUrl('?tags=blue', 3, { tag: 'red' }), 'http://localhost');
-		assert.deepEqual(tagUrl.searchParams.getAll('tags'), ['red']);
+		const tagUrl = new URL(
+			buildListingPageUrl('?tags=blue&categories=beta', 3, { tag: 'red' }),
+			'http://localhost'
+		);
+		assert.equal(tagUrl.searchParams.get('tags'), null);
+		assert.deepEqual(tagUrl.searchParams.getAll('tag'), ['red']);
+		assert.deepEqual(tagUrl.searchParams.getAll('categories'), ['beta']);
+
+		assert.equal(buildListingPageUrl('?category=x&tag=y&q=a', 2), '/api/items/listing?q=a&page=2');
 	});
 
-	it('ignores an empty scope and encodes ids', () => {
+	it('ignores an empty scope and keeps an id whole', () => {
 		assert.equal(
 			buildListingPageUrl('?q=a', 2, { category: null, tag: undefined }),
 			'/api/items/listing?q=a&page=2'
 		);
-		const url = new URL(buildListingPageUrl('', 2, { category: 'time & money' }), 'http://localhost');
-		assert.equal(url.searchParams.get('categories'), 'time & money');
+		const url = new URL(buildListingPageUrl('', 2, { category: 'Time, Money & more' }), 'http://localhost');
+		assert.equal(url.searchParams.get('category'), 'Time, Money & more');
 	});
 });
 
@@ -182,6 +208,27 @@ describe('infinite scroll on a category or tag page gets that listing from /api/
 		);
 	});
 
+	it('a category or tag id with a comma is one id, not two', async () => {
+		// An item naming a category or tag the YAML does not list keeps that name as the id
+		// (`populate` in lib/content.ts). 24 items in `Time, Money` tagged `Deep, Work`, then 12 in
+		// `Time` tagged `Deep`: split at the comma, page 2 of either came out empty.
+		catalogue = Array.from({ length: 36 }, (_, i) => ({
+			...CATALOGUE[i],
+			category: [{ id: i < 24 ? 'Time, Money' : 'Time', name: '' }],
+			tags: [{ id: i < 24 ? 'Deep, Work' : 'Deep', name: '' }]
+		}));
+		const expected = Array.from({ length: 12 }, (_, i) => slugOf(12 + i));
+		for (const scope of [{ category: 'Time, Money' }, { tag: 'Deep, Work' }]) {
+			const body = await fetchPage(buildListingPageUrl('', 2, scope));
+			assert.equal(body.total, 24, JSON.stringify(scope));
+			assert.deepEqual(
+				body.items.map((item) => item.slug),
+				expected,
+				JSON.stringify(scope)
+			);
+		}
+	});
+
 	it("/tags/red/2?categories=beta&sort=name-asc: the tag's beta items", async () => {
 		const body = await fetchPage(buildListingPageUrl('?categories=beta&sort=name-asc', 2, { tag: 'red' }));
 		const expected = expectedPage((i) => isRed(i) && !isAlpha(i), 2, 'name-asc');
@@ -190,6 +237,24 @@ describe('infinite scroll on a category or tag page gets that listing from /api/
 			body.items.map((item) => item.slug),
 			expected.slugs
 		);
+	});
+});
+
+describe('listingGridTotal', () => {
+	it('keeps the server total of a page the server sliced', () => {
+		// discover / `/categories/<id>` / `/tags/<id>/<n>`: 12 of 64 shipped, whatever the browser filter leaves.
+		assert.equal(listingGridTotal(64, 12, 12), 64);
+		assert.equal(listingGridTotal(64, 12, 3), 64);
+		// The last page of a sliced listing.
+		assert.equal(listingGridTotal(64, 4, 4), 64);
+	});
+
+	it('pages a listing shipped whole by what the browser filter left', () => {
+		// `/tags/gtd`: the whole catalogue (3294) shipped, 40 left after the tag filter.
+		assert.equal(listingGridTotal(3294, 3294, 40), 40);
+		// A one-page listing.
+		assert.equal(listingGridTotal(5, 5, 5), 5);
+		assert.equal(listingGridTotal(0, 0, 0), 0);
 	});
 });
 
@@ -213,6 +278,19 @@ describe('wiring', () => {
 		const homeTwo = web('components/home-two/home-two-layout.tsx');
 		assert.ok(homeTwo.includes('initialCategory={props.initialCategory}'));
 		assert.ok(homeTwo.includes('initialTag={props.initialTag}'));
+	});
+
+	it('both listing layouts hand the grid the total of what they show', () => {
+		assert.ok(
+			web('app/[locale]/(listing)/globals-client.tsx').includes(
+				'total={listingGridTotal(props.total, props.items.length, filteredItems.length)}'
+			)
+		);
+		assert.ok(
+			web('components/home-two/home-two-layout.tsx').includes(
+				'total={listingGridTotal(props.total, props.items.length, props.filteredAndSortedItems.length)}'
+			)
+		);
 	});
 
 	it('the routes that slice by path name their category or tag', () => {

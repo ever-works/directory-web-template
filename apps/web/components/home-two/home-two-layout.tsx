@@ -8,6 +8,7 @@ import { ListingClient } from "../shared-card/listing-client";
 import { CardPresets } from "../shared-card";
 import { Container } from "../ui/container";
 import clsx from "clsx";
+import { listingGridTotal } from "@/lib/utils/listing-page-url";
 
 // Style constants for sticky header
 const STICKY_CONTAINER_BASE = clsx(
@@ -79,7 +80,9 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           />
         </div>
         <ListingClient
-          total={props.total}
+          // A listing shipped whole (`/tags/<id>`) pages through what the filter
+          // left, not the catalogue (listingGridTotal).
+          total={listingGridTotal(props.total, props.items.length, props.filteredAndSortedItems.length)}
           start={props.start}
           page={props.page}
           basePath={props.basePath}
