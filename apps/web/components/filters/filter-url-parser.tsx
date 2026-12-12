@@ -85,6 +85,8 @@ function FilterURLParserContent() {
     skippedStateRef.current = null;
     const editedSinceSkip = (filter: keyof FilterSnapshot) =>
       stateAtSkip !== null && stateAtSkip[filter] !== filterState[filter];
+    // That edit scheduled a URL write from the state this URL replaced.
+    const editedAnySinceSkip = (Object.keys(filterState) as (keyof FilterSnapshot)[]).some(editedSinceSkip);
 
     // A URL the provider wrote itself that a newer edit has replaced: the
     // user typed "test", the debounced `?q=test` was still loading, and they
@@ -143,8 +145,9 @@ function FilterURLParserContent() {
       // otherwise let the parser continue so genuine navigation to "/" clears state
     }
 
-    // Whether a setter below wrote the URL (the sort restore must replace that write).
-    let wroteURL = false;
+    // Whether a write from the old sort is pending: a setter below wrote the URL, or the
+    // user's edit since this URL landed did (the sort restore must replace that write).
+    let wroteURL = editedAnySinceSkip;
 
     // Parse the filters from URL
     let urlTags: string[] = [];

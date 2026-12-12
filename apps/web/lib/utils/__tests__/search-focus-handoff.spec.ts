@@ -235,7 +235,8 @@ describe('the kept filter scope follows the URL', () => {
 		]) {
 			assert.ok(parser.includes(`${setter} wroteURL = true;`), setter);
 		}
-		assert.ok(parser.indexOf('let wroteURL = false;') < parser.indexOf('setSelectedTags(urlTags);'));
+		assert.ok(parser.includes('let wroteURL = editedAnySinceSkip;'));
+		assert.ok(parser.indexOf('let wroteURL = editedAnySinceSkip;') < parser.indexOf('setSelectedTags(urlTags);'));
 		assert.ok(parser.indexOf("setSearchTerm('');") < parser.indexOf('restoreDefaultSort(wroteURL);'));
 	});
 
@@ -261,6 +262,8 @@ describe('the kept filter scope follows the URL', () => {
 		for (const filter of ['location', 'search', 'sort']) {
 			assert.ok(parser.includes(`if (editedSinceSkip('${filter}')) { }`), filter);
 		}
+		// The user's edit scheduled a write with the old sort: a sort restore replaces it.
+		assert.ok(parser.includes('let wroteURL = editedAnySinceSkip;'));
 		// An edit brings the replay forward, so its own write is built on the replayed URL; the
 		// old "still updating" exit for `/` must not swallow that replay.
 		assert.ok(parser.includes('if (wasOnFilteredPage && isUpdatingRef.current && !replaying) {'));
