@@ -120,6 +120,67 @@ test.describe('UI: Public Search Bar', () => {
 		).toEqual([]);
 	});
 
+	test('a ?q= update that lands before the clear is written does not come back', async ({ page }) => {
+		// Regression: `/` is served by the cached listing (`discover/1/cached`)
+		// and `/?q=…` by the dynamic one (`discover/1`), so `?q=test` landing
+		// remounts the listing. When it landed after the clear but before the
+		// clear's 300 ms debounce fired, the remount lost the pending writes and
+		// cancelled the clear, and the new `FilterURLParser` put "test" back.
+		// The page clock is paused across that window to make the order certain.
+		await page.clock.install();
+		await gotoHome(page);
+		const searchBar = new SearchBar(page);
+		const isVisible = await searchBar.input.isVisible().catch(() => false);
+		test.skip(!isVisible, 'Search bar not visible');
+
+		const isHeldRequest = (request: Request) =>
+			request.headers()['rsc'] === '1' && new URL(request.url()).searchParams.get('q') === 'test';
+		let releaseHeld!: () => void;
+		const held = new Promise<void>((resolve) => (releaseHeld = resolve));
+		let markReady!: () => void;
+		const ready = new Promise<void>((resolve) => (markReady = resolve));
+		let heldRequests = 0;
+		await page.route(
+			(url) => url.searchParams.get('q') === 'test',
+			async (route) => {
+				if (!isHeldRequest(route.request())) return route.fallback();
+				heldRequests += 1;
+				// Read the server's answer now, so that it lands at once when released.
+				const response = await route.fetch();
+				markReady();
+				await held;
+				await route.fulfill({ response }).catch(() => undefined);
+			}
+		);
+
+		// Text typed before React hydrates is lost (the controlled input is
+		// reset), so type again until the debounced `?q=test` request goes out.
+		await expect(async () => {
+			await searchBar.clear();
+			await searchBar.search('test');
+			await expect.poll(() => heldRequests, { timeout: 2_000 }).toBeGreaterThan(0);
+		}).toPass({ timeout: 30_000 });
+		await ready;
+
+		await searchBar.clear();
+		// No page timer fires from here on, so the clear's write waits.
+		await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+		const landed = page.waitForURL((url) => url.searchParams.get('q') === 'test');
+		releaseHeld();
+		await landed;
+		// The remounted listing has rendered and run its effects.
+		await expect(searchBar.input).toBeVisible();
+		await page.waitForTimeout(500);
+		expect(await searchBar.getValue()).toBe('');
+
+		// The clear's write goes out and takes `?q=test` back.
+		await page.clock.resume();
+		await expect.poll(() => new URL(page.url()).searchParams.get('q'), { timeout: 15_000 }).toBeNull();
+		await page.waitForTimeout(500);
+		expect(await searchBar.getValue()).toBe('');
+		expect(new URL(page.url()).searchParams.get('q')).toBeNull();
+	});
+
 	test('direct ?q=… URL renders without 5xx and preserves the param', async ({ page }) => {
 		const response = await page.goto('/discover/1?q=time', {
 			waitUntil: 'domcontentloaded',

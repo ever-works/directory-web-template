@@ -46,7 +46,8 @@ export interface FilterURLWriteTracker {
 	 * Whether a write of `search` has to call the router, given that the URL shows `current`
 	 * now. When it has to, the write is recorded as on its way. The router is also called when
 	 * the URL already shows `search` but an older write is still on its way: without that, the
-	 * older URL would land after the newer edit and stay.
+	 * older URL would land after the newer edit and stay. False, too, when the user followed a
+	 * link or went back/forward after the edit: their navigation wins over a write it overtook.
 	 */
 	claimWrite(search: string, current: string): boolean;
 	/**
@@ -120,6 +121,10 @@ export function createFilterURLWriteTracker(
 	let pending: { search: string; at: number }[] = [];
 	// URLs (`pathname?search`) of links the user clicked, not yet seen in the URL.
 	let followed: { url: string; at: number }[] = [];
+	// Order of the newest edit and the newest user navigation (followed link, back/forward).
+	let step = 0;
+	let intendedAt = 0;
+	let navigatedAt = 0;
 	const linkKey = (search: string, pathname: string) => (search ? `${pathname}?${search}` : pathname);
 
 	const forgetExpired = () => {
@@ -131,10 +136,12 @@ export function createFilterURLWriteTracker(
 	return {
 		intend(search) {
 			latest = search;
+			intendedAt = ++step;
 		},
 
 		claimWrite(search, current) {
 			forgetExpired();
+			if (navigatedAt > intendedAt) return false;
 			if (search === current && pending.length === 0) return false;
 			pending.push({ search, at: now() });
 			return true;
@@ -147,6 +154,7 @@ export function createFilterURLWriteTracker(
 				// A link the user followed: the router dropped our writes for it.
 				followed.splice(link, 1);
 				pending = [];
+				navigatedAt = ++step;
 				return true;
 			}
 			// Navigations land in the order they were made, and the router drops the ones a
@@ -169,6 +177,45 @@ export function createFilterURLWriteTracker(
 
 		forgetWrites() {
 			pending = [];
+			navigatedAt = ++step;
 		}
 	};
+}
+
+/** The parts of a browser window its tracker listens to. */
+export interface TrackerWindow {
+	location: { origin: string };
+	addEventListener(type: 'popstate', listener: () => void): void;
+	document: { addEventListener(type: 'click', listener: (event: LinkClick) => void, capture: boolean): void };
+}
+
+const windowTrackers = new WeakMap<TrackerWindow, FilterURLWriteTracker>();
+
+/**
+ * The tracker of `win`: one per window, like the URL it guards, so it outlives the listing. The
+ * listing remounts when its first filter write lands, because `next.config.ts` serves `/` from
+ * the cached twin `discover/1/cached` and `/?q=…` from `discover/1` (Spec 061). A tracker kept
+ * in the listing was lost there, and the remounted `FilterURLParser` took a stale `?q=test` for
+ * a first visit and put "test" back into the cleared box.
+ *
+ * Back/forward forgets the writes on their way (the router drops them for it). A link click
+ * only records where it points, caught in the capture phase before `<Link>` handles it: the URL
+ * counts as the user's if it lands exactly there, so a click that a button inside the link
+ * cancels (the item card chips) changes nothing.
+ */
+export function windowFilterURLWriteTracker(win: TrackerWindow): FilterURLWriteTracker {
+	const existing = windowTrackers.get(win);
+	if (existing) return existing;
+	const tracker = createFilterURLWriteTracker();
+	win.addEventListener('popstate', () => tracker.forgetWrites());
+	win.document.addEventListener(
+		'click',
+		(event) => {
+			const url = followedLinkURL(event, win.location.origin);
+			if (url) tracker.noteFollowedLink(new URLSearchParams(url.search).toString(), url.pathname);
+		},
+		true
+	);
+	windowTrackers.set(win, tracker);
+	return tracker;
 }

@@ -7,7 +7,9 @@ import {
 	createFilterURLWriteTracker,
 	FILTER_URL_WRITE_TTL_MS,
 	followedLinkURL,
-	type LinkClick
+	windowFilterURLWriteTracker,
+	type LinkClick,
+	type TrackerWindow
 } from '../filter-url-writes';
 
 /**
@@ -20,7 +22,30 @@ import {
  * copied it back: the box showed "test" again and the listing stayed filtered. The e2e test
  * `public/search.spec.ts` ("search input accepts text and clears on blank") failed on stage
  * and main on 2026-12-11 for this reason. The tracker keeps the newest edit ahead of older writes.
+ * It belongs to the window: the listing remounts when its first filter write lands (`/` and
+ * `/?q=…` are served by different routes), and a tracker kept in the listing was lost there.
  */
+
+const ORIGIN = 'https://demo.example.com';
+
+/** A click on a child of `<a href={href} {...attributes}>`. */
+function clickOnLink(href: string, attributes: Record<string, string> = {}, keys: Partial<LinkClick> = {}): LinkClick {
+	const anchor = {
+		href: new URL(href, ORIGIN).href,
+		getAttribute: (name: string) => attributes[name] ?? null,
+		hasAttribute: (name: string) => name in attributes
+	};
+	const child = { closest: (selector: string) => (selector === 'a[href]' ? anchor : null) };
+	return {
+		button: 0,
+		metaKey: false,
+		ctrlKey: false,
+		shiftKey: false,
+		altKey: false,
+		target: child as unknown as EventTarget,
+		...keys
+	};
+}
 
 /** A tracker on a clock the test moves by hand. */
 function trackerAt(start = 0) {
@@ -186,6 +211,27 @@ describe('createFilterURLWriteTracker', () => {
 		assert.equal(tracker.acceptURL('q=test', '/'), false);
 	});
 
+	it('drops a write whose edit came before a followed link landed', () => {
+		// The user typed "test" and followed a link to `/?tags=x` before the debounce fired.
+		const { tracker } = trackerAt();
+		tracker.intend('q=test');
+		tracker.noteFollowedLink('tags=x', '/');
+		assert.equal(tracker.acceptURL('tags=x', '/'), true);
+		assert.equal(tracker.claimWrite('q=test', 'tags=x'), false);
+		// The next edit writes again.
+		tracker.intend('q=test&tags=x');
+		assert.equal(tracker.claimWrite('q=test&tags=x', 'tags=x'), true);
+	});
+
+	it('drops a write whose edit came before a back/forward', () => {
+		const { tracker } = trackerAt();
+		tracker.intend('q=test');
+		tracker.forgetWrites();
+		assert.equal(tracker.claimWrite('q=test', 'q=foo'), false);
+		tracker.intend('q=bar');
+		assert.equal(tracker.claimWrite('q=bar', 'q=foo'), true);
+	});
+
 	it('forgets a followed link that never landed after the TTL', () => {
 		const { tracker, advance } = trackerAt();
 		tracker.noteFollowedLink('q=test', '/');
@@ -210,26 +256,6 @@ describe('createFilterURLWriteTracker', () => {
 });
 
 describe('followedLinkURL', () => {
-	const ORIGIN = 'https://demo.example.com';
-	/** A click on a child of `<a href={href} {...attributes}>`. */
-	const clickOnLink = (href: string, attributes: Record<string, string> = {}, keys: Partial<LinkClick> = {}) => {
-		const anchor = {
-			href: new URL(href, ORIGIN).href,
-			getAttribute: (name: string) => attributes[name] ?? null,
-			hasAttribute: (name: string) => name in attributes
-		};
-		const child = { closest: (selector: string) => (selector === 'a[href]' ? anchor : null) };
-		return {
-			button: 0,
-			metaKey: false,
-			ctrlKey: false,
-			shiftKey: false,
-			altKey: false,
-			target: child as unknown as EventTarget,
-			...keys
-		};
-	};
-
 	it('gives the link URL for a plain click on a same-origin link, also on an element inside it', () => {
 		assert.equal(followedLinkURL(clickOnLink('/?q=test'), ORIGIN)?.href, `${ORIGIN}/?q=test`);
 		assert.equal(followedLinkURL(clickOnLink('/tags/x', { target: '_self' }), ORIGIN)?.href, `${ORIGIN}/tags/x`);
@@ -253,6 +279,64 @@ describe('followedLinkURL', () => {
 	});
 });
 
+describe('windowFilterURLWriteTracker', () => {
+	/** A window with the listeners the tracker adds, and ways to fire them. */
+	function fakeWindow() {
+		const popstate: (() => void)[] = [];
+		const clicks: { listener: (event: LinkClick) => void; capture: boolean }[] = [];
+		const win: TrackerWindow = {
+			location: { origin: ORIGIN },
+			addEventListener: (_type, listener) => popstate.push(listener),
+			document: { addEventListener: (_type, listener, capture) => clicks.push({ listener, capture }) }
+		};
+		return {
+			win,
+			clicks,
+			goBack: () => popstate.forEach((listener) => listener()),
+			click: (event: LinkClick) => clicks.forEach(({ listener }) => listener(event))
+		};
+	}
+
+	it('keeps one tracker per window, so a remounted listing still refuses the stale write', () => {
+		// The cached `/` listing writes `?q=test`, the user clears the box, and `?q=test` lands:
+		// the dynamic `/?q=…` listing mounts and asks again, with the same tracker.
+		const { win } = fakeWindow();
+		const before = windowFilterURLWriteTracker(win);
+		before.intend('q=test');
+		before.claimWrite('q=test', '');
+		before.intend('');
+		const after = windowFilterURLWriteTracker(win);
+		assert.equal(after, before);
+		assert.equal(after.acceptURL('q=test', '/'), false);
+		// The clear's write, still waiting for its debounce, goes out after the remount.
+		assert.equal(after.claimWrite('', 'q=test'), true);
+		assert.equal(after.acceptURL('', '/'), true);
+		assert.notEqual(windowFilterURLWriteTracker(fakeWindow().win), before, 'another window has its own');
+	});
+
+	it('listens once per window: back/forward forgets the writes, a link click is recorded in the capture phase', () => {
+		const page = fakeWindow();
+		const tracker = windowFilterURLWriteTracker(page.win);
+		windowFilterURLWriteTracker(page.win);
+		assert.equal(page.clicks.length, 1);
+		assert.equal(page.clicks[0].capture, true);
+
+		tracker.intend('q=test');
+		tracker.claimWrite('q=test', '');
+		tracker.intend('');
+		tracker.claimWrite('', '');
+		page.click(clickOnLink('/?q=test'));
+		assert.equal(tracker.acceptURL('q=test', '/'), true, 'the link the user followed');
+
+		tracker.intend('q=a');
+		tracker.claimWrite('q=a', 'q=test');
+		tracker.intend('q=ab');
+		page.goBack();
+		assert.equal(tracker.acceptURL('q=a', '/'), true, 'back to a URL equal to a dropped write');
+		assert.equal(tracker.claimWrite('q=ab', 'q=a'), false, 'the edit before the back is dropped');
+	});
+});
+
 describe('filter URL sync wiring', () => {
 	const read = (path: string) =>
 		readFileSync(join(__dirname, '../../../components/filters', path), 'utf8').replace(/\s+/g, ' ');
@@ -267,19 +351,16 @@ describe('filter URL sync wiring', () => {
 		assert.ok(!hook.includes('newURL !== currentFullPath'), 'the address bar alone no longer decides');
 	});
 
-	it('forgets pending writes on back/forward and records followed links before the link handles them', () => {
-		assert.ok(hook.includes('const forget = () => getTracker().forgetWrites();'));
-		assert.ok(hook.includes("window.addEventListener('popstate', forget);"));
-		assert.ok(hook.includes('const url = followedLinkURL(event, window.location.origin);'));
-		assert.ok(
-			hook.includes(
-				'if (url) getTracker().noteFollowedLink(new URLSearchParams(url.search).toString(), url.pathname);'
-			)
-		);
-		assert.ok(hook.includes('getTracker().acceptURL(search, window.location.pathname)'));
-		assert.ok(hook.includes("document.addEventListener('click', onClick, true);"), 'capture phase');
-		assert.ok(hook.includes("window.removeEventListener('popstate', forget);"));
-		assert.ok(hook.includes("document.removeEventListener('click', onClick, true);"));
+	it('keeps the tracker and the waiting write per window, so a remount cancels neither', () => {
+		assert.ok(hook.includes('const tracker = windowFilterURLWriteTracker(window);'));
+		assert.ok(hook.includes('windowFilterURLWriteTracker(window).acceptURL(search, window.location.pathname)'));
+		const timer = hook.indexOf('let debounceTimer: ReturnType<typeof setTimeout> | null = null;');
+		assert.ok(timer > -1 && timer < hook.indexOf('export function useFilterURLSync'), 'module-level timer');
+		assert.ok(!hook.includes('useRef'), 'no per-mount tracker or timer');
+		assert.ok(!hook.includes('useEffect'), 'no unmount cleanup that cancels the clear');
+		const leftGuard = hook.indexOf('if (currentPath !== editPath) return;');
+		assert.ok(leftGuard > -1, 'a write is dropped once the page path changed');
+		assert.ok(leftGuard < hook.indexOf('tracker.claimWrite(search, current)'));
 	});
 
 	it('asks the tracker before copying a URL into the filter state', () => {

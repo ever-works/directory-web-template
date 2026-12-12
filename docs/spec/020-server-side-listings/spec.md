@@ -164,7 +164,13 @@ Spec 020 inverts the model:
   exactly counts as the user's, so a link click cancelled by a button
   inside the link (item card chips) changes nothing. A write that never shows up
   (the router drops a navigation a newer one overtook) is forgotten
-  after 30 s.
+  after 30 s. This holds when the write lands before the clear's own
+  debounce fires, too: `/` is served by the cached listing
+  (`discover/1/cached`, Spec 061) and `/?q=…` by `discover/1`, so the
+  listing remounts there, and the write tracker and the write waiting
+  for its debounce therefore belong to the window, not to the listing.
+  A waiting write is dropped when the page path changed or the user
+  followed a link or went back/forward after the edit.
 
 ## 7. Test plan
 
@@ -195,12 +201,18 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   still loading keeps the box empty" holds the `?q=test` RSC request
   until the clear's debounce has fired, so the race above happens on
   every run (it failed on the code before #1317 with the stage error,
-  `Expected: ""`, `Received: "test"`).
+  `Expected: ""`, `Received: "test"`). "a ?q= update that lands before
+  the clear is written does not come back" pauses the page clock right
+  after the clear and lets the prefetched `?q=test` answer land, which
+  remounts the listing before the clear is written (it failed 3/3 on
+  the first version of #1317, whose tracker lived in the listing).
 
 Unit tests: `apps/web/lib/utils/__tests__/filter-url-writes.spec.ts`
-(`buildFilterSearch`, the write tracker's ordering rules, and wiring
-checks that the hook records each edit before the debounce and that
-`FilterURLParser` asks the tracker before copying a URL into state).
+(`buildFilterSearch`, the write tracker's ordering rules, the
+per-window tracker and its listeners, and wiring checks that the hook
+records each edit before the debounce, keeps no per-mount tracker or
+timer, and that `FilterURLParser` asks the tracker before copying a URL
+into state).
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and

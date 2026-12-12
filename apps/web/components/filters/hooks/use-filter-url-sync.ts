@@ -1,18 +1,16 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { type FilterState } from '@/lib/utils/url-filter-sync';
-import {
-  buildFilterSearch,
-  createFilterURLWriteTracker,
-  followedLinkURL,
-  type FilterURLWriteTracker,
-} from '@/lib/utils/filter-url-writes';
+import { buildFilterSearch, windowFilterURLWriteTracker } from '@/lib/utils/filter-url-writes';
 
 interface UseFilterURLSyncOptions {
   basePath?: string;
   locale?: string;
   debounceMs?: number;
 }
+
+/** The write waiting for its debounce, one per window like the URL it changes. */
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * Custom hook for synchronizing filter state with URL.
@@ -33,19 +31,18 @@ interface UseFilterURLSyncOptions {
  * stale write back into the filter state when it lands. Back/forward and
  * links forget the writes still on their way.
  *
+ * The tracker and the write waiting for its debounce belong to the window,
+ * not to this hook: the listing remounts when its first filter write lands
+ * (`/` is served by the cached twin `discover/1/cached`, `/?q=…` by
+ * `discover/1`), and a clear made just before that must still be written.
+ * A write is dropped instead when the page path changed before it went out.
+ *
  * Note: Does not parse from URL to avoid useSearchParams() SSR issues.
  * Initial state should be passed via initialTag/initialCategory props instead.
  */
 export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
   const { debounceMs = 300 } = options;
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const trackerRef = useRef<FilterURLWriteTracker | null>(null);
   const router = useRouter();
-
-  const getTracker = useCallback(() => {
-    trackerRef.current ??= createFilterURLWriteTracker();
-    return trackerRef.current;
-  }, []);
 
   /**
    * Update URL based on filter state.
@@ -55,19 +52,22 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
    */
   const updateURL = useCallback(
     (filters: FilterState, immediate = false) => {
+      if (typeof window === 'undefined') return;
       const search = buildFilterSearch(filters);
-      const tracker = getTracker();
+      const tracker = windowFilterURLWriteTracker(window);
       // Record the newest edit now, not when the debounce fires: a URL that
       // lands in between must not overwrite it.
       tracker.intend(search);
+      const editPath = window.location.pathname;
 
       const update = () => {
-        if (typeof window === 'undefined') return;
+        // The user left the listing before the write went out.
+        const currentPath = window.location.pathname;
+        if (currentPath !== editPath) return;
 
         // On /categories/[slug] or /tags/[slug] pages, the URL already reflects the
         // initial filter from the server route. Don't append query params that would
         // conflict with the path (e.g. /categories/collaboration?categories=communication).
-        const currentPath = window.location.pathname;
         if (/\/(categories|tags)\/[^/]+/.test(currentPath)) return;
 
         // Compare with what the address bar shows AND with the writes still
@@ -82,22 +82,23 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         router.replace(search ? `${currentPath}?${search}` : currentPath, { scroll: false });
       };
 
-      // A newer edit replaces any write still waiting for its debounce.
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
+      // A newer edit replaces any write still waiting for its debounce. An
+      // unmount does not cancel it (see above).
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
       }
       if (immediate) {
         update();
       } else {
         // Debounce URL updates to avoid creating too many history entries
-        debounceTimerRef.current = setTimeout(() => {
-          debounceTimerRef.current = null;
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null;
           update();
         }, debounceMs);
       }
     },
-    [debounceMs, getTracker, router]
+    [debounceMs, router]
   );
 
   /**
@@ -107,43 +108,9 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
    * `?q=test` was loading): the newer write follows.
    */
   const acceptURLChange = useCallback(
-    (search: string) => getTracker().acceptURL(search, window.location.pathname),
-    [getTracker]
+    (search: string) => windowFilterURLWriteTracker(window).acceptURL(search, window.location.pathname),
+    []
   );
-
-  /**
-   * Back/forward and links are the user's own navigations. Otherwise going
-   * back to, or following a link to, a same-path `?q=…` URL equal to a write
-   * the router dropped would be refused as stale. Back/forward forgets our
-   * writes (the router drops them). A link click only records where it
-   * points, caught before `<Link>` handles it: the URL counts as the user's
-   * if it lands exactly there, so a click that a button inside the link
-   * cancels (item card chips) changes nothing.
-   */
-  useEffect(() => {
-    const forget = () => getTracker().forgetWrites();
-    const onClick = (event: MouseEvent) => {
-      const url = followedLinkURL(event, window.location.origin);
-      if (url) getTracker().noteFollowedLink(new URLSearchParams(url.search).toString(), url.pathname);
-    };
-    window.addEventListener('popstate', forget);
-    document.addEventListener('click', onClick, true);
-    return () => {
-      window.removeEventListener('popstate', forget);
-      document.removeEventListener('click', onClick, true);
-    };
-  }, [getTracker]);
-
-  /**
-   * Cleanup debounce timer on unmount
-   */
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-    };
-  }, []);
 
   return {
     updateURL,
