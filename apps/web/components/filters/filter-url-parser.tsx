@@ -285,8 +285,10 @@ function FilterURLParserContent() {
       // default, as a fresh load of this URL shows it. Silently: `setSortBy`
       // would write `?sort=<default>` for a default other than popularity.
       // (Our own write of popularity drops `sort=` too; state already says so.)
-      // A setter above that cleared a tag or the search already scheduled a
-      // write with the old sort; that write is replaced by one with the default.
+      // A setter above that cleared a tag, the search or a location filter
+      // already scheduled a write with the old sort (every setter's write
+      // carries the sort); that write is replaced by one with the default, so
+      // this block stays after every other one.
       restoreDefaultSort(wroteURL);
     }
 

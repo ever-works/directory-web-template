@@ -294,29 +294,26 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   // ===================== Location Filter Actions =====================
 
   /**
-   * Helper to update location state, ref, and sync URL
+   * Helper to update location state, ref, and sync URL.
+   *
+   * The write carries every other filter from the refs, the sort included, as the other
+   * setters' writes do: picking a city on `/?sort=name-desc` writes `/?city=x&sort=name-desc`,
+   * not `/?city=x` (the parser then reset the sort to the default). Clearing it writes
+   * `/?sort=name-desc`, the dynamic route with that sort, not `/`, the cached twin that shows
+   * the default sort (Spec 061).
    */
   const updateLocationFilter = useCallback((newFilter: LocationFilterState) => {
     setLocationFilterInternal(newFilter);
+    // Set before the fields are read: `getExtraFilterStateFields` builds the location
+    // params from this ref.
     locationFilterRef.current = newFilter;
-
-    // Build location fields for URL
-    const locationFields: Partial<FilterState> = {};
-    if (newFilter.nearMe) {
-      locationFields.nearLat = newFilter.nearMe.latitude;
-      locationFields.nearLng = newFilter.nearMe.longitude;
-      locationFields.radius = newFilter.nearMe.radius;
-    }
-    if (newFilter.city) locationFields.city = newFilter.city;
-    if (newFilter.country) locationFields.country = newFilter.country;
 
     syncFilterURL({
       tags: selectedTagsRef.current,
       categories: selectedCategoriesRef.current,
-      q: searchTermRef.current || undefined,
-      ...locationFields,
+      ...getExtraFilterStateFields(),
     });
-  }, [syncFilterURL]);
+  }, [syncFilterURL, getExtraFilterStateFields]);
 
   /**
    * Set or clear Near Me filter
