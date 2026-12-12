@@ -1,10 +1,9 @@
-import { FilterProvider } from '@/components/filters/context/filter-context';
 import { getTranslations, getLocale } from 'next-intl/server';
 import { Category, ItemData, Tag, getCachedHeroContent } from '@/lib/content';
 import GlobalsClient from './globals-client';
 import Hero from '@/components/hero';
 import CustomHero from '@/components/custom-hero';
-import { FilterURLParser } from '@/components/filters/filter-url-parser';
+import { ListingFilterScope } from './listing-filter-scope';
 import { configManager } from '@/lib/config-manager';
 import { getHeroBadgeText, getHeroTitle, getHeroTitleGradient, getHeroDescription } from '@/lib/utils/settings';
 import { BreadcrumbJsonLd } from '@/components/seo/breadcrumb-json-ld';
@@ -28,6 +27,11 @@ type ListingProps = {
 	 * one BreadcrumbList, not two.
 	 */
 	emitBreadcrumbJsonLd?: boolean;
+	/**
+	 * A layout above the page already renders the `ListingFilterScope` (`discover/[page]/layout.tsx`),
+	 * so the filter state survives the switch between a cached twin and its dynamic route (Spec 061).
+	 */
+	filterScopeInLayout?: boolean;
 };
 
 export default async function Listing(props: ListingProps) {
@@ -39,7 +43,6 @@ export default async function Listing(props: ListingProps) {
 	const heroEnabled = homepageSettings?.hero_enabled ?? true;
 	const searchEnabled = homepageSettings?.search_enabled ?? true;
 	const defaultView = homepageSettings?.default_view ?? 'classic';
-	const defaultSort = homepageSettings?.default_sort ?? 'popularity';
 
 	// Hero text: use settings values with translation fallback
 	const heroBadgeText = getHeroBadgeText() ?? t('INTRODUCING_EVER_WORKS');
@@ -79,15 +82,9 @@ export default async function Listing(props: ListingProps) {
 		breadcrumbItems.push({ name: tCommon('DISCOVER'), url: `${localePrefix}/discover` });
 	}
 
-	return (
-		<FilterProvider
-			key={filterProviderKey}
-			initialTag={props.initialTag}
-			initialCategory={props.initialCategory}
-			initialSortBy={defaultSort}
-		>
+	const listing = (
+		<>
 			{props.emitBreadcrumbJsonLd !== false && <BreadcrumbJsonLd items={breadcrumbItems} />}
-			<FilterURLParser />
 			{shouldShowCustomHero && customHeroContent ? (
 				<CustomHero
 					content={customHeroContent.content}
@@ -117,7 +114,16 @@ export default async function Listing(props: ListingProps) {
 					<GlobalsClient {...props} searchEnabled={searchEnabled} defaultView={defaultView} />
 				</div>
 			)}
-		</FilterProvider>
+		</>
+	);
+
+	if (props.filterScopeInLayout) {
+		return listing;
+	}
+	return (
+		<ListingFilterScope key={filterProviderKey} initialTag={props.initialTag} initialCategory={props.initialCategory}>
+			{listing}
+		</ListingFilterScope>
 	);
 }
 

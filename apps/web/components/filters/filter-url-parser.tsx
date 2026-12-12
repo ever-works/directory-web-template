@@ -2,13 +2,22 @@
 
 import { useSearchParams } from 'next/navigation';
 import { usePathname } from '@/i18n/navigation';
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useFilters } from '@/hooks/use-filters';
 import { slugify } from '@/lib/utils';
 import { SORT_OPTIONS } from './constants';
 import type { SortOption } from './types';
 
 const VALID_SORT_OPTIONS = new Set<string>(Object.values(SORT_OPTIONS));
+
+/** The filters the parser sets, as comparable strings. */
+interface FilterSnapshot {
+  tags: string;
+  categories: string;
+  location: string;
+  search: string;
+  sort: string;
+}
 
 /**
  * Client component that parses URL query parameters and path and initializes filter state
@@ -21,12 +30,23 @@ function FilterURLParserContent() {
     setSelectedTags, setSelectedCategories, selectedTags, selectedCategories,
     setNearMe, setLocationCity, setLocationCountry, clearLocationFilter, locationFilter,
     setSearchTerm, searchTerm,
-    setSortBy, sortBy,
+    setSortBy, sortBy, restoreDefaultSort,
     acceptURLChange,
   } = useFilters();
   const lastUrlRef = useRef('');
   const isUpdatingRef = useRef(false);
   const updateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A URL that landed while the previous one was still being applied, and the tick that
+  // runs the parse again for it once that is done. The listing's filter scope lives in the
+  // `discover/[page]` layout and outlives the switch between `/` and `/?q=…` (Spec 061 R19),
+  // so a URL dropped here (a link to `/` right after `?tags=x` was applied) is never parsed
+  // again and the stale filter stays.
+  const skippedUrlRef = useRef<string | null>(null);
+  // The filter state when that URL landed. A replay leaves alone every filter the user
+  // changed since (typed a new search after the link to `/`): that edit is newer than the
+  // navigation, and its own write follows.
+  const skippedStateRef = useRef<FilterSnapshot | null>(null);
+  const [replayTick, setReplayTick] = useState(0);
 
   // Cleanup timeout on unmount to prevent memory leaks
   useEffect(() => {
@@ -38,27 +58,52 @@ function FilterURLParserContent() {
   useEffect(() => {
     // Create a URL signature to detect actual URL changes
     const currentUrl = `${pathname}?${searchParams.toString()}`;
+    const filterState: FilterSnapshot = {
+      tags: JSON.stringify(selectedTags),
+      categories: JSON.stringify(selectedCategories),
+      location: JSON.stringify(locationFilter),
+      search: searchTerm,
+      sort: sortBy,
+    };
 
     // Skip if URL hasn't changed
     if (currentUrl === lastUrlRef.current) {
+      // Back to the URL already applied: nothing skipped is left to replay.
+      skippedUrlRef.current = null;
+      skippedStateRef.current = null;
       return;
     }
 
     // Capture previous URL BEFORE updating (critical for transition detection)
     const prevUrl = lastUrlRef.current;
 
+    // A replay of a URL skipped below already passed `acceptURLChange`, which
+    // must see each landing URL once (it consumes the writes on their way).
+    const replaying = skippedUrlRef.current === currentUrl;
+    const stateAtSkip = replaying ? skippedStateRef.current : null;
+    skippedUrlRef.current = null;
+    skippedStateRef.current = null;
+    const editedSinceSkip = (filter: keyof FilterSnapshot) =>
+      stateAtSkip !== null && stateAtSkip[filter] !== filterState[filter];
+    // That edit scheduled a URL write from the state this URL replaced.
+    const editedAnySinceSkip = (Object.keys(filterState) as (keyof FilterSnapshot)[]).some(editedSinceSkip);
+
     // A URL the provider wrote itself that a newer edit has replaced: the
     // user typed "test", the debounced `?q=test` was still loading, and they
     // cleared the box. Copying it into state would put "test" back into the
     // search box; the newer write follows instead.
-    if (!acceptURLChange(searchParams.toString())) {
+    if (!replaying && !acceptURLChange(searchParams.toString())) {
       lastUrlRef.current = currentUrl;
       return;
     }
 
-    // Skip if we're currently updating (prevents race conditions)
-    if (isUpdatingRef.current) {
-      lastUrlRef.current = currentUrl;
+    // Still applying the previous URL (prevents race conditions): parse this
+    // one when that is done instead of dropping it. `lastUrlRef` keeps the
+    // previous URL, so the replay sees the same transition. A replay that a
+    // filter edit brought forward (below) runs inside that window.
+    if (isUpdatingRef.current && !replaying) {
+      skippedUrlRef.current = currentUrl;
+      skippedStateRef.current = filterState;
       return;
     }
 
@@ -92,12 +137,17 @@ function FilterURLParserContent() {
                                  prevUrl.includes('country=') ||
                                  prevUrl.includes('q=');
 
-      if (wasOnFilteredPage && isUpdatingRef.current) {
+      // (A replay that a filter edit brought forward runs inside the window and is that real URL.)
+      if (wasOnFilteredPage && isUpdatingRef.current && !replaying) {
         // Don't update lastUrlRef - we want to process the real URL when it arrives
         return;
       }
       // otherwise let the parser continue so genuine navigation to "/" clears state
     }
+
+    // Whether a write from the old sort is pending: a setter below wrote the URL, or the
+    // user's edit since this URL landed did (the sort restore must replace that write).
+    let wroteURL = editedAnySinceSkip;
 
     // Parse the filters from URL
     let urlTags: string[] = [];
@@ -139,18 +189,21 @@ function FilterURLParserContent() {
     }
 
     // Only update state if it's different from current state
-    const tagsChanged = JSON.stringify(urlTags) !== JSON.stringify(selectedTags);
-    const categoriesChanged = JSON.stringify(urlCategories) !== JSON.stringify(selectedCategories);
+    const tagsChanged = !editedSinceSkip('tags') && JSON.stringify(urlTags) !== filterState.tags;
+    const categoriesChanged =
+      !editedSinceSkip('categories') && JSON.stringify(urlCategories) !== filterState.categories;
 
     if (tagsChanged || categoriesChanged) {
       isUpdatingRef.current = true;
 
       if (tagsChanged) {
         setSelectedTags(urlTags);
+        wroteURL = true;
       }
 
       if (categoriesChanged) {
         setSelectedCategories(urlCategories);
+        wroteURL = true;
       }
 
       // Reset the flag after a delay to allow the URL update to complete
@@ -158,11 +211,14 @@ function FilterURLParserContent() {
       updateTimeoutRef.current = setTimeout(() => {
         isUpdatingRef.current = false;
         updateTimeoutRef.current = null;
+        if (skippedUrlRef.current) setReplayTick((tick) => tick + 1);
       }, 500);
     }
 
     // Parse location filters from URL
-    if (nearLatParam && nearLngParam) {
+    if (editedSinceSkip('location')) {
+      // Changed by the user after this URL landed: their edit is newer.
+    } else if (nearLatParam && nearLngParam) {
       const lat = parseFloat(nearLatParam);
       const lng = parseFloat(nearLngParam);
       if (!isNaN(lat) && !isNaN(lng)) {
@@ -171,30 +227,37 @@ function FilterURLParserContent() {
         const currentNearMe = locationFilter.nearMe;
         if (!currentNearMe || currentNearMe.latitude !== lat || currentNearMe.longitude !== lng || currentNearMe.radius !== radius) {
           setNearMe({ latitude: lat, longitude: lng, radius });
+          wroteURL = true;
         }
       }
     } else if (cityParam) {
       if (locationFilter.city !== cityParam) {
         setLocationCity(cityParam);
+        wroteURL = true;
       }
     } else if (countryParam) {
       if (locationFilter.country !== countryParam) {
         setLocationCountry(countryParam);
+        wroteURL = true;
       }
     } else {
       // No location params in URL → clear location state if any is active
       const hasActiveLocation = !!(locationFilter.nearMe || locationFilter.city || locationFilter.country);
       if (hasActiveLocation) {
         clearLocationFilter();
+        wroteURL = true;
       }
     }
 
     // Parse search query from URL (for sitelinks search box support)
     // Note: useSearchParams().get() already returns decoded values, no need for decodeURIComponent
-    if (queryParam) {
+    if (editedSinceSkip('search')) {
+      // Typed after this URL landed: keep it (clearing it would also cancel its write).
+    } else if (queryParam) {
       const trimmedQuery = queryParam.trim();
       if (trimmedQuery && trimmedQuery !== searchTerm) {
         setSearchTerm(trimmedQuery);
+        wroteURL = true;
       }
     } else if (searchTerm && !queryParam) {
       // Clear search term if q param was removed from URL
@@ -202,6 +265,7 @@ function FilterURLParserContent() {
       // (i.e., the URL changed and no longer has q param)
       if (prevUrl.includes('q=')) {
         setSearchTerm('');
+        wroteURL = true;
       }
     }
 
@@ -210,19 +274,34 @@ function FilterURLParserContent() {
     // `FilterContext` so the SortControl trigger reflects the active
     // sort on direct navigation / refresh / back-forward.
     const sortParam = searchParams.get('sort');
-    if (sortParam && VALID_SORT_OPTIONS.has(sortParam)) {
+    if (editedSinceSkip('sort')) {
+      // Picked by the user after this URL landed: their choice is newer.
+    } else if (sortParam && VALID_SORT_OPTIONS.has(sortParam)) {
       if (sortParam !== sortBy) {
         setSortBy(sortParam as SortOption);
       }
     } else if (!sortParam && sortBy !== SORT_OPTIONS.POPULARITY && prevUrl.includes('sort=')) {
-      // URL had a `sort=` previously and now doesn't → restore default.
-      setSortBy(SORT_OPTIONS.POPULARITY);
+      // URL had a `sort=` previously and now doesn't → restore the configured
+      // default, as a fresh load of this URL shows it. Silently: `setSortBy`
+      // would write `?sort=<default>` for a default other than popularity.
+      // (Our own write of popularity drops `sort=` too; state already says so.)
+      // A setter above that cleared a tag or the search already scheduled a
+      // write with the old sort; that write is replaced by one with the default.
+      restoreDefaultSort(wroteURL);
     }
 
     // Update lastUrlRef at the very end, after all logic has completed
     lastUrlRef.current = currentUrl;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, searchParams]); // Only depend on URL changes, not filter state
+  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state
+
+  // A filter edit while a skipped URL waits: replay that URL now, leaving the
+  // edited filter alone. Otherwise the edit's own URL write, built from the
+  // state that URL replaced, could go out first and bring that state back
+  // (`?tags=x&q=new` after a link to `/`).
+  useEffect(() => {
+    if (skippedUrlRef.current) setReplayTick((tick) => tick + 1);
+  }, [selectedTags, selectedCategories, searchTerm, sortBy, locationFilter]);
 
   return null;
 }
