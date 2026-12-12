@@ -170,7 +170,10 @@ Spec 020 inverts the model:
   listing remounts there, and the write tracker and the write waiting
   for its debounce therefore belong to the window, not to the listing.
   A waiting write is dropped when the page path changed or the user
-  followed a link or went back/forward after the edit.
+  followed a link or went back/forward after the edit, and leaving the
+  listing for another path abandons the writes still on their way, so
+  coming back to `/?tags=x` from a tag card on `/tags` (`router.push`)
+  is not refused as stale.
 
 ## 7. Test plan
 
@@ -202,8 +205,8 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   until the clear's debounce has fired, so the race above happens on
   every run (it failed on the code before #1317 with the stage error,
   `Expected: ""`, `Received: "test"`). "a ?q= update that lands before
-  the clear is written does not come back" pauses the page clock right
-  after the clear and lets the prefetched `?q=test` answer land, which
+  the clear is written does not come back" pauses the page clock just
+  before the clear and lets the prefetched `?q=test` answer land, which
   remounts the listing before the clear is written (it failed 3/3 on
   the first version of #1317, whose tracker lived in the listing).
 

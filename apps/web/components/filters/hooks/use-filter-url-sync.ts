@@ -1,7 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { type FilterState } from '@/lib/utils/url-filter-sync';
-import { buildFilterSearch, windowFilterURLWriteTracker } from '@/lib/utils/filter-url-writes';
+import { buildFilterSearch, leaveListing, windowFilterURLWriteTracker } from '@/lib/utils/filter-url-writes';
 
 interface UseFilterURLSyncOptions {
   basePath?: string;
@@ -35,7 +35,8 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
  * not to this hook: the listing remounts when its first filter write lands
  * (`/` is served by the cached twin `discover/1/cached`, `/?q=…` by
  * `discover/1`), and a clear made just before that must still be written.
- * A write is dropped instead when the page path changed before it went out.
+ * A write is dropped instead when the page path changed before it went out,
+ * and leaving the listing for another path abandons the writes on their way.
  *
  * Note: Does not parse from URL to avoid useSearchParams() SSR issues.
  * Initial state should be passed via initialTag/initialCategory props instead.
@@ -111,6 +112,16 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
     (search: string) => windowFilterURLWriteTracker(window).acceptURL(search, window.location.pathname),
     []
   );
+
+  /**
+   * Unmounting does not cancel the waiting write (the listing remounts when
+   * its first write lands), but leaving the listing for another path
+   * abandons the writes still on their way.
+   */
+  useEffect(() => {
+    const listingPath = window.location.pathname;
+    return () => leaveListing(window, listingPath);
+  }, []);
 
   return {
     updateURL,

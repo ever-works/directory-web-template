@@ -7,6 +7,7 @@ import {
 	createFilterURLWriteTracker,
 	FILTER_URL_WRITE_TTL_MS,
 	followedLinkURL,
+	leaveListing,
 	windowFilterURLWriteTracker,
 	type LinkClick,
 	type TrackerWindow
@@ -285,7 +286,7 @@ describe('windowFilterURLWriteTracker', () => {
 		const popstate: (() => void)[] = [];
 		const clicks: { listener: (event: LinkClick) => void; capture: boolean }[] = [];
 		const win: TrackerWindow = {
-			location: { origin: ORIGIN },
+			location: { origin: ORIGIN, pathname: '/' },
 			addEventListener: (_type, listener) => popstate.push(listener),
 			document: { addEventListener: (_type, listener, capture) => clicks.push({ listener, capture }) }
 		};
@@ -335,6 +336,43 @@ describe('windowFilterURLWriteTracker', () => {
 		assert.equal(tracker.acceptURL('q=a', '/'), true, 'back to a URL equal to a dropped write');
 		assert.equal(tracker.claimWrite('q=ab', 'q=a'), false, 'the edit before the back is dropped');
 	});
+
+	/** `?tags=x` is on its way and the user cleared the tag: the stale-write setup. */
+	function abandonedTagWrite() {
+		const page = fakeWindow();
+		const tracker = windowFilterURLWriteTracker(page.win);
+		tracker.intend('tags=x');
+		tracker.claimWrite('tags=x', '');
+		tracker.intend('');
+		return { ...page, tracker };
+	}
+
+	it('abandons the writes on their way when the listing unmounts because the user left it', () => {
+		// The user goes to `/tags`, and a tag card there opens `/?tags=x` with `router.push`.
+		const { win, tracker } = abandonedTagWrite();
+		win.location.pathname = '/tags';
+		leaveListing(win, '/', () => assert.fail('no second check needed'));
+		win.location.pathname = '/';
+		assert.equal(tracker.acceptURL('tags=x', '/'), true);
+	});
+
+	it('keeps them when the listing only remounted on the same path', () => {
+		const { win, tracker } = abandonedTagWrite();
+		let checkAgain: (() => void) | undefined;
+		leaveListing(win, '/', (check) => (checkAgain = check));
+		checkAgain?.();
+		assert.equal(tracker.acceptURL('tags=x', '/'), false);
+	});
+
+	it('checks again once the address bar has caught up', () => {
+		const { win, tracker } = abandonedTagWrite();
+		let checkAgain: (() => void) | undefined;
+		leaveListing(win, '/', (check) => (checkAgain = check));
+		win.location.pathname = '/tags';
+		checkAgain?.();
+		win.location.pathname = '/';
+		assert.equal(tracker.acceptURL('tags=x', '/'), true);
+	});
 });
 
 describe('filter URL sync wiring', () => {
@@ -357,7 +395,12 @@ describe('filter URL sync wiring', () => {
 		const timer = hook.indexOf('let debounceTimer: ReturnType<typeof setTimeout> | null = null;');
 		assert.ok(timer > -1 && timer < hook.indexOf('export function useFilterURLSync'), 'module-level timer');
 		assert.ok(!hook.includes('useRef'), 'no per-mount tracker or timer');
-		assert.ok(!hook.includes('useEffect'), 'no unmount cleanup that cancels the clear');
+		assert.equal(hook.split('useEffect(').length - 1, 1, 'the only effect is the leave check, no unmount cancel');
+		assert.ok(
+			hook.includes(
+				'const listingPath = window.location.pathname; return () => leaveListing(window, listingPath);'
+			)
+		);
 		const leftGuard = hook.indexOf('if (currentPath !== editPath) return;');
 		assert.ok(leftGuard > -1, 'a write is dropped once the page path changed');
 		assert.ok(leftGuard < hook.indexOf('tracker.claimWrite(search, current)'));

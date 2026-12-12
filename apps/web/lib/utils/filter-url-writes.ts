@@ -184,7 +184,7 @@ export function createFilterURLWriteTracker(
 
 /** The parts of a browser window its tracker listens to. */
 export interface TrackerWindow {
-	location: { origin: string };
+	location: { origin: string; pathname: string };
 	addEventListener(type: 'popstate', listener: () => void): void;
 	document: { addEventListener(type: 'click', listener: (event: LinkClick) => void, capture: boolean): void };
 }
@@ -218,4 +218,25 @@ export function windowFilterURLWriteTracker(win: TrackerWindow): FilterURLWriteT
 	);
 	windowTrackers.set(win, tracker);
 	return tracker;
+}
+
+/**
+ * The listing that was on `listingPath` unmounted. If the page path changed, the user left it,
+ * and the writes it still had on their way are abandoned: otherwise coming back to a URL equal
+ * to one of them would be refused as stale, for example `/?tags=x`, which a tag card on `/tags`
+ * opens with `router.push`, after a `?tags=x` write the user cleared before leaving. A listing
+ * that only remounted (same path, see above) keeps them. The router has normally updated the
+ * address bar by the time the old listing unmounts; `later` checks again once it surely has.
+ */
+export function leaveListing(
+	win: TrackerWindow,
+	listingPath: string,
+	later: (check: () => void) => void = (check) => setTimeout(check, 0)
+): void {
+	const left = () => {
+		if (win.location.pathname === listingPath) return false;
+		windowFilterURLWriteTracker(win).forgetWrites();
+		return true;
+	};
+	if (!left()) later(left);
 }

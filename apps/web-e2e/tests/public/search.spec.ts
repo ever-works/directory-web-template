@@ -162,10 +162,14 @@ test.describe('UI: Public Search Bar', () => {
 		}).toPass({ timeout: 30_000 });
 		await ready;
 
+		// No page timer fires from here until `resume()`, so the clear's 300 ms
+		// debounce waits however slow the machine is. (`pauseAt` jumps the
+		// clock forward first and refuses a time already in the past.)
+		await expect(async () => {
+			await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+		}).toPass({ timeout: 15_000 });
 		await searchBar.clear();
-		// No page timer fires from here on, so the clear's write waits.
-		await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
-		const landed = page.waitForURL((url) => url.searchParams.get('q') === 'test');
+		const landed = page.waitForURL((url) => url.searchParams.get('q') === 'test', { timeout: 15_000 });
 		releaseHeld();
 		await landed;
 		// The remounted listing has rendered and run its effects.
