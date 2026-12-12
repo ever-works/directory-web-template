@@ -240,6 +240,51 @@ describe('the kept filter scope follows the URL', () => {
 		assert.ok(parser.indexOf("setSearchTerm('');") < parser.indexOf('restoreDefaultSort(wroteURL);'));
 	});
 
+	it('a location pick keeps the sort: every setter write carries the other filters from the refs', () => {
+		const state = read('components/filters/hooks/use-filter-state.ts');
+		// The sort rule every write shares: a sort other than popularity, read from the ref.
+		assert.ok(
+			state.includes(
+				'if (sortByRef.current && sortByRef.current !== SORT_OPTIONS.POPULARITY) { fields.sort = sortByRef.current; }'
+			)
+		);
+		// The location helper sets the ref the fields read, then writes them all: on
+		// `/?sort=name-desc`, picking a city wrote `/?city=x` and the listing lost its sort.
+		assert.ok(
+			state.includes(
+				'locationFilterRef.current = newFilter; syncFilterURL({ tags: selectedTagsRef.current, categories: selectedCategoriesRef.current, ...getExtraFilterStateFields(), }); }, [syncFilterURL, getExtraFilterStateFields]);'
+			)
+		);
+		// Every location setter writes through that helper.
+		for (const setter of [
+			'setNearMe',
+			'setLocationRadius',
+			'setLocationCity',
+			'setLocationCountry',
+			'clearLocationFilter'
+		]) {
+			const start = state.indexOf(`const ${setter} = useCallback(`);
+			assert.ok(start > 0, setter);
+			const body = state.slice(start, state.indexOf('}, [updateLocationFilter]);', start));
+			assert.ok(body.includes('updateLocationFilter('), setter);
+			assert.ok(!body.includes('syncFilterURL('), setter);
+		}
+		// No write builds its own field list: each one spreads the shared fields (the sort
+		// restore drops `sort` from them on purpose).
+		const writes = state.split('syncFilterURL({').slice(1);
+		assert.ok(writes.length >= 6);
+		for (const write of writes) {
+			const payload = write.slice(0, write.indexOf('});'));
+			assert.match(payload, /\.\.\.(getExtraFilterStateFields\(\)|fields),/, payload);
+		}
+		// The parser's sort block still runs after the location block, so a sort restore
+		// replaces the write a location setter scheduled with the old sort.
+		const parser = read('components/filters/filter-url-parser.tsx');
+		assert.ok(
+			parser.indexOf('clearLocationFilter(); wroteURL = true;') < parser.indexOf('restoreDefaultSort(wroteURL);')
+		);
+	});
+
 	it('a URL that lands while the previous one is applied is parsed afterwards, not dropped', () => {
 		const parser = read('components/filters/filter-url-parser.tsx');
 		assert.ok(parser.includes('if (isUpdatingRef.current && !replaying) { skippedUrlRef.current = currentUrl;'));

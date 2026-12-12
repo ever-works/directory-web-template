@@ -45,5 +45,7 @@ sidebar_label: 061 Tasks
   scope follows every URL: setters compute before the URL write, skipped URLs are parsed afterwards
   (sooner on a filter edit, keeping what the user changed), a URL without `sort=` restores the
   configured default without a write.
+- [x] **T-018** The location setters' URL write carries the sort like every other setter's, so picking a
+  city on `/?sort=name-desc` keeps the sort (R19).
 - [ ] **T-014** Measure on the live site; run the e2e suite.
 - [ ] **T-015** Open questions Q-061a–f.
