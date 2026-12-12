@@ -127,7 +127,8 @@ function calculatePopularityScore(item: ItemWithEngagement): number {
     }
 
     // Name quality: shorter, cleaner names might indicate more polished items
-    const nameLength = item.name.length;
+    // (itemNameText: a YAML `name: 1984` arrives as a number)
+    const nameLength = itemNameText(item.name).length;
     if (nameLength < 20) {
       score += 50;
     } else if (nameLength < 40) {
@@ -179,7 +180,7 @@ function sortByPopularity(a: ItemWithEngagement, b: ItemWithEngagement): number 
   }
   
   // If scores are equal, fall back to alphabetical by name
-  return a.name.localeCompare(b.name);
+  return itemNameText(a.name).localeCompare(itemNameText(b.name));
 }
 
 /**

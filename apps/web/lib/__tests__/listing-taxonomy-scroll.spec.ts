@@ -277,6 +277,18 @@ describe("the grid's own sort, which a listing shipped whole now gets", () => {
 			['b', 'a', 'n']
 		);
 	});
+
+	it('breaks a popularity tie between numeric names by their text instead of throwing', () => {
+		// Same tags, no date, icon or promo code: equal scores, so the name decides.
+		const items = [
+			{ ...item('later', 1985), tags: ['red'] },
+			{ ...item('earlier', 1984), tags: ['red'] }
+		] as ItemData[];
+		assert.deepEqual(
+			sortGridItems(items, SORT_OPTIONS.POPULARITY).map((i) => i.slug),
+			['earlier', 'later']
+		);
+	});
 });
 
 describe('wiring', () => {

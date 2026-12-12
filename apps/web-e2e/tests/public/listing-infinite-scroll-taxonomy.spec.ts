@@ -86,16 +86,18 @@ async function findListing(
 async function gridSlugs(page: Page): Promise<string[]> {
 	return page.evaluate(() => [
 		...new Set(
-			[...document.querySelectorAll<HTMLAnchorElement>('.listing-client a[href*="/items/"]')].map(
-				(link) => new URL(link.href).pathname.split('/items/')[1]
-			)
+			[
+				...document.querySelectorAll<HTMLAnchorElement>(
+					'.listing-client [data-testid="listing-card"] a[href*="/items/"]'
+				)
+			].map((link) => new URL(link.href).pathname.split('/items/')[1])
 		)
 	]);
 }
 
 /** Cards in the listing grid, one per item shown (duplicates included). */
 async function cardCount(page: Page): Promise<number> {
-	return page.locator('.listing-client .animate-fade-in-up-subtle').count();
+	return page.locator('.listing-client [data-testid="listing-card"]').count();
 }
 
 /** Scrolls down to the end of the page the way a wheel does, so the load-more sentinel is crossed. */
@@ -128,7 +130,7 @@ async function scrollUntilRequest(page: Page, nextPage: number): Promise<Request
 	void requestPromise.then((req) => (sent = req)).catch(() => undefined);
 	for (let attempt = 0; attempt < 20 && !sent; attempt++) {
 		await page.evaluate(() => {
-			const links = document.querySelectorAll('.listing-client a[href*="/items/"]');
+			const links = document.querySelectorAll('.listing-client [data-testid="listing-card"] a[href*="/items/"]');
 			links[links.length - 1]?.scrollIntoView({ block: 'end' });
 			window.scrollBy(0, 150 + Math.random() * 200);
 		});
