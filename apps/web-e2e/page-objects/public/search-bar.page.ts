@@ -2,6 +2,10 @@ import type { Page, Locator } from '@playwright/test';
 
 /**
  * Page object for the public search bar on the listing/home page.
+ *
+ * A layout can render one search box per breakpoint and hide the others with CSS
+ * (`HomeTwoFilters` renders mobile, tablet and desktop boxes, the hidden mobile one first),
+ * so the locators take the first *visible* match, not the first in the DOM.
  */
 export class SearchBar {
 	readonly page: Page;
@@ -10,8 +14,8 @@ export class SearchBar {
 
 	constructor(page: Page) {
 		this.page = page;
-		this.input = page.locator('input[placeholder*="Search" i]').first();
-		this.clearButton = page.locator('button', { hasText: '×' }).first();
+		this.input = page.locator('input[placeholder*="Search" i]').filter({ visible: true }).first();
+		this.clearButton = page.locator('button', { hasText: '×' }).filter({ visible: true }).first();
 	}
 
 	/** Type a search term into the search input */
