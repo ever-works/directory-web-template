@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test';
 import { test, expect } from '../../fixtures';
 import { SearchBar } from '../../page-objects/public/search-bar.page';
 
@@ -12,9 +13,8 @@ import { SearchBar } from '../../page-objects/public/search-bar.page';
  *   - `?q=` URL filters the SSR slice (server is the source of truth).
  *   - JSON API `/api/items/listing?q=…` mirrors the SSR slice.
  *
- * The widget-level "did I type something" assertion is kept lightweight
- * and soft-fails if the controlled input clears mid-debounce (some
- * layouts re-read context on URL sync, briefly blanking the field).
+ * The widget-level tests check the search box itself: what the user typed
+ * or cleared must stay, whatever the debounced URL write does meanwhile.
  */
 
 const PAGE_READY_TIMEOUT = 15_000;
@@ -39,14 +39,150 @@ test.describe('UI: Public Search Bar', () => {
 		test.skip(!isVisible, 'Search bar not visible');
 
 		await searchBar.search('test');
-		// Don't assert the round-trip — the controlled input may briefly
-		// blank when `useFilterURLSync` fires its debounced URL update
-		// and the context re-reads. End-to-end correctness is covered
-		// by the direct-URL test below.
+		// The round-trip of the typed text is covered by the direct-URL
+		// tests below; this one checks that a clear sticks.
 
 		await searchBar.clear();
 		await page.waitForTimeout(800);
 		expect(await searchBar.getValue()).toBe('');
+	});
+
+	test('clearing the search while its ?q= update is still loading keeps the box empty', async ({ page }) => {
+		// Regression: `useFilterURLSync` writes `?q=test` 300 ms after the last
+		// keystroke, and the RSC navigation then takes as long as the server
+		// needs. A clear during that time wrote nothing (the address bar still
+		// showed `/`), and when `?q=test` landed `FilterURLParser` copied
+		// "test" back into the box. Holding that RSC request until the clear's
+		// own debounce has fired makes the race happen on every run.
+		await gotoHome(page);
+		const searchBar = new SearchBar(page);
+		const isVisible = await searchBar.input.isVisible().catch(() => false);
+		test.skip(!isVisible, 'Search bar not visible');
+
+		const isHeldRequest = (request: Request) =>
+			request.headers()['rsc'] === '1' && new URL(request.url()).searchParams.get('q') === 'test';
+		let releaseHeld!: () => void;
+		const held = new Promise<void>((resolve) => (releaseHeld = resolve));
+		let heldRequests = 0;
+		// Settles once the held response is read to the end, or dropped.
+		const heldDone = new Promise<void>((resolve) => {
+			const onDone = (request: Request) => isHeldRequest(request) && resolve();
+			page.on('requestfinished', onDone);
+			page.on('requestfailed', onDone);
+		});
+		await page.route(
+			(url) => url.searchParams.get('q') === 'test',
+			async (route) => {
+				if (!isHeldRequest(route.request())) return route.fallback();
+				heldRequests += 1;
+				await held;
+				// The router may have dropped this navigation for the newer one.
+				await route.continue().catch(() => undefined);
+			}
+		);
+
+		// Text typed before React hydrates is lost (the controlled input is
+		// reset), so type again until the debounced `?q=test` request goes out.
+		await expect(async () => {
+			await searchBar.clear();
+			await searchBar.search('test');
+			await expect.poll(() => heldRequests, { timeout: 2_000 }).toBeGreaterThan(0);
+		}).toPass({ timeout: 30_000 });
+
+		await searchBar.clear();
+		// From here on the box must never show "test" again, not even for a
+		// frame: record every frame in which it does.
+		await page.evaluate(() => {
+			const seen: string[] = [];
+			(window as unknown as { __staleSearchFrames: string[] }).__staleSearchFrames = seen;
+			const check = () => {
+				// Same element as `SearchBar.input`, looked up each frame in case it is re-mounted.
+				const input = document.querySelector<HTMLInputElement>('input[placeholder*="Search" i]');
+				if (input?.value === 'test') seen.push(location.search);
+				requestAnimationFrame(check);
+			};
+			requestAnimationFrame(check);
+		});
+		// Past the clear's 300 ms debounce, then let `?q=test` land. The exact
+		// order does not matter: `?q=test` landing before or after the clear's
+		// write are both races the box has to survive.
+		await page.waitForTimeout(800);
+		releaseHeld();
+		await heldDone;
+		// The router applies a navigation shortly after its response is read; a
+		// dropped navigation gives no signal, so allow it a bounded time.
+		await page.waitForTimeout(1_500);
+
+		expect(await searchBar.getValue()).toBe('');
+		expect(new URL(page.url()).searchParams.get('q')).toBeNull();
+		expect(
+			await page.evaluate(() => (window as unknown as { __staleSearchFrames: string[] }).__staleSearchFrames)
+		).toEqual([]);
+	});
+
+	test('a ?q= update that lands before the clear is written does not come back', async ({ page }) => {
+		// Regression: `/` is served by the cached listing (`discover/1/cached`)
+		// and `/?q=…` by the dynamic one (`discover/1`), so `?q=test` landing
+		// remounts the listing. When it landed after the clear but before the
+		// clear's 300 ms debounce fired, the remount lost the pending writes and
+		// cancelled the clear, and the new `FilterURLParser` put "test" back.
+		// The page clock is paused across that window to make the order certain.
+		await page.clock.install();
+		await gotoHome(page);
+		const searchBar = new SearchBar(page);
+		const isVisible = await searchBar.input.isVisible().catch(() => false);
+		test.skip(!isVisible, 'Search bar not visible');
+
+		const isHeldRequest = (request: Request) =>
+			request.headers()['rsc'] === '1' && new URL(request.url()).searchParams.get('q') === 'test';
+		let releaseHeld!: () => void;
+		const held = new Promise<void>((resolve) => (releaseHeld = resolve));
+		let markReady!: () => void;
+		const ready = new Promise<void>((resolve) => (markReady = resolve));
+		let heldRequests = 0;
+		await page.route(
+			(url) => url.searchParams.get('q') === 'test',
+			async (route) => {
+				if (!isHeldRequest(route.request())) return route.fallback();
+				heldRequests += 1;
+				// Read the server's answer now, so that it lands at once when released.
+				const response = await route.fetch();
+				markReady();
+				await held;
+				await route.fulfill({ response }).catch(() => undefined);
+			}
+		);
+
+		// Text typed before React hydrates is lost (the controlled input is
+		// reset), so type again until the debounced `?q=test` request goes out.
+		await expect(async () => {
+			await searchBar.clear();
+			await searchBar.search('test');
+			await expect.poll(() => heldRequests, { timeout: 2_000 }).toBeGreaterThan(0);
+		}).toPass({ timeout: 30_000 });
+		await ready;
+
+		// No page timer fires from here until `resume()`, so the clear's 300 ms
+		// debounce waits however slow the machine is. (`pauseAt` jumps the
+		// clock forward first and refuses a time already in the past.)
+		await expect(async () => {
+			await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+		}).toPass({ timeout: 15_000 });
+		await searchBar.clear();
+		const landed = page.waitForURL((url) => url.searchParams.get('q') === 'test', { timeout: 15_000 });
+		releaseHeld();
+		await landed;
+		// The remounted listing has rendered and run its effects.
+		await expect(searchBar.input).toBeVisible();
+		await page.waitForTimeout(500);
+		expect(await searchBar.getValue()).toBe('');
+
+		// The clear's write goes out and takes `?q=test` back.
+		await page.clock.resume();
+		await expect.poll(() => new URL(page.url()).searchParams.get('q'), { timeout: 15_000 }).toBeNull();
+		await page.waitForTimeout(500);
+		expect(await searchBar.getValue()).toBe('');
+		expect(new URL(page.url()).searchParams.get('q')).toBeNull();
 	});
 
 	test('direct ?q=… URL renders without 5xx and preserves the param', async ({ page }) => {
