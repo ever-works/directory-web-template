@@ -210,17 +210,33 @@ describe('the kept filter scope follows the URL', () => {
 		assert.doesNotMatch(state, /set(SelectedTags|SelectedCategories|SortBy)Internal\(\(?prev/);
 	});
 
-	it('a URL without sort= restores the configured default without writing the URL', () => {
+	it('a URL without sort= restores the configured default without a write of its own', () => {
 		const state = read('components/filters/hooks/use-filter-state.ts');
 		assert.ok(
 			state.includes(
-				'const restoreDefaultSort = useCallback(() => { sortByRef.current = defaultSortBy; setSortByInternal(defaultSortBy); }, [defaultSortBy]);'
+				'(rewritePending = false) => { sortByRef.current = defaultSortBy; setSortByInternal(defaultSortBy); if (rewritePending) { syncFilterURL({'
 			)
 		);
 		assert.ok(state.includes('setSortByInternal(defaultSortBy); sortByRef.current = defaultSortBy;'));
 		const parser = read('components/filters/filter-url-parser.tsx');
-		assert.ok(parser.includes('restoreDefaultSort();'));
 		assert.doesNotMatch(parser, /setSortBy\(SORT_OPTIONS\.POPULARITY\)/);
+		// A tag or search cleared on the same URL change scheduled a write with the old sort:
+		// the restore replaces it. Every writing setter in the parse marks it.
+		assert.ok(parser.includes('restoreDefaultSort(wroteURL);'));
+		for (const setter of [
+			'setSelectedTags(urlTags);',
+			'setSelectedCategories(urlCategories);',
+			'setNearMe({ latitude: lat, longitude: lng, radius });',
+			'setLocationCity(cityParam);',
+			'setLocationCountry(countryParam);',
+			'clearLocationFilter();',
+			'setSearchTerm(trimmedQuery);',
+			"setSearchTerm('');"
+		]) {
+			assert.ok(parser.includes(`${setter} wroteURL = true;`), setter);
+		}
+		assert.ok(parser.indexOf('let wroteURL = false;') < parser.indexOf('setSelectedTags(urlTags);'));
+		assert.ok(parser.indexOf("setSearchTerm('');") < parser.indexOf('restoreDefaultSort(wroteURL);'));
 	});
 
 	it('a URL that lands while the previous one is applied is parsed afterwards, not dropped', () => {

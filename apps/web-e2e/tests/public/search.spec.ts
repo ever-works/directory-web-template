@@ -310,11 +310,15 @@ test.describe('UI: Public Search Bar', () => {
 		await expect(input).toBeFocused();
 	});
 
-	test('a link to the plain listing right after a URL-applied tag drops the tag', async ({ page, request }) => {
+	test('a link to the plain listing right after a URL-applied tag (and sort) drops them', async ({
+		page,
+		request
+	}) => {
 		// The filter scope lives in the `discover/[page]` layout and is kept across `/?tags=x`
 		// (dynamic `discover/1`) → `/` (cached twin). Its state has to follow the URL there:
 		// once the tag was written back (`?tags=x` again ~400 ms after landing on `/`), and a
-		// URL landing within 500 ms of the previous parse was dropped and left the tag in state.
+		// URL landing within 500 ms of the previous parse was dropped and left the tag in state;
+		// with a sort as well, clearing the tag wrote the old sort back after it was restored.
 		const all = (await (await request.get('/api/items/listing')).json()) as {
 			total: number;
 			items: { tags?: (string | { id: string })[] }[];
@@ -339,35 +343,38 @@ test.describe('UI: Public Search Bar', () => {
 		test.skip(!tag, 'No tag narrows the listing');
 
 		const itemLinks = () =>
-			page.evaluate(
-				() =>
-					new Set([...document.querySelectorAll('a[href*="/items/"]')].map((a) => a.getAttribute('href')))
-						.size
+			page.evaluate(() =>
+				[...new Set([...document.querySelectorAll('a[href*="/items/"]')].map((a) => a.getAttribute('href')))]
+					.sort()
+					.join(' ')
 			);
 		await gotoHome(page);
-		const plainCount = await itemLinks();
+		const plainItems = await itemLinks();
 
-		await page.goto(`/?tags=${encodeURIComponent(tag!)}`, {
-			waitUntil: 'domcontentloaded',
-			timeout: PAGE_READY_TIMEOUT
-		});
-		const home = page.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).first();
-		const homeVisible = await home.isVisible().catch(() => false);
-		test.skip(!homeVisible, 'No visible Home link');
-		await expect
-			.poll(() =>
-				page.evaluate(() => {
-					const box = document.querySelector('input[placeholder*="Search" i]');
-					return !!box && Object.keys(box).some((key) => key.startsWith('__reactProps$'));
-				})
-			)
-			.toBe(true);
+		for (const search of [`tags=${encodeURIComponent(tag!)}`, `tags=${encodeURIComponent(tag!)}&sort=name-desc`]) {
+			await page.goto(`/?${search}`, { waitUntil: 'domcontentloaded', timeout: PAGE_READY_TIMEOUT });
+			const home = page.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).first();
+			const homeVisible = await home.isVisible().catch(() => false);
+			test.skip(!homeVisible, 'No visible Home link');
+			await expect
+				.poll(() =>
+					page.evaluate(() => {
+						const box = document.querySelector('input[placeholder*="Search" i]');
+						return !!box && Object.keys(box).some((key) => key.startsWith('__reactProps$'));
+					})
+				)
+				.toBe(true);
 
-		await home.click();
-		await expect(page).toHaveURL((url) => url.pathname === '/' && !url.searchParams.has('tags'));
-		// Past the 300 ms write debounce and the parser's 500 ms window.
-		await page.waitForTimeout(1_500);
-		expect(new URL(page.url()).searchParams.get('tags')).toBeNull();
-		await expect.poll(itemLinks).toBe(plainCount);
+			// The header can still shift right after hydration: a click whose mousedown and mouseup
+			// land on different elements goes to their common ancestor and follows no link.
+			await expect(async () => {
+				await home.click();
+				await expect(page).toHaveURL((url) => url.pathname === '/' && url.search === '', { timeout: 3_000 });
+			}).toPass({ timeout: 20_000 });
+			// Past the 300 ms write debounce and the parser's 500 ms window.
+			await page.waitForTimeout(1_500);
+			expect(new URL(page.url()).search, `after the Home link from /?${search}`).toBe('');
+			await expect.poll(itemLinks, { message: `listing after the Home link from /?${search}` }).toBe(plainItems);
+		}
 	});
 });

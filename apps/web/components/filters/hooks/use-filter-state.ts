@@ -170,14 +170,28 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   );
 
   /**
-   * Put the sort back to the configured default without writing the URL: the URL lost its
-   * `sort=` (a link to `/`, back/forward), and a fresh load of that URL shows the default.
+   * Put the sort back to the configured default without a URL write of its own: the URL lost
+   * its `sort=` (a link to `/`, back/forward), and a fresh load of that URL shows the default.
    * `setSortBy` would write `?sort=<default>` for any default other than popularity.
+   *
+   * `rewritePending`: the caller already scheduled a write from the old sort on this URL change
+   * (clearing a tag after a link from `/?tags=x&sort=date-desc` to `/`). That write would put
+   * `?sort=date-desc` back, so it is replaced by one that carries the default.
    */
-  const restoreDefaultSort = useCallback(() => {
-    sortByRef.current = defaultSortBy;
-    setSortByInternal(defaultSortBy);
-  }, [defaultSortBy]);
+  const restoreDefaultSort = useCallback(
+    (rewritePending = false) => {
+      sortByRef.current = defaultSortBy;
+      setSortByInternal(defaultSortBy);
+      if (rewritePending) {
+        syncFilterURL({
+          tags: selectedTagsRef.current,
+          categories: selectedCategoriesRef.current,
+          ...getExtraFilterStateFields(),
+        });
+      }
+    },
+    [defaultSortBy, syncFilterURL, getExtraFilterStateFields]
+  );
 
   /**
    * Wrapped setter that updates both search term state and URL

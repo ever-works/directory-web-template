@@ -115,6 +115,9 @@ function FilterURLParserContent() {
       // otherwise let the parser continue so genuine navigation to "/" clears state
     }
 
+    // Whether a setter below wrote the URL (the sort restore must replace that write).
+    let wroteURL = false;
+
     // Parse the filters from URL
     let urlTags: string[] = [];
     let urlCategories: string[] = [];
@@ -163,10 +166,12 @@ function FilterURLParserContent() {
 
       if (tagsChanged) {
         setSelectedTags(urlTags);
+        wroteURL = true;
       }
 
       if (categoriesChanged) {
         setSelectedCategories(urlCategories);
+        wroteURL = true;
       }
 
       // Reset the flag after a delay to allow the URL update to complete
@@ -188,21 +193,25 @@ function FilterURLParserContent() {
         const currentNearMe = locationFilter.nearMe;
         if (!currentNearMe || currentNearMe.latitude !== lat || currentNearMe.longitude !== lng || currentNearMe.radius !== radius) {
           setNearMe({ latitude: lat, longitude: lng, radius });
+          wroteURL = true;
         }
       }
     } else if (cityParam) {
       if (locationFilter.city !== cityParam) {
         setLocationCity(cityParam);
+        wroteURL = true;
       }
     } else if (countryParam) {
       if (locationFilter.country !== countryParam) {
         setLocationCountry(countryParam);
+        wroteURL = true;
       }
     } else {
       // No location params in URL → clear location state if any is active
       const hasActiveLocation = !!(locationFilter.nearMe || locationFilter.city || locationFilter.country);
       if (hasActiveLocation) {
         clearLocationFilter();
+        wroteURL = true;
       }
     }
 
@@ -212,6 +221,7 @@ function FilterURLParserContent() {
       const trimmedQuery = queryParam.trim();
       if (trimmedQuery && trimmedQuery !== searchTerm) {
         setSearchTerm(trimmedQuery);
+        wroteURL = true;
       }
     } else if (searchTerm && !queryParam) {
       // Clear search term if q param was removed from URL
@@ -219,6 +229,7 @@ function FilterURLParserContent() {
       // (i.e., the URL changed and no longer has q param)
       if (prevUrl.includes('q=')) {
         setSearchTerm('');
+        wroteURL = true;
       }
     }
 
@@ -236,7 +247,9 @@ function FilterURLParserContent() {
       // default, as a fresh load of this URL shows it. Silently: `setSortBy`
       // would write `?sort=<default>` for a default other than popularity.
       // (Our own write of popularity drops `sort=` too; state already says so.)
-      restoreDefaultSort();
+      // A setter above that cleared a tag or the search already scheduled a
+      // write with the old sort; that write is replaced by one with the default.
+      restoreDefaultSort(wroteURL);
     }
 
     // Update lastUrlRef at the very end, after all logic has completed

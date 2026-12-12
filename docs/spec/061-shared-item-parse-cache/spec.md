@@ -201,7 +201,9 @@ Found on a local production build with that data repo:
   (a state updater ran too late and wrote `?tags=x` back after a link to `/`); a URL that
   lands while `FilterURLParser` is still applying the previous one is parsed once that is done
   instead of being dropped; and a URL that loses `sort=` (or "clear all") restores the
-  configured `homepage.default_sort` without writing the URL, as a fresh load shows it.
+  configured `homepage.default_sort` without writing the URL, as a fresh load shows it. When
+  the same URL change also cleared a tag or the search, whose write was scheduled with the old
+  sort, that write is replaced by one with the default (else `?sort=<old>` came back).
 
 ## 4. Out of scope
 
@@ -282,5 +284,5 @@ faster in the same test (5.3 GB: more pages served per second, each leaving its 
   and the kept scope following the URL (setters, parse replay, silent default-sort restore).
 - `apps/web-e2e/tests/public/search.spec.ts` — R19: on a production build, typing "tes", waiting
   for `?q=tes`, then typing "t" gives "test" in the still focused box; a caret moved to the start
-  stays there; clearing back to `/` keeps the focus; the Home link right after `/?tags=x`
-  lands on `/` without the tag and shows the unfiltered listing.
+  stays there; clearing back to `/` keeps the focus; the Home link right after `/?tags=x` or
+  `/?tags=x&sort=name-desc` lands on `/` with no query and shows the unfiltered listing.
