@@ -1,5 +1,9 @@
+'use client';
 import { cn } from '@heroui/react';
 import { Search, X } from 'lucide-react';
+import { useContext, useLayoutEffect, useRef } from 'react';
+import { SearchFocusHandoffContext } from '@/components/filters/context/filter-context';
+import { claimSearchFocus, releaseSearchFocus } from '@/lib/utils/search-focus-handoff';
 
 interface SearchInputProps {
   searchTerm: string;
@@ -8,6 +12,18 @@ interface SearchInputProps {
 }
 
 export const SearchInput = ({ searchTerm, setSearchTerm, className }: SearchInputProps) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const focusHandoff = useContext(SearchFocusHandoffContext);
+
+  // Inside a filter scope, a box that replaces this one in the same commit keeps its focus and
+  // caret: the first search edit on `/` remounts the listing (cached twin -> dynamic route).
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input || !focusHandoff) return;
+    claimSearchFocus(focusHandoff, input);
+    return () => releaseSearchFocus(focusHandoff, input);
+  }, [focusHandoff]);
+
   return (
     <div className="relative">
       <div
@@ -20,6 +36,7 @@ export const SearchInput = ({ searchTerm, setSearchTerm, className }: SearchInpu
           <Search className="h-4 w-4 text-gray-500 dark:text-gray-400" />
         </div>
         <input
+          ref={inputRef}
           type="search"
           role="searchbox"
           aria-label="Search"

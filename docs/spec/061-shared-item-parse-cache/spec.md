@@ -181,6 +181,29 @@ Found on a local production build with that data repo:
   from the query string on the server, and a cached copy would answer every query with the first,
   unfiltered page; `/blog` was per request before R17 too. `build-time-prerender.spec.ts` checks both.
   Q-061g.
+- **R19.** The search box keeps its focus, caret and text when a filter edit moves the listing
+  between a cached twin and its dynamic route. `/` is served by `discover/1/cached` and `/?q=…`
+  by `discover/1`: two route segments, so the first edit's debounced `router.replace('/?q=…')`
+  (and the clear back to `/`) replaced the whole listing. The box lost the focus to `<body>`, the
+  next keystrokes were lost ("tes" + "t" stayed "tes"), and the new `FilterProvider` started
+  empty until its `FilterURLParser` read the URL. The filter scope (`FilterProvider` and
+  `FilterURLParser`, `(listing)/listing-filter-scope.tsx`) now lives in
+  `discover/[page]/layout.tsx`, above both routes, and `Listing` renders its own scope only
+  elsewhere; the layout reads no request, so the twin stays cached. The box is still a new
+  element (the sidebar that holds it shows the filtered total, which only the page has): while it
+  unmounts it records its caret in the scope, and the visible box that mounts in the same React
+  commit takes the focus and caret back (`lib/utils/search-focus-handoff.ts`, layout effects, so
+  no keystroke falls in between; a record nobody takes in that commit is dropped). Category pages
+  write no filter URL (`useFilterURLSync` skips `/categories/<slug>`), so they never switch.
+  A new page number is a new `[page]` segment and a new filter scope, as before.
+  Because the scope now outlives the switch, its state has to follow every URL that lands, as
+  a fresh scope did: the filter setters compute the new value before the URL write reads it
+  (a state updater ran too late and wrote `?tags=x` back after a link to `/`); a URL that
+  lands while `FilterURLParser` is still applying the previous one is parsed once that is done
+  instead of being dropped; and a URL that loses `sort=` (or "clear all") restores the
+  configured `homepage.default_sort` without writing the URL, as a fresh load shows it. When
+  the same URL change also cleared a tag or the search, whose write was scheduled with the old
+  sort, that write is replaced by one with the default (else `?sort=<old>` came back).
 
 ## 4. Out of scope
 
@@ -255,3 +278,11 @@ faster in the same test (5.3 GB: more pages served per second, each leaving its 
 - `apps/web/lib/auth/__tests__/shared-render-tenant.spec.ts` — the shared-render tenant pick.
 - `apps/web/lib/seo/__tests__/item-rating-wiring.spec.ts` — updated for the shared-render
   tenant.
+- `apps/web/lib/utils/__tests__/search-focus-handoff.spec.ts` — R19: the focus handoff (same
+  commit only, shown box only, caret kept inside the value) and its wiring (the discover layout
+  holds the filter scope, `Listing` skips its own there, the box hands over in layout effects),
+  and the kept scope following the URL (setters, parse replay, silent default-sort restore).
+- `apps/web-e2e/tests/public/search.spec.ts` — R19: on a production build, typing "tes", waiting
+  for `?q=tes`, then typing "t" gives "test" in the still focused box; a caret moved to the start
+  stays there; clearing back to `/` keeps the focus; the Home link right after `/?tags=x` or
+  `/?tags=x&sort=name-desc` lands on `/` with no query and shows the unfiltered listing.

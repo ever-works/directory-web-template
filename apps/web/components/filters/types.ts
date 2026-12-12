@@ -40,6 +40,11 @@ export interface FilterContextType {
   setSelectedCategories: Dispatch<SetStateAction<CategoryId[]>>;
   sortBy: SortOption;
   setSortBy: Dispatch<SetStateAction<SortOption>>;
+  /**
+   * Put the sort back to the configured default without a URL write of its own. With
+   * `rewritePending`, a write the caller already scheduled from the old sort is replaced.
+   */
+  restoreDefaultSort: (rewritePending?: boolean) => void;
   clearAllFilters: () => void;
   removeSelectedTag: (tagId: TagId) => void;
   addSelectedTag: (tagId: TagId) => void;
