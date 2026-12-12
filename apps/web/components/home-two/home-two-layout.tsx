@@ -44,6 +44,9 @@ type Home2LayoutProps = {
   searchEnabled?: boolean;
   /** Query string (without `?`) of a filtered listing rendered per request. */
   search?: string;
+  /** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
+  initialCategory?: string | null;
+  initialTag?: string | null;
 };
 
 export function HomeTwoLayout(props: Home2LayoutProps) {
@@ -85,6 +88,8 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           items={props.filteredAndSortedItems}
           config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage }}
           search={props.search}
+          initialCategory={props.initialCategory}
+          initialTag={props.initialTag}
         />
       </Container>
     </div>

@@ -33,6 +33,9 @@ type ListingProps = {
 	defaultView?: string;
 	/** Query string (without `?`) of a filtered listing rendered per request. */
 	search?: string;
+	/** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
+	initialCategory?: string | null;
+	initialTag?: string | null;
 };
 
 const LAYOUT_STYLES = {

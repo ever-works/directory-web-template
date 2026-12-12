@@ -87,7 +87,10 @@ Spec 020 inverts the model:
 - URL-driven pagination via `usePaginationLogic.serverPagination` mode
   (`router.push(`${basePath}/${page}`)`).
 - Server-paginated infinite scroll via `useServerInfiniteLoading`
-  fetching pages from `/api/items/listing`.
+  fetching pages from `/api/items/listing`. The request is the page's
+  own query string plus, on `/categories/<id>` and `/tags/<id>/<n>`,
+  the category (`categories=`) or tag (`tags=`) the path names
+  (`buildListingPageUrl`, `lib/utils/listing-page-url.ts`).
 - Tag-strip hard cap (`TAG_STRIP_HARD_CAP = 30`) to prevent the
   855-tag DOM bloat we observed pre-cap.
 - `slugify`-aware category-selection state so URL ⇄ context
@@ -117,6 +120,7 @@ Spec 020 inverts the model:
 | #1270 | `/api/items/listing`, `getCachedItems` (`lib/content.ts`)      | `?lang=` outside `LOCALES` reads `DEFAULT_LOCALE`, so unknown values add no cache entries of their own (T-3050). |
 | #1317 | `useFilterURLSync`, `FilterURLParser`, `lib/utils/filter-url-writes.ts` | A newer filter edit wins over an older debounced URL write: a clear made while `?q=` loads is written, and the stale URL is not copied back into the search box. |
 | #1321 | `buildFilterSearch`, `useFilterURLSync`, `useFilterState`, `FilterURLParser`, `discover/[page]/page.tsx`, `/api/items/listing`, `categories/[category]/page.tsx`, `tags/[...tag]/page.tsx` | The site's `homepage.default_sort` is left out of every URL write (it was left out only when it was popularity), and the server sorts by it when `sort=` is absent. Category and tag pages use the shared `sortItems` of `lib/listing-server.ts` instead of their own copies, which ignored `date-desc` / `date-asc`. |
+| #1322 | `shared-card/index.tsx`, `lib/utils/listing-page-url.ts`, `globals-client.tsx`, `home-two-layout.tsx` | Infinite scroll on `/categories/<id>` and `/tags/<id>/<n>` asks `/api/items/listing` for the path's category (`categories=`) or tag (`tags=`). The request carried only the page's query string, so scrolling appended pages of the whole catalogue. |
 
 ## 5. Trade-offs and rejected options
 
@@ -195,6 +199,22 @@ Spec 020 inverts the model:
   `/` itself was not in the configured order. Sites whose default is
   popularity see no change: the server's popularity order is the content
   order.
+- [x] Infinite scroll on a category page (`/categories/<id>`) and on a
+  paged tag page (`/tags/<id>/<n>`) appends that listing's next page:
+  the items the route's own next page lists (`?page=2`, `/tags/<id>/3`),
+  in the same order. These routes name their category or tag in the
+  path, which the page's query string does not carry, so the request
+  used to list the whole catalogue: on a production build of develop
+  (2026-12-12) the 12 items appended on `/categories/project-management`
+  were catalogue page 2, none of them in the category, and `/tags/gtd/2`
+  appended catalogue page 3. `buildListingPageUrl` sets the path's
+  category as `categories=` or its tag as `tags=` (replacing a value the
+  route never read: `/categories/<id>` reads no `categories=`,
+  `/tags/<id>/<n>` no `tags=`), keeps the page's `q`, `sort`, `tags` or
+  `categories`, and drops `lang` (the hook appends the listing's locale).
+  The API filters with the same `filterItems` and `sortItems` as the
+  category route; the tag route's `fetchByTag` matches tag ids the same
+  way (case-insensitive) for items whose `tags` is a list.
 
 ## 7. Test plan
 
@@ -213,6 +233,12 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
 - `listing-infinite-scroll.spec.ts` — toggle to infinite via
   `localStorage`, scroll triggers `/api/items/listing?page=2` fetch,
   items append, URL doesn't advance.
+- `listing-infinite-scroll-taxonomy.spec.ts` — in infinite mode,
+  scrolling a category with two pages and `/tags/<id>/2` of a tag with
+  three sends `categories=<id>` / `tags=<id>`, every item returned is in
+  that category or has that tag, and the appended slugs equal the grid of
+  `/categories/<id>?page=2` / `/tags/<id>/3`. Both failed on develop's
+  build (no such parameter in the request).
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
@@ -244,6 +270,12 @@ timer, and that `FilterURLParser` asks the tracker before copying a URL
 into state). The same file covers `listingDefaultSort` and
 `buildFilterSearch` with a default other than popularity, and checks that
 the filter state, the parser and both server sorts use that one default.
+`apps/web/lib/__tests__/listing-taxonomy-scroll.spec.ts` covers
+`buildListingPageUrl` and sends the URLs it builds for
+`/categories/<id>` and `/tags/<id>/<n>` (with and without `q` / `sort` /
+`tags` / `categories`) to the real `/api/items/listing` route over a
+90-item fixture, checking each page against slugs worked out from the
+fixture's indexes; wiring checks cover the grid and both listing layouts.
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and
