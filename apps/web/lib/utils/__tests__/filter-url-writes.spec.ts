@@ -6,7 +6,7 @@ import {
 	buildFilterSearch,
 	createFilterURLWriteTracker,
 	FILTER_URL_WRITE_TTL_MS,
-	isSameTabLinkClick,
+	followedLinkURL,
 	type LinkClick
 } from '../filter-url-writes';
 
@@ -69,7 +69,7 @@ describe('buildFilterSearch', () => {
 describe('createFilterURLWriteTracker', () => {
 	it('copies the URL of a first visit into state (sitelinks search box, shared links)', () => {
 		const { tracker } = trackerAt();
-		assert.equal(tracker.acceptURL('q=time'), true);
+		assert.equal(tracker.acceptURL('q=time', '/'), true);
 	});
 
 	it('writes nothing when the URL already shows the edit and nothing is loading', () => {
@@ -87,9 +87,9 @@ describe('createFilterURLWriteTracker', () => {
 		tracker.intend('');
 		assert.equal(tracker.claimWrite('', ''), true, 'the clear must be written to overtake ?q=test');
 		// ?q=test lands: it must not be copied back into the search box.
-		assert.equal(tracker.acceptURL('q=test'), false);
+		assert.equal(tracker.acceptURL('q=test', '/'), false);
 		// The clear lands after it.
-		assert.equal(tracker.acceptURL(''), true);
+		assert.equal(tracker.acceptURL('', '/'), true);
 	});
 
 	it('rejects ?q=test when it lands while the clear is still in its debounce', () => {
@@ -97,17 +97,17 @@ describe('createFilterURLWriteTracker', () => {
 		tracker.intend('q=test');
 		assert.equal(tracker.claimWrite('q=test', ''), true);
 		tracker.intend('');
-		assert.equal(tracker.acceptURL('q=test'), false);
+		assert.equal(tracker.acceptURL('q=test', '/'), false);
 		// The clear's debounce then fires with the URL on ?q=test and writes `/`.
 		assert.equal(tracker.claimWrite('', 'q=test'), true);
-		assert.equal(tracker.acceptURL(''), true);
+		assert.equal(tracker.acceptURL('', '/'), true);
 	});
 
 	it('accepts its own write when no newer edit replaced it', () => {
 		const { tracker } = trackerAt();
 		tracker.intend('q=test');
 		tracker.claimWrite('q=test', '');
-		assert.equal(tracker.acceptURL('q=test'), true);
+		assert.equal(tracker.acceptURL('q=test', '/'), true);
 	});
 
 	it('takes each landing write in order when the router keeps them all', () => {
@@ -116,9 +116,9 @@ describe('createFilterURLWriteTracker', () => {
 			tracker.intend(search);
 			tracker.claimWrite(search, '');
 		}
-		assert.equal(tracker.acceptURL('q=te'), true);
-		assert.equal(tracker.acceptURL('q=test'), false);
-		assert.equal(tracker.acceptURL('q=te'), true);
+		assert.equal(tracker.acceptURL('q=te', '/'), true);
+		assert.equal(tracker.acceptURL('q=test', '/'), false);
+		assert.equal(tracker.acceptURL('q=te', '/'), true);
 	});
 
 	it('forgets writes the router dropped once a newer write lands', () => {
@@ -130,29 +130,71 @@ describe('createFilterURLWriteTracker', () => {
 		// The router dropped ?q=test and `/` changed nothing, so neither is seen. The next edit lands.
 		tracker.intend('q=x');
 		tracker.claimWrite('q=x', '');
-		assert.equal(tracker.acceptURL('q=x'), true);
+		assert.equal(tracker.acceptURL('q=x', '/'), true);
 		// A link to ?q=test is now a navigation of the user's.
-		assert.equal(tracker.acceptURL('q=test'), true);
+		assert.equal(tracker.acceptURL('q=test', '/'), true);
 	});
 
 	it('treats a URL it did not write as the user navigating, which overtakes its writes', () => {
 		const { tracker } = trackerAt();
 		tracker.intend('q=test');
 		tracker.claimWrite('q=test', '');
-		assert.equal(tracker.acceptURL('tags=open-source'), true);
-		assert.equal(tracker.acceptURL('q=test'), true);
+		assert.equal(tracker.acceptURL('tags=open-source', '/'), true);
+		assert.equal(tracker.acceptURL('q=test', '/'), true);
 	});
 
-	it('takes a back/forward or a link to a URL equal to a dropped write as the user navigating', () => {
+	/** The stage sequence after which the router dropped ?q=test and the clear changed nothing. */
+	function droppedWrite() {
+		const clock = trackerAt();
+		clock.tracker.intend('q=test');
+		clock.tracker.claimWrite('q=test', '');
+		clock.tracker.intend('');
+		clock.tracker.claimWrite('', '');
+		return clock;
+	}
+
+	it('takes a back/forward to a URL equal to a dropped write as the user navigating', () => {
+		const { tracker } = droppedWrite();
+		tracker.forgetWrites();
+		assert.equal(tracker.acceptURL('q=test', '/'), true);
+	});
+
+	it('takes a followed link to a URL equal to a dropped write as the user navigating', () => {
+		const { tracker } = droppedWrite();
+		tracker.noteFollowedLink('q=test', '/');
+		assert.equal(tracker.acceptURL('q=test', '/'), true);
+		// It also forgot the dropped writes: nothing of ours is on its way any more.
+		assert.equal(tracker.claimWrite('', ''), false);
+	});
+
+	it('keeps refusing a stale write after a link click that something inside the link cancelled', () => {
+		// The category and tag buttons on an item card sit inside the card's link and cancel
+		// its navigation: the click must not make the stale ?q=test count as the user's.
 		const { tracker } = trackerAt();
 		tracker.intend('q=test');
 		tracker.claimWrite('q=test', '');
 		tracker.intend('');
+		tracker.noteFollowedLink('', '/items/time-tracker');
+		assert.equal(tracker.acceptURL('q=test', '/'), false);
+		assert.equal(tracker.claimWrite('', 'q=test'), true);
+		assert.equal(tracker.acceptURL('', '/'), true);
+	});
+
+	it('matches a followed link on the path as well as the query', () => {
+		const { tracker } = droppedWrite();
+		tracker.noteFollowedLink('q=test', '/discover/2');
+		assert.equal(tracker.acceptURL('q=test', '/'), false);
+	});
+
+	it('forgets a followed link that never landed after the TTL', () => {
+		const { tracker, advance } = trackerAt();
+		tracker.noteFollowedLink('q=test', '/');
+		advance(FILTER_URL_WRITE_TTL_MS + 1);
+		tracker.intend('q=test');
+		tracker.claimWrite('q=test', '');
+		tracker.intend('');
 		tracker.claimWrite('', '');
-		// The router dropped ?q=test and `/` changed nothing; then the user goes Back to a
-		// same-path ?q=test history entry, or follows a link to it.
-		tracker.forgetWrites();
-		assert.equal(tracker.acceptURL('q=test'), true);
+		assert.equal(tracker.acceptURL('q=test', '/'), false);
 	});
 
 	it('forgets a write that never showed up after the TTL', () => {
@@ -162,12 +204,12 @@ describe('createFilterURLWriteTracker', () => {
 		tracker.intend('');
 		tracker.claimWrite('', '');
 		advance(FILTER_URL_WRITE_TTL_MS + 1);
-		assert.equal(tracker.acceptURL('q=test'), true);
+		assert.equal(tracker.acceptURL('q=test', '/'), true);
 		assert.equal(tracker.claimWrite('', ''), false);
 	});
 });
 
-describe('isSameTabLinkClick', () => {
+describe('followedLinkURL', () => {
 	const ORIGIN = 'https://demo.example.com';
 	/** A click on a child of `<a href={href} {...attributes}>`. */
 	const clickOnLink = (href: string, attributes: Record<string, string> = {}, keys: Partial<LinkClick> = {}) => {
@@ -188,26 +230,26 @@ describe('isSameTabLinkClick', () => {
 		};
 	};
 
-	it('is true for a plain click on a same-origin link, also on an element inside it', () => {
-		assert.equal(isSameTabLinkClick(clickOnLink('/?q=test'), ORIGIN), true);
-		assert.equal(isSameTabLinkClick(clickOnLink('/tags/x', { target: '_self' }), ORIGIN), true);
+	it('gives the link URL for a plain click on a same-origin link, also on an element inside it', () => {
+		assert.equal(followedLinkURL(clickOnLink('/?q=test'), ORIGIN)?.href, `${ORIGIN}/?q=test`);
+		assert.equal(followedLinkURL(clickOnLink('/tags/x', { target: '_self' }), ORIGIN)?.href, `${ORIGIN}/tags/x`);
 	});
 
-	it('is false for clicks that open another tab, download or leave the site', () => {
-		assert.equal(isSameTabLinkClick(clickOnLink('/?q=test', {}, { ctrlKey: true }), ORIGIN), false);
-		assert.equal(isSameTabLinkClick(clickOnLink('/?q=test', {}, { metaKey: true }), ORIGIN), false);
-		assert.equal(isSameTabLinkClick(clickOnLink('/?q=test', {}, { shiftKey: true }), ORIGIN), false);
-		assert.equal(isSameTabLinkClick(clickOnLink('/?q=test', {}, { altKey: true }), ORIGIN), false);
-		assert.equal(isSameTabLinkClick(clickOnLink('/?q=test', {}, { button: 1 }), ORIGIN), false);
-		assert.equal(isSameTabLinkClick(clickOnLink('/?q=test', { target: '_blank' }), ORIGIN), false);
-		assert.equal(isSameTabLinkClick(clickOnLink('/file.csv', { download: '' }), ORIGIN), false);
-		assert.equal(isSameTabLinkClick(clickOnLink('https://other.example.com/?q=test'), ORIGIN), false);
+	it('is null for clicks that open another tab, download or leave the site', () => {
+		assert.equal(followedLinkURL(clickOnLink('/?q=test', {}, { ctrlKey: true }), ORIGIN), null);
+		assert.equal(followedLinkURL(clickOnLink('/?q=test', {}, { metaKey: true }), ORIGIN), null);
+		assert.equal(followedLinkURL(clickOnLink('/?q=test', {}, { shiftKey: true }), ORIGIN), null);
+		assert.equal(followedLinkURL(clickOnLink('/?q=test', {}, { altKey: true }), ORIGIN), null);
+		assert.equal(followedLinkURL(clickOnLink('/?q=test', {}, { button: 1 }), ORIGIN), null);
+		assert.equal(followedLinkURL(clickOnLink('/?q=test', { target: '_blank' }), ORIGIN), null);
+		assert.equal(followedLinkURL(clickOnLink('/file.csv', { download: '' }), ORIGIN), null);
+		assert.equal(followedLinkURL(clickOnLink('https://other.example.com/?q=test'), ORIGIN), null);
 	});
 
-	it('is false for a click outside any link', () => {
+	it('is null for a click outside any link', () => {
 		const click = { ...clickOnLink('/'), target: { closest: () => null } as unknown as EventTarget };
-		assert.equal(isSameTabLinkClick(click, ORIGIN), false);
-		assert.equal(isSameTabLinkClick({ ...clickOnLink('/'), target: null }, ORIGIN), false);
+		assert.equal(followedLinkURL(click, ORIGIN), null);
+		assert.equal(followedLinkURL({ ...clickOnLink('/'), target: null }, ORIGIN), null);
 	});
 });
 
@@ -225,10 +267,16 @@ describe('filter URL sync wiring', () => {
 		assert.ok(!hook.includes('newURL !== currentFullPath'), 'the address bar alone no longer decides');
 	});
 
-	it('forgets pending writes on back/forward and on a link click, before the link handles it', () => {
+	it('forgets pending writes on back/forward and records followed links before the link handles them', () => {
 		assert.ok(hook.includes('const forget = () => getTracker().forgetWrites();'));
 		assert.ok(hook.includes("window.addEventListener('popstate', forget);"));
-		assert.ok(hook.includes('if (isSameTabLinkClick(event, window.location.origin)) forget();'));
+		assert.ok(hook.includes('const url = followedLinkURL(event, window.location.origin);'));
+		assert.ok(
+			hook.includes(
+				'if (url) getTracker().noteFollowedLink(new URLSearchParams(url.search).toString(), url.pathname);'
+			)
+		);
+		assert.ok(hook.includes('getTracker().acceptURL(search, window.location.pathname)'));
 		assert.ok(hook.includes("document.addEventListener('click', onClick, true);"), 'capture phase');
 		assert.ok(hook.includes("window.removeEventListener('popstate', forget);"));
 		assert.ok(hook.includes("document.removeEventListener('click', onClick, true);"));

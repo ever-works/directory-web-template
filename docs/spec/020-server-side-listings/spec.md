@@ -159,8 +159,10 @@ Spec 020 inverts the model:
   `FilterURLParser` does not copy one of the provider's own writes
   that a newer edit replaced back into the filter state. A URL the
   provider did not write (link, back/forward, typed URL, first visit)
-  is still copied in; back/forward and a followed link also forget the
-  writes still on their way, since the router drops them. A write that never shows up
+  is still copied in; back/forward forgets the writes still on their
+  way (the router drops them), and a URL that a followed link points to
+  exactly counts as the user's, so a link click cancelled by a button
+  inside the link (item card chips) changes nothing. A write that never shows up
   (the router drops a navigation a newer one overtook) is forgotten
   after 30 s.
 

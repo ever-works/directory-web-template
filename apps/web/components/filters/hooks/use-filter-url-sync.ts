@@ -4,7 +4,7 @@ import { type FilterState } from '@/lib/utils/url-filter-sync';
 import {
   buildFilterSearch,
   createFilterURLWriteTracker,
-  isSameTabLinkClick,
+  followedLinkURL,
   type FilterURLWriteTracker,
 } from '@/lib/utils/filter-url-writes';
 
@@ -106,18 +106,25 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
    * has replaced (for example the user cleared the search box while
    * `?q=test` was loading): the newer write follows.
    */
-  const acceptURLChange = useCallback((search: string) => getTracker().acceptURL(search), [getTracker]);
+  const acceptURLChange = useCallback(
+    (search: string) => getTracker().acceptURL(search, window.location.pathname),
+    [getTracker]
+  );
 
   /**
-   * Back/forward and links are the user's own navigations: the router drops
-   * our writes still on their way, so forget them. Otherwise going back to,
-   * or following a link to, a same-path `?q=…` URL equal to a dropped write
-   * would be refused as stale. The click is caught before `<Link>` handles it.
+   * Back/forward and links are the user's own navigations. Otherwise going
+   * back to, or following a link to, a same-path `?q=…` URL equal to a write
+   * the router dropped would be refused as stale. Back/forward forgets our
+   * writes (the router drops them). A link click only records where it
+   * points, caught before `<Link>` handles it: the URL counts as the user's
+   * if it lands exactly there, so a click that a button inside the link
+   * cancels (item card chips) changes nothing.
    */
   useEffect(() => {
     const forget = () => getTracker().forgetWrites();
     const onClick = (event: MouseEvent) => {
-      if (isSameTabLinkClick(event, window.location.origin)) forget();
+      const url = followedLinkURL(event, window.location.origin);
+      if (url) getTracker().noteFollowedLink(new URLSearchParams(url.search).toString(), url.pathname);
     };
     window.addEventListener('popstate', forget);
     document.addEventListener('click', onClick, true);

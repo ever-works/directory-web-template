@@ -50,15 +50,22 @@ export interface FilterURLWriteTracker {
 	 */
 	claimWrite(search: string, current: string): boolean;
 	/**
-	 * The URL now shows `search`. False when it is one of our own writes that a newer edit
-	 * replaced: the caller must not copy it back into the filter state, since the newer write
-	 * follows. True for our latest write and for any navigation we did not make.
+	 * The URL now shows `search` on `pathname`. False when it is one of our own writes that a
+	 * newer edit replaced: the caller must not copy it back into the filter state, since the
+	 * newer write follows. True for our latest write, for a link the user followed to this
+	 * URL, and for any other navigation we did not make.
 	 */
-	acceptURL(search: string): boolean;
+	acceptURL(search: string, pathname: string): boolean;
 	/**
-	 * The user went back or forward, or followed a link. The router drops every navigation
-	 * still on its way for that one, and the URL it lands on is the user's even if it equals
-	 * one of our writes.
+	 * The user clicked a link to `pathname` + `search`. If the URL then lands there, it is the
+	 * user's even when it equals one of our writes. Only the exact URL counts: a click that
+	 * something inside the link cancels (the category and tag buttons on an item card) lands
+	 * nowhere and changes nothing.
+	 */
+	noteFollowedLink(search: string, pathname: string): void;
+	/**
+	 * The user went back or forward. The router drops every navigation still on its way for
+	 * that one, and the URL it lands on is the user's even if it equals one of our writes.
 	 */
 	forgetWrites(): void;
 }
@@ -74,21 +81,22 @@ export interface LinkClick {
 }
 
 /**
- * Whether `click` follows a link to `origin` in this tab, the clicks Next's `<Link>` turns into
- * a client navigation: primary button, no modifier key, no `target` other than `_self`, no
- * `download`.
+ * The URL of the link `click` follows on `origin` in this tab, for the clicks Next's `<Link>`
+ * turns into a client navigation (primary button, no modifier key, no `target` other than
+ * `_self`, no `download`); null for any other click.
  */
-export function isSameTabLinkClick(click: LinkClick, origin: string): boolean {
-	if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return false;
+export function followedLinkURL(click: LinkClick, origin: string): URL | null {
+	if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return null;
 	const target = click.target as { closest?: (selector: string) => Element | null } | null;
 	const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null | undefined;
-	if (!anchor) return false;
+	if (!anchor) return null;
 	const linkTarget = anchor.getAttribute('target');
-	if ((linkTarget && linkTarget !== '_self') || anchor.hasAttribute('download')) return false;
+	if ((linkTarget && linkTarget !== '_self') || anchor.hasAttribute('download')) return null;
 	try {
-		return new URL(anchor.href).origin === origin;
+		const url = new URL(anchor.href);
+		return url.origin === origin ? url : null;
 	} catch {
-		return false;
+		return null;
 	}
 }
 
@@ -110,10 +118,14 @@ export function createFilterURLWriteTracker(
 	let latest: string | null = null;
 	// Writes passed to the router and not yet seen in the URL, oldest first.
 	let pending: { search: string; at: number }[] = [];
+	// URLs (`pathname?search`) of links the user clicked, not yet seen in the URL.
+	let followed: { url: string; at: number }[] = [];
+	const linkKey = (search: string, pathname: string) => (search ? `${pathname}?${search}` : pathname);
 
 	const forgetExpired = () => {
 		const cutoff = now() - ttlMs;
 		pending = pending.filter((write) => write.at >= cutoff);
+		followed = followed.filter((link) => link.at >= cutoff);
 	};
 
 	return {
@@ -128,8 +140,15 @@ export function createFilterURLWriteTracker(
 			return true;
 		},
 
-		acceptURL(search) {
+		acceptURL(search, pathname) {
 			forgetExpired();
+			const link = followed.findIndex((entry) => entry.url === linkKey(search, pathname));
+			if (link !== -1) {
+				// A link the user followed: the router dropped our writes for it.
+				followed.splice(link, 1);
+				pending = [];
+				return true;
+			}
 			// Navigations land in the order they were made, and the router drops the ones a
 			// newer navigation overtook, so the oldest matching write is the one that landed and
 			// every write before it is gone.
@@ -141,6 +160,11 @@ export function createFilterURLWriteTracker(
 			}
 			pending = pending.slice(index + 1);
 			return latest === null || latest === search;
+		},
+
+		noteFollowedLink(search, pathname) {
+			forgetExpired();
+			followed.push({ url: linkKey(search, pathname), at: now() });
 		},
 
 		forgetWrites() {
