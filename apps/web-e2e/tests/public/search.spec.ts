@@ -96,8 +96,11 @@ test.describe('UI: Public Search Bar', () => {
 			const seen: string[] = [];
 			(window as unknown as { __staleSearchFrames: string[] }).__staleSearchFrames = seen;
 			const check = () => {
-				// Same element as `SearchBar.input`, looked up each frame in case it is re-mounted.
-				const input = document.querySelector<HTMLInputElement>('input[placeholder*="Search" i]');
+				// Same element as `SearchBar.input` (the first visible box), looked up each frame in
+				// case it is re-mounted.
+				const input = [...document.querySelectorAll<HTMLInputElement>('input[placeholder*="Search" i]')].find(
+					(box) => box.checkVisibility({ visibilityProperty: true })
+				);
 				if (input?.value === 'test') seen.push(location.search);
 				requestAnimationFrame(check);
 			};
@@ -231,12 +234,11 @@ test.describe('UI: Public Search Bar', () => {
 	 * has hydrated the box. A retry opens `/` again rather than clicking the box: after a late
 	 * write, the box it would click is the replacement, and the click would hide the lost focus.
 	 *
-	 * The box is the first *visible* one: a layout can render one per breakpoint and hide the
-	 * others (`HomeTwoFilters` renders its mobile box first), and `SearchBar.input` takes the
-	 * first in the DOM.
+	 * The box is the first *visible* one (`SearchBar.input`): a layout can render one per
+	 * breakpoint and hide the others (`HomeTwoFilters` renders its mobile box first).
 	 */
 	function visibleSearchInput(page: import('@playwright/test').Page) {
-		return page.locator('input[placeholder*="Search" i]').filter({ visible: true }).first();
+		return new SearchBar(page).input;
 	}
 
 	/**
