@@ -8,6 +8,7 @@ import {
 	FILTER_URL_WRITE_TTL_MS,
 	followedLinkURL,
 	leaveListing,
+	listingDefaultSort,
 	windowFilterURLWriteTracker,
 	type LinkClick,
 	type TrackerWindow
@@ -68,6 +69,43 @@ describe('buildFilterSearch', () => {
 	it('leaves out the default sort and keeps the others', () => {
 		assert.equal(buildFilterSearch({ tags: [], categories: [], sort: 'popularity' }), '');
 		assert.equal(buildFilterSearch({ tags: [], categories: [], sort: 'name-asc' }), 'sort=name-asc');
+	});
+
+	it("leaves out the site's default sort when it is not popularity, and keeps popularity then", () => {
+		// `homepage.default_sort: name-asc`: every filter edit wrote `?sort=name-asc`, so clearing
+		// the last filter left `/?sort=name-asc`, which skips the cached twin of `/` (Spec 061).
+		assert.equal(buildFilterSearch({ tags: [], categories: [], sort: 'name-asc' }, 'name-asc'), '');
+		assert.equal(
+			buildFilterSearch({ tags: ['a'], categories: [], q: 'time', sort: 'name-asc' }, 'name-asc'),
+			'tags=a&q=time'
+		);
+		assert.equal(
+			buildFilterSearch({ tags: [], categories: [], city: 'Paris', sort: 'name-asc' }, 'name-asc'),
+			'city=Paris'
+		);
+		// Popularity is a sort like any other there: without `sort=` the listing shows name-asc.
+		assert.equal(
+			buildFilterSearch({ tags: [], categories: [], sort: 'popularity' }, 'name-asc'),
+			'sort=popularity'
+		);
+		assert.equal(
+			buildFilterSearch({ tags: [], categories: [], country: 'FR', sort: 'date-desc' }, 'name-asc'),
+			'sort=date-desc&country=FR'
+		);
+	});
+});
+
+describe('listingDefaultSort', () => {
+	it('is the configured homepage.default_sort when it is a listing sort', () => {
+		for (const sort of ['popularity', 'name-asc', 'name-desc', 'date-desc', 'date-asc']) {
+			assert.equal(listingDefaultSort(sort), sort);
+		}
+	});
+
+	it('falls back to popularity for a missing or unknown value', () => {
+		for (const value of [undefined, null, '', 'name', 'featured', 42, ['name-asc']]) {
+			assert.equal(listingDefaultSort(value), 'popularity', String(value));
+		}
 	});
 
 	it('writes tags, categories and the search text in a stable order', () => {
@@ -404,6 +442,36 @@ describe('filter URL sync wiring', () => {
 		const leftGuard = hook.indexOf('if (currentPath !== editPath) return;');
 		assert.ok(leftGuard > -1, 'a write is dropped once the page path changed');
 		assert.ok(leftGuard < hook.indexOf('tracker.claimWrite(search, current)'));
+	});
+
+	it("leaves the site's default sort out of every write, and the server shows it without sort=", () => {
+		const state = read('hooks/use-filter-state.ts');
+		const web = (path: string) => readFileSync(join(__dirname, '../../..', path), 'utf8').replace(/\s+/g, ' ');
+		// The hook builds every write with the listing's default, which the filter state passes in.
+		assert.ok(hook.includes('const search = buildFilterSearch(filters, defaultSort);'));
+		assert.ok(hook.includes('[debounceMs, defaultSort, router]'));
+		assert.ok(state.includes('const defaultSortBy: SortOption = listingDefaultSort(initialSortBy);'));
+		assert.ok(state.includes("useFilterURLSync({ basePath: '/', locale, defaultSort: defaultSortBy })"));
+		// A URL that loses `sort=` means the configured default, popularity or not.
+		assert.ok(parser.includes("} else if (!sortParam && prevUrl.includes('sort=')) {"));
+		assert.ok(!parser.includes('sortBy !== SORT_OPTIONS.POPULARITY'));
+		// The filter scope and both server sorts read the same default.
+		assert.ok(
+			web('lib/utils/settings.ts').includes(
+				"return listingDefaultSort(configManager.getNestedValue('settings.homepage.default_sort'));"
+			)
+		);
+		assert.ok(
+			web('app/[locale]/(listing)/listing-filter-scope.tsx').includes('const defaultSort = getListingDefaultSort();')
+		);
+		assert.ok(
+			web('app/[locale]/(listing)/discover/[page]/page.tsx').includes(
+				'sortItems(filtered, first(sp.sort) || getListingDefaultSort())'
+			)
+		);
+		assert.ok(
+			web('app/api/items/listing/route.ts').includes("sortItems(filtered, sp.get('sort') || getListingDefaultSort())")
+		);
 	});
 
 	it('asks the tracker before copying a URL into the filter state', () => {

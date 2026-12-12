@@ -41,9 +41,9 @@ export interface FilterContextType {
   sortBy: SortOption;
   setSortBy: Dispatch<SetStateAction<SortOption>>;
   /**
-   * Put the sort back to the configured default without a URL write of its own. With
-   * `rewritePending`, a write the caller already scheduled from the old sort is replaced by
-   * one without a sort.
+   * Put the sort back to the configured default without a URL write of its own (nothing to do
+   * when it already is the default). With `rewritePending`, a write the caller already
+   * scheduled from the old sort is replaced by one with the default, which leaves `sort=` out.
    */
   restoreDefaultSort: (rewritePending?: boolean) => void;
   clearAllFilters: () => void;

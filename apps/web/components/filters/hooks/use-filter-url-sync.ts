@@ -7,6 +7,8 @@ interface UseFilterURLSyncOptions {
   basePath?: string;
   locale?: string;
   debounceMs?: number;
+  /** The listing's default sort, left out of the URL (`buildFilterSearch`). */
+  defaultSort?: string;
 }
 
 /** The write waiting for its debounce, one per window like the URL it changes. */
@@ -42,7 +44,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
  * Initial state should be passed via initialTag/initialCategory props instead.
  */
 export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
-  const { debounceMs = 300 } = options;
+  const { debounceMs = 300, defaultSort } = options;
   const router = useRouter();
 
   /**
@@ -54,7 +56,9 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
   const updateURL = useCallback(
     (filters: FilterState, immediate = false) => {
       if (typeof window === 'undefined') return;
-      const search = buildFilterSearch(filters);
+      // Without `sort=` when the sort is the listing's default (which may be other than
+      // popularity): `/?sort=<default>` shows the same listing as `/` but skips its cache.
+      const search = buildFilterSearch(filters, defaultSort);
       const tracker = windowFilterURLWriteTracker(window);
       // Record the newest edit now, not when the debounce fires: a URL that
       // lands in between must not overwrite it.
@@ -99,7 +103,7 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         }, debounceMs);
       }
     },
-    [debounceMs, router]
+    [debounceMs, defaultSort, router]
   );
 
   /**

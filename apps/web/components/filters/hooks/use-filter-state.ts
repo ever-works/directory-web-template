@@ -1,17 +1,9 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
-import { SORT_OPTIONS } from '../constants';
 import { SortOption, TagId, CategoryId, LocationFilterState, NearMeCoordinates } from '../types';
 import { useFilterURLSync } from './use-filter-url-sync';
 import type { FilterState } from '@/lib/utils/url-filter-sync';
-
-/**
- * Type guard to check if a string is a valid SortOption
- */
-const VALID_SORT_OPTIONS: string[] = Object.values(SORT_OPTIONS);
-function isValidSortOption(value: string): value is SortOption {
-  return VALID_SORT_OPTIONS.includes(value);
-}
+import { listingDefaultSort } from '@/lib/utils/filter-url-writes';
 
 /**
  * Custom hook for managing filter state
@@ -37,9 +29,11 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   );
   const selectedCategoriesRef = useRef<CategoryId[]>(initialCategory ? [initialCategory] : []);
 
-  /** The sort a fresh load of the listing shows: the configured homepage default. */
-  const defaultSortBy: SortOption =
-    initialSortBy && isValidSortOption(initialSortBy) ? initialSortBy : SORT_OPTIONS.POPULARITY;
+  /**
+   * The sort a fresh load of the listing shows: the configured homepage default. A URL write
+   * leaves it out (`buildFilterSearch`), as the server shows it for a URL without `sort=`.
+   */
+  const defaultSortBy: SortOption = listingDefaultSort(initialSortBy);
   const [sortBy, setSortByInternal] = useState<SortOption>(defaultSortBy);
   const sortByRef = useRef<SortOption>(defaultSortBy);
 
@@ -58,7 +52,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   const locationFilterRef = useRef<LocationFilterState>({});
 
   // URL synchronization (only for updates, not parsing)
-  const { updateURL, acceptURLChange } = useFilterURLSync({ basePath: '/', locale });
+  const { updateURL, acceptURLChange } = useFilterURLSync({ basePath: '/', locale, defaultSort: defaultSortBy });
 
   /**
    * Cleanup: Clear loading timeout on unmount to prevent memory leaks
@@ -72,7 +66,9 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   }, []);
 
   /**
-   * Build extra fields for FilterState from current refs (location + search term)
+   * Build extra fields for FilterState from current refs (location, search term, sort). The
+   * sort is always there; the URL write leaves it out when it is the default
+   * (`buildFilterSearch`), the one rule for every write.
    */
   const getExtraFilterStateFields = useCallback((): Partial<FilterState> => {
     const loc = locationFilterRef.current;
@@ -85,9 +81,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     if (loc.city) fields.city = loc.city;
     if (loc.country) fields.country = loc.country;
     if (searchTermRef.current) fields.q = searchTermRef.current;
-    if (sortByRef.current && sortByRef.current !== SORT_OPTIONS.POPULARITY) {
-      fields.sort = sortByRef.current;
-    }
+    fields.sort = sortByRef.current;
     return fields;
   }, []);
 
@@ -152,7 +146,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
    * Wrapped setter that updates sort state AND the URL. Sort lives in
    * the URL as `?sort=<key>` for bookmarkability and to drive the
    * server-rendered listing route (`/discover/[page]?sort=`).
-   * `popularity` is the implicit default and is omitted from the URL.
+   * The listing's default sort (`homepage.default_sort`) is omitted from the URL.
    */
   const setSortBy = useCallback(
     (next: SortOption | ((prev: SortOption) => SortOption)) => {
@@ -172,25 +166,24 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   /**
    * Put the sort back to the configured default without a URL write of its own: the URL lost
    * its `sort=` (a link to `/`, back/forward), and a fresh load of that URL shows the default.
-   * `setSortBy` would write `?sort=<default>` for any default other than popularity.
+   * Nothing to do when the sort already is the default (our own write of the default has no
+   * `sort=` either).
    *
    * `rewritePending`: the caller already scheduled a write from the old sort on this URL change
    * (clearing a tag after a link from `/?tags=x&sort=date-desc` to `/`). That write would put
-   * `?sort=date-desc` back, so it is replaced by one without a sort.
+   * `?sort=date-desc` back, so it is replaced by one with the default, which the write leaves
+   * out of the URL like every write does (`buildFilterSearch`).
    */
   const restoreDefaultSort = useCallback(
     (rewritePending = false) => {
+      if (sortByRef.current === defaultSortBy) return;
       sortByRef.current = defaultSortBy;
       setSortByInternal(defaultSortBy);
       if (rewritePending) {
-        // Without `sort`: the URL that lost its `sort=` shows the default as it is, and
-        // `?sort=<default>` would also move `/` off its cached twin.
-        const fields = getExtraFilterStateFields();
-        delete fields.sort;
         syncFilterURL({
           tags: selectedTagsRef.current,
           categories: selectedCategoriesRef.current,
-          ...fields,
+          ...getExtraFilterStateFields(),
         });
       }
     },
@@ -300,7 +293,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
    * setters' writes do: picking a city on `/?sort=name-desc` writes `/?city=x&sort=name-desc`,
    * not `/?city=x` (the parser then reset the sort to the default). Clearing it writes
    * `/?sort=name-desc`, the dynamic route with that sort, not `/`, the cached twin that shows
-   * the default sort (Spec 061).
+   * the default sort (Spec 061). With the default sort, both writes leave `sort=` out.
    */
   const updateLocationFilter = useCallback((newFilter: LocationFilterState) => {
     setLocationFilterInternal(newFilter);
