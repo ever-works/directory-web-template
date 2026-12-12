@@ -1,0 +1,242 @@
+import type { FilterState } from './url-filter-sync';
+
+/**
+ * The query string (without `?`) that the listing URL carries for `filters`.
+ *
+ * `popularity` is the implicit default sort and is left out, so bookmarks stay clean. A
+ * near-me position wins over a city, and a city over a country. The result is built with
+ * `URLSearchParams`, so it compares equal to `useSearchParams().toString()` once the URL
+ * shows it.
+ */
+export function buildFilterSearch(filters: FilterState): string {
+	const params = new URLSearchParams();
+
+	if (filters.tags.length > 0) params.set('tags', filters.tags.join(','));
+	if (filters.categories.length > 0) params.set('categories', filters.categories.join(','));
+	if (filters.q) params.set('q', filters.q);
+	if (filters.sort && filters.sort !== 'popularity') params.set('sort', filters.sort);
+
+	if (filters.nearLat != null && filters.nearLng != null) {
+		params.set('near_lat', String(filters.nearLat));
+		params.set('near_lng', String(filters.nearLng));
+		if (filters.radius != null) params.set('radius', String(filters.radius));
+	} else if (filters.city) {
+		params.set('city', filters.city);
+	} else if (filters.country) {
+		params.set('country', filters.country);
+	}
+
+	return params.toString();
+}
+
+/**
+ * How long a URL write that was never seen in the address bar is still expected. Next.js drops
+ * a navigation that a newer one overtook, so such a write may never show up; after this long
+ * it is forgotten, and that URL counts as a navigation the user made again.
+ */
+export const FILTER_URL_WRITE_TTL_MS = 30_000;
+
+export interface FilterURLWriteTracker {
+	/**
+	 * A filter edit now wants the URL to show `search`. Call it on every edit, before any
+	 * debounce, so the newest edit is known while an older write is still on its way.
+	 */
+	intend(search: string): void;
+	/**
+	 * Whether a write of `search` has to call the router, given that the URL shows `current`
+	 * now. When it has to, the write is recorded as on its way. The router is also called when
+	 * the URL already shows `search` but an older write is still on its way: without that, the
+	 * older URL would land after the newer edit and stay. False, too, when the user followed a
+	 * link or went back/forward after the edit: their navigation wins over a write it overtook.
+	 */
+	claimWrite(search: string, current: string): boolean;
+	/**
+	 * The URL now shows `search` on `pathname`. False when it is one of our own writes that a
+	 * newer edit replaced: the caller must not copy it back into the filter state, since the
+	 * newer write follows. True for our latest write, for a link the user followed to this
+	 * URL, and for any other navigation we did not make.
+	 */
+	acceptURL(search: string, pathname: string): boolean;
+	/**
+	 * The user clicked a link to `pathname` + `search`. If the URL then lands there, it is the
+	 * user's even when it equals one of our writes. Only the exact URL counts: a click that
+	 * something inside the link cancels (the category and tag buttons on an item card) lands
+	 * nowhere and changes nothing.
+	 */
+	noteFollowedLink(search: string, pathname: string): void;
+	/**
+	 * The user went back or forward. The router drops every navigation still on its way for
+	 * that one, and the URL it lands on is the user's even if it equals one of our writes.
+	 */
+	forgetWrites(): void;
+}
+
+/** The parts of a click that tell whether it follows a link in this tab. */
+export interface LinkClick {
+	button: number;
+	metaKey: boolean;
+	ctrlKey: boolean;
+	shiftKey: boolean;
+	altKey: boolean;
+	target: EventTarget | null;
+}
+
+/**
+ * The URL of the link `click` follows on `origin` in this tab, for the clicks Next's `<Link>`
+ * turns into a client navigation (primary button, no modifier key, no `target` other than
+ * `_self`, no `download`); null for any other click.
+ */
+export function followedLinkURL(click: LinkClick, origin: string): URL | null {
+	if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return null;
+	const target = click.target as { closest?: (selector: string) => Element | null } | null;
+	const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null | undefined;
+	if (!anchor) return null;
+	const linkTarget = anchor.getAttribute('target');
+	if ((linkTarget && linkTarget !== '_self') || anchor.hasAttribute('download')) return null;
+	try {
+		const url = new URL(anchor.href);
+		return url.origin === origin ? url : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Keeps a newer filter edit ahead of an older debounced URL write.
+ *
+ * The listing writes its filters into the URL 300 ms after the last edit, and `router.replace`
+ * then takes as long as the server needs to render the filtered page. Before this, if the user
+ * typed "test" and cleared the box while `?q=test` was loading, two things went wrong: the
+ * clear compared itself with the address bar, which still showed `/`, and wrote nothing; and
+ * when `?q=test` arrived, `FilterURLParser` took it as a navigation and put "test" back into
+ * the search box (and the URL kept it). The tracker remembers the writes on their way and the
+ * newest edit, so the clear is written and the stale URL is not copied back.
+ */
+export function createFilterURLWriteTracker(
+	now: () => number = Date.now,
+	ttlMs: number = FILTER_URL_WRITE_TTL_MS
+): FilterURLWriteTracker {
+	let latest: string | null = null;
+	// Writes passed to the router and not yet seen in the URL, oldest first.
+	let pending: { search: string; at: number }[] = [];
+	// URLs (`pathname?search`) of links the user clicked, not yet seen in the URL.
+	let followed: { url: string; at: number }[] = [];
+	// Order of the newest edit and the newest user navigation (followed link, back/forward).
+	let step = 0;
+	let intendedAt = 0;
+	let navigatedAt = 0;
+	const linkKey = (search: string, pathname: string) => (search ? `${pathname}?${search}` : pathname);
+
+	const forgetExpired = () => {
+		const cutoff = now() - ttlMs;
+		pending = pending.filter((write) => write.at >= cutoff);
+		followed = followed.filter((link) => link.at >= cutoff);
+	};
+
+	return {
+		intend(search) {
+			latest = search;
+			intendedAt = ++step;
+		},
+
+		claimWrite(search, current) {
+			forgetExpired();
+			if (navigatedAt > intendedAt) return false;
+			if (search === current && pending.length === 0) return false;
+			pending.push({ search, at: now() });
+			return true;
+		},
+
+		acceptURL(search, pathname) {
+			forgetExpired();
+			const link = followed.findIndex((entry) => entry.url === linkKey(search, pathname));
+			if (link !== -1) {
+				// A link the user followed: the router dropped our writes for it.
+				followed.splice(link, 1);
+				pending = [];
+				navigatedAt = ++step;
+				return true;
+			}
+			// Navigations land in the order they were made, and the router drops the ones a
+			// newer navigation overtook, so the oldest matching write is the one that landed and
+			// every write before it is gone.
+			const index = pending.findIndex((write) => write.search === search);
+			if (index === -1) {
+				// Not ours: a link, back/forward or a typed URL. It overtook our writes.
+				pending = [];
+				return true;
+			}
+			pending = pending.slice(index + 1);
+			return latest === null || latest === search;
+		},
+
+		noteFollowedLink(search, pathname) {
+			forgetExpired();
+			followed.push({ url: linkKey(search, pathname), at: now() });
+		},
+
+		forgetWrites() {
+			pending = [];
+			navigatedAt = ++step;
+		}
+	};
+}
+
+/** The parts of a browser window its tracker listens to. */
+export interface TrackerWindow {
+	location: { origin: string; pathname: string };
+	addEventListener(type: 'popstate', listener: () => void): void;
+	document: { addEventListener(type: 'click', listener: (event: LinkClick) => void, capture: boolean): void };
+}
+
+const windowTrackers = new WeakMap<TrackerWindow, FilterURLWriteTracker>();
+
+/**
+ * The tracker of `win`: one per window, like the URL it guards, so it outlives the listing. The
+ * listing remounts when its first filter write lands, because `next.config.ts` serves `/` from
+ * the cached twin `discover/1/cached` and `/?q=…` from `discover/1` (Spec 061). A tracker kept
+ * in the listing was lost there, and the remounted `FilterURLParser` took a stale `?q=test` for
+ * a first visit and put "test" back into the cleared box.
+ *
+ * Back/forward forgets the writes on their way (the router drops them for it). A link click
+ * only records where it points, caught in the capture phase before `<Link>` handles it: the URL
+ * counts as the user's if it lands exactly there, so a click that a button inside the link
+ * cancels (the item card chips) changes nothing.
+ */
+export function windowFilterURLWriteTracker(win: TrackerWindow): FilterURLWriteTracker {
+	const existing = windowTrackers.get(win);
+	if (existing) return existing;
+	const tracker = createFilterURLWriteTracker();
+	win.addEventListener('popstate', () => tracker.forgetWrites());
+	win.document.addEventListener(
+		'click',
+		(event) => {
+			const url = followedLinkURL(event, win.location.origin);
+			if (url) tracker.noteFollowedLink(new URLSearchParams(url.search).toString(), url.pathname);
+		},
+		true
+	);
+	windowTrackers.set(win, tracker);
+	return tracker;
+}
+
+/**
+ * The listing that was on `listingPath` unmounted. If the page path changed, the user left it,
+ * and the writes it still had on their way are abandoned: otherwise coming back to a URL equal
+ * to one of them would be refused as stale, for example `/?tags=x`, which a tag card on `/tags`
+ * opens with `router.push`, after a `?tags=x` write the user cleared before leaving. A listing
+ * that only remounted (same path, see above) keeps them. The router has normally updated the
+ * address bar by the time the old listing unmounts; `later` checks again once it surely has.
+ */
+export function leaveListing(
+	win: TrackerWindow,
+	listingPath: string,
+	later: (check: () => void) => void = (check) => setTimeout(check, 0)
+): void {
+	const left = () => {
+		if (win.location.pathname === listingPath) return false;
+		windowFilterURLWriteTracker(win).forgetWrites();
+		return true;
+	};
+	if (!left()) later(left);
+}

@@ -60,6 +60,11 @@ export interface FilterContextType {
   setLocationCity: (city: string | null) => void;
   setLocationCountry: (country: string | null) => void;
   clearLocationFilter: () => void;
+  /**
+   * Whether `FilterURLParser` should copy the URL's query string into the filter state.
+   * False for one of the provider's own URL writes that a newer edit has replaced.
+   */
+  acceptURLChange: (search: string) => boolean;
 }
 
 /**

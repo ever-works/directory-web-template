@@ -59,7 +59,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   const locationFilterRef = useRef<LocationFilterState>({});
 
   // URL synchronization (only for updates, not parsing)
-  const { updateURL } = useFilterURLSync({ basePath: '/', locale });
+  const { updateURL, acceptURLChange } = useFilterURLSync({ basePath: '/', locale });
 
   /**
    * Cleanup: Clear loading timeout on unmount to prevent memory leaks
@@ -389,6 +389,9 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     setLocationCity,
     setLocationCountry,
     clearLocationFilter,
+
+    // URL sync
+    acceptURLChange,
   }), [
     searchTerm,
     selectedTags,
@@ -417,5 +420,6 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     setLocationCity,
     setLocationCountry,
     clearLocationFilter,
+    acceptURLChange,
   ]);
 } 
