@@ -3,6 +3,7 @@ import { getCachedItems } from '@/lib/content';
 import { paginateMeta, PER_PAGE } from '@/lib/paginate';
 import { filterItems } from '@/lib/utils';
 import { sortItems, parseCsv } from '@/lib/listing-server';
+import { getListingDefaultSort } from '@/lib/utils/settings';
 import { DEFAULT_LOCALE } from '@/lib/constants';
 import { isSupportedLocale } from '@/lib/i18n/locale-names';
 
@@ -40,7 +41,8 @@ export async function GET(request: NextRequest): Promise<NextResponse<ListingRes
     selectedTags: parseCsv(sp.get('tags')),
     selectedCategories: parseCsv(sp.get('categories')),
   });
-  const sorted = sortItems(filtered, sp.get('sort') ?? undefined);
+  // Without `sort=`, the site's default sort, as on the SSR route.
+  const sorted = sortItems(filtered, sp.get('sort') || getListingDefaultSort());
   const total = sorted.length;
   const pageItems = sorted.slice(start, start + PER_PAGE);
 

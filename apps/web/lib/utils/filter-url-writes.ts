@@ -1,20 +1,37 @@
+import { SORT_OPTIONS } from '@/components/filters/constants';
+import type { SortOption } from '@/components/filters/types';
 import type { FilterState } from './url-filter-sync';
+
+const LISTING_SORTS: ReadonlySet<string> = new Set(Object.values(SORT_OPTIONS));
+
+/**
+ * The listing's default sort: `configured` (the site's `homepage.default_sort`) when it is one
+ * of the listing sorts, popularity otherwise. A listing URL without `sort=` shows this sort, in
+ * the filter state and on the server (`discover/[page]`, `/api/items/listing`).
+ */
+export function listingDefaultSort(configured: unknown): SortOption {
+	return typeof configured === 'string' && LISTING_SORTS.has(configured)
+		? (configured as SortOption)
+		: SORT_OPTIONS.POPULARITY;
+}
 
 /**
  * The query string (without `?`) that the listing URL carries for `filters`.
  *
- * `popularity` is the implicit default sort and is left out, so bookmarks stay clean. A
- * near-me position wins over a city, and a city over a country. The result is built with
- * `URLSearchParams`, so it compares equal to `useSearchParams().toString()` once the URL
- * shows it.
+ * The listing's default sort (`defaultSort`, see `listingDefaultSort`) is left out: a URL
+ * without `sort=` shows it, bookmarks stay clean, and `/` without a query is served from the
+ * cached twin (Spec 061), which `?sort=<default>` would skip. Any other sort is kept, popularity
+ * included when it is not the default. A near-me position wins over a city, and a city over a
+ * country. The result is built with `URLSearchParams`, so it compares equal to
+ * `useSearchParams().toString()` once the URL shows it.
  */
-export function buildFilterSearch(filters: FilterState): string {
+export function buildFilterSearch(filters: FilterState, defaultSort: string = SORT_OPTIONS.POPULARITY): string {
 	const params = new URLSearchParams();
 
 	if (filters.tags.length > 0) params.set('tags', filters.tags.join(','));
 	if (filters.categories.length > 0) params.set('categories', filters.categories.join(','));
 	if (filters.q) params.set('q', filters.q);
-	if (filters.sort && filters.sort !== 'popularity') params.set('sort', filters.sort);
+	if (filters.sort && filters.sort !== defaultSort) params.set('sort', filters.sort);
 
 	if (filters.nearLat != null && filters.nearLng != null) {
 		params.set('near_lat', String(filters.nearLat));

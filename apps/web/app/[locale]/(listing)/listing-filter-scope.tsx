@@ -1,6 +1,6 @@
 import { FilterProvider } from '@/components/filters/context/filter-context';
 import { FilterURLParser } from '@/components/filters/filter-url-parser';
-import { configManager } from '@/lib/config-manager';
+import { getListingDefaultSort } from '@/lib/utils/settings';
 
 type ListingFilterScopeProps = {
 	children: React.ReactNode;
@@ -17,7 +17,7 @@ type ListingFilterScopeProps = {
  * the dynamic route (Spec 061).
  */
 export function ListingFilterScope({ children, initialTag, initialCategory }: ListingFilterScopeProps) {
-	const defaultSort = configManager.getConfig().settings?.homepage?.default_sort ?? 'popularity';
+	const defaultSort = getListingDefaultSort();
 	return (
 		<FilterProvider initialTag={initialTag} initialCategory={initialCategory} initialSortBy={defaultSort}>
 			<FilterURLParser />

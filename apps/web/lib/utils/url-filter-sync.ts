@@ -12,8 +12,9 @@ export interface FilterState {
   q?: string;
   // Sort key (optional). Mirrors the values accepted by
   // `lib/listing-server.ts::sortItems` so the URL ⇄ context round-trip
-  // is lossless. `undefined` (or `'popularity'`) means "no explicit
-  // sort" and is omitted from the URL.
+  // is lossless. `undefined`, or the listing's default sort
+  // (`homepage.default_sort`, popularity unless configured), means
+  // "no explicit sort" and is omitted from the URL (`buildFilterSearch`).
   sort?: string;
   // Location filter fields (optional)
   nearLat?: number;

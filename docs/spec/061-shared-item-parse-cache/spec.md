@@ -207,12 +207,18 @@ Found on a local production build with that data repo:
   was scheduled with the old sort, that write is replaced by one without a sort (else
   `?sort=<old>` came back).
   Every filter setter's URL write carries the other filters from the scope's refs, the sort
-  included (a sort other than popularity, as `getExtraFilterStateFields` builds it). The
+  included (`getExtraFilterStateFields`; the write leaves out the site's default sort,
+  `homepage.default_sort`, which a URL without `sort=` shows, Spec 020). The
   location setters (near me, radius, city, country, clear) built their own field list without
   `sort`, so on `/?sort=name-desc` picking a city wrote `/?city=x` and the parser reset the
   listing to the default sort; clearing the location wrote `/`, which the cached twin serves
   with the default sort. The parser still parses `sort=` last: a sort restore has to replace the
   write a location change on the same URL scheduled with the old sort.
+  The default left out of the URL is the site's, not always popularity: with
+  `homepage.default_sort: name-asc`, every filter edit wrote `sort=name-asc`, so clearing the
+  last filter left `/?sort=name-asc`, which the rewrite sends to the dynamic route instead of the
+  cached twin. A URL that loses `sort=` restores that default (`?sort=popularity` going away on
+  such a site means `name-asc`), and the restore does nothing when the sort already is it.
 
 ## 4. Out of scope
 
@@ -291,7 +297,8 @@ faster in the same test (5.3 GB: more pages served per second, each leaving its 
   commit only, shown box only, caret kept inside the value) and its wiring (the discover layout
   holds the filter scope, `Listing` skips its own there, the box hands over in layout effects),
   and the kept scope following the URL (setters, parse replay, silent default-sort restore,
-  every setter write, the location ones included, carrying the sort).
+  every setter write, the location ones included, carrying the sort, which `buildFilterSearch`
+  leaves out when it is the site's default: `filter-url-writes.spec.ts`).
 - `apps/web-e2e/tests/public/search.spec.ts` — R19: on a production build, typing "tes", waiting
   for `?q=tes`, then typing "t" gives "test" in the still focused box; a caret moved to the start
   stays there; clearing back to `/` keeps the focus; the Home link right after `/?tags=x` or

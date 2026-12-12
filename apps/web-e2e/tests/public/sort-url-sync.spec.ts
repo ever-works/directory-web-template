@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { SearchBar } from '../../page-objects/public/search-bar.page';
 
 /**
  * Pins the `?sort=` URL-sync contract end-to-end.
@@ -19,10 +20,43 @@ import { test, expect } from '@playwright/test';
  *   5. JSON API agrees with SSR on the sorted slice.
  *   6. Clearing the sort back to the default (`popularity`) removes
  *      `?sort=` from the URL (clean bookmarkable defaults).
+ *   7. The default is the site's `homepage.default_sort` (popularity unless
+ *      the site sets another): no URL write carries it, a filter edit
+ *      included, so clearing the last filter lands on `/` (the cached
+ *      twin, Spec 061) and not on `/?sort=<default>`.
  */
 
 const PAGE_READY_TIMEOUT = 15_000;
 const DEBOUNCE_TIMEOUT = 1_500;
+/** The English sort labels (`messages/en.json`), the default first. */
+const SORT_LABELS = ['Popularity', 'Name A-Z', 'Name Z-A', 'Newest', 'Oldest'];
+const SORT_LABEL_TEXT = /^\s*(Popularity|Name A-Z|Name Z-A|Newest|Oldest)\s*$/i;
+
+/** The sort trigger: its text is the current sort's label. */
+function sortTrigger(page: Page) {
+	return page.locator('button[aria-haspopup="menu"]').filter({ hasText: SORT_LABEL_TEXT }).first();
+}
+
+/**
+ * The label the trigger shows now (on a URL without `sort=`, the site's default sort), or ''
+ * when the page shows no sort menu.
+ */
+async function sortLabel(page: Page) {
+	const trigger = sortTrigger(page);
+	if (!(await trigger.isVisible().catch(() => false))) return '';
+	return ((await trigger.textContent()) ?? '').trim();
+}
+
+/** Picks the sort option labelled exactly `label` (opening the menu once the page reacts). */
+async function pickSort(page: Page, label: string) {
+	const exactly = new RegExp(`^\\s*${label}\\s*$`, 'i');
+	const option = page.locator('[role="menuitemradio"], [role="menuitem"]').filter({ hasText: exactly }).first();
+	await expect(async () => {
+		if (!(await option.isVisible())) await sortTrigger(page).click();
+		await expect(option).toBeVisible({ timeout: 2_000 });
+	}).toPass({ timeout: 20_000 });
+	await option.click();
+}
 
 test.describe('Public: Sort `?sort=` URL sync', () => {
 	test('direct ?sort=name-asc URL is reachable and preserved', async ({ page }) => {
@@ -112,16 +146,20 @@ test.describe('Public: Sort `?sort=` URL sync', () => {
 	});
 
 	test('clearing sort back to popularity removes ?sort= from the URL', async ({ page }) => {
+		// Popularity is the default only where the site sets no other `homepage.default_sort`;
+		// elsewhere `?sort=popularity` stays, and the next test covers that.
+		await page.goto('/discover/1', { waitUntil: 'domcontentloaded', timeout: PAGE_READY_TIMEOUT });
+		const defaultLabel = await sortLabel(page);
+		test.skip(defaultLabel !== '' && defaultLabel !== 'Popularity', `The default sort here is ${defaultLabel}`);
+
 		// Land with sort applied via URL.
 		await page.goto('/discover/1?sort=name-asc', { waitUntil: 'domcontentloaded', timeout: PAGE_READY_TIMEOUT });
 		await page.waitForTimeout(2_500);
 		expect(page.url()).toContain('sort=name-asc');
 
-		const SORT_TEXT = /Popularity|Name \(A-Z\)|Name \(Z-A\)|Newest|Oldest/i;
-		const trigger = page
-			.locator('button[aria-haspopup="menu"]')
-			.filter({ hasText: SORT_TEXT })
-			.first();
+		// The label is "Name A-Z" (`messages/en.json`): a regex for "Name (A-Z)" found no
+		// trigger here, and this test always skipped.
+		const trigger = sortTrigger(page);
 		const visible = await trigger.isVisible().catch(() => false);
 		test.skip(!visible, 'Sort menu not present');
 
@@ -139,5 +177,55 @@ test.describe('Public: Sort `?sort=` URL sync', () => {
 
 		// Default sort omits the param entirely — keeps bookmarks clean.
 		expect(page.url(), `URL after switching back to Popularity: ${page.url()}`).not.toContain('sort=');
+	});
+
+	test("picking the site's default sort drops ?sort=, and any other sort keeps it", async ({ page }) => {
+		// The default is the site's `homepage.default_sort`: what the trigger shows on the plain
+		// listing. Popularity is a sort like any other where it is not the default.
+		await page.goto('/discover/1', { waitUntil: 'domcontentloaded', timeout: PAGE_READY_TIMEOUT });
+		const visible = await sortTrigger(page).isVisible().catch(() => false);
+		test.skip(!visible, 'Sort menu not present');
+		const defaultLabel = await sortLabel(page);
+		expect(SORT_LABELS).toContain(defaultLabel);
+
+		const other = SORT_LABELS.find((label) => label !== defaultLabel)!;
+		await pickSort(page, other);
+		await expect(page).toHaveURL((url) => url.searchParams.has('sort'), { timeout: 10_000 });
+
+		await pickSort(page, defaultLabel);
+		await expect(page).toHaveURL((url) => !url.searchParams.has('sort'), { timeout: 10_000 });
+		await page.waitForTimeout(DEBOUNCE_TIMEOUT);
+		expect(new URL(page.url()).search, `URL after picking the default (${defaultLabel})`).toBe('');
+		expect(await sortLabel(page)).toBe(defaultLabel);
+
+		if (defaultLabel !== 'Popularity') {
+			await pickSort(page, 'Popularity');
+			await expect(page).toHaveURL((url) => url.searchParams.get('sort') === 'popularity', { timeout: 10_000 });
+		}
+	});
+
+	test("a filter edit and its clear leave the site's default sort out of the URL", async ({ page }) => {
+		// Where `homepage.default_sort` was not popularity, every filter edit wrote it into the URL:
+		// typing a search gave `/?q=time&sort=name-asc`, and clearing the box left
+		// `/?sort=name-asc` instead of `/`, which skips the cached twin of `/` (Spec 061).
+		await page.goto('/', { waitUntil: 'domcontentloaded', timeout: PAGE_READY_TIMEOUT });
+		const input = new SearchBar(page).input;
+		const visible = await input.isVisible().catch(() => false);
+		test.skip(!visible, 'Search bar not visible');
+		const defaultLabel = await sortLabel(page);
+		// Text typed before React hydrated the box is lost.
+		await expect
+			.poll(() => input.evaluate((box) => Object.keys(box).some((key) => key.startsWith('__reactProps$'))))
+			.toBe(true);
+
+		await input.fill('time');
+		await expect(page).toHaveURL((url) => url.searchParams.get('q') === 'time', { timeout: 10_000 });
+		expect(new URL(page.url()).searchParams.get('sort'), `URL after the search: ${page.url()}`).toBeNull();
+
+		await input.fill('');
+		await expect(page).toHaveURL((url) => url.pathname === '/' && url.search === '', { timeout: 10_000 });
+		await page.waitForTimeout(DEBOUNCE_TIMEOUT);
+		expect(new URL(page.url()).search, `URL after clearing the search: ${page.url()}`).toBe('');
+		if (defaultLabel) expect(await sortLabel(page)).toBe(defaultLabel);
 	});
 });

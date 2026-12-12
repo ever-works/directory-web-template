@@ -280,11 +280,13 @@ function FilterURLParserContent() {
       if (sortParam !== sortBy) {
         setSortBy(sortParam as SortOption);
       }
-    } else if (!sortParam && sortBy !== SORT_OPTIONS.POPULARITY && prevUrl.includes('sort=')) {
+    } else if (!sortParam && prevUrl.includes('sort=')) {
       // URL had a `sort=` previously and now doesn't → restore the configured
-      // default, as a fresh load of this URL shows it. Silently: `setSortBy`
-      // would write `?sort=<default>` for a default other than popularity.
-      // (Our own write of popularity drops `sort=` too; state already says so.)
+      // default, as a fresh load of this URL shows it, without a write of its
+      // own. Our own write of the default drops `sort=` too: the state already
+      // says so, and the restore does nothing then. The default is the site's
+      // `homepage.default_sort`, not always popularity: on a site whose
+      // default is `name-asc`, `?sort=popularity` going away means `name-asc`.
       // A setter above that cleared a tag, the search or a location filter
       // already scheduled a write with the old sort (every setter's write
       // carries the sort); that write is replaced by one with the default, so

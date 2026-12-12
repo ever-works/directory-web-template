@@ -1,8 +1,9 @@
 import { Metadata } from "next";
-import { getCachedConfig, getCachedItems, type ItemData, type Category } from "@/lib/content";
+import { getCachedConfig, getCachedItems, type Category } from "@/lib/content";
 import Listing from "../../(listing)/listing";
 import { notFound } from "next/navigation";
-import { getCategoriesEnabled } from "@/lib/utils/settings";
+import { getCategoriesEnabled, getListingDefaultSort } from "@/lib/utils/settings";
+import { sortItems } from "@/lib/listing-server";
 import { slugify, toTitleCase, filterItems } from "@/lib/utils";
 import { paginateMeta, PER_PAGE } from "@/lib/paginate";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
@@ -35,25 +36,6 @@ function parseCsv(value: string | undefined): string[] {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-function sortItems(items: ItemData[], sort?: string): ItemData[] {
-  if (!sort) return items;
-  const copy = items.slice();
-  switch (sort) {
-    case 'name':
-    case 'name-asc':
-      return copy.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
-    case 'name-desc':
-      return copy.sort((a, b) => (b.name ?? '').localeCompare(a.name ?? ''));
-    case 'recent':
-    case 'updated':
-      return copy.sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
-    case 'oldest':
-      return copy.sort((a, b) => (a.updatedAt?.getTime() ?? 0) - (b.updatedAt?.getTime() ?? 0));
-    default:
-      return items;
-  }
 }
 
 function resolveCategoryId(categories: Category[], rawCategory: string): { id: string; matched?: Category } {
@@ -156,7 +138,8 @@ export default async function CategoryListing({
     searchTerm: sp.q,
     selectedTags: parseCsv(sp.tags),
   });
-  const sorted = sortItems(filtered, sp.sort);
+  // Without `sort=`, the site's default sort, as on `/` (URL writes leave the default out).
+  const sorted = sortItems(filtered, sp.sort || getListingDefaultSort());
   const total = sorted.length;
   const { page, start } = paginateMeta(sp.page ?? 1);
   const pageItems = sorted.slice(start, start + PER_PAGE);

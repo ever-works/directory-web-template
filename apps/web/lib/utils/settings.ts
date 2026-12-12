@@ -1,4 +1,6 @@
 import { configManager } from '@/lib/config-manager';
+import type { SortOption } from '@/components/filters/types';
+import { listingDefaultSort } from '@/lib/utils/filter-url-writes';
 
 /**
  * Server-side utility to check if categories are enabled
@@ -146,6 +148,17 @@ export function getHeaderPaginationDefault(): string {
 export function getHeaderThemeDefault(): string {
 	const themeDefault = configManager.getNestedValue('settings.header.theme_default');
 	return themeDefault ?? 'light';
+}
+
+// ===================== Homepage Listing Settings =====================
+
+/**
+ * Server-side utility to get the listing's default sort: `settings.homepage.default_sort` when
+ * it is a listing sort, popularity otherwise. A listing URL without `sort=` shows this sort; the
+ * filter URL writes leave it out (`buildFilterSearch`).
+ */
+export function getListingDefaultSort(): SortOption {
+	return listingDefaultSort(configManager.getNestedValue('settings.homepage.default_sort'));
 }
 
 // ===================== Homepage Hero Text Settings =====================
