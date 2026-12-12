@@ -116,7 +116,7 @@ Spec 020 inverts the model:
 | #798  | `useFilterURLSync`, `useFilterState`, `FilterURLParser`        | `?sort=` URL sync (was a bare `useState` no-op); locale-aware card click handlers; `LocaleCookieRedirect` `sessionStorage` loop guard. |
 | #1270 | `/api/items/listing`, `getCachedItems` (`lib/content.ts`)      | `?lang=` outside `LOCALES` reads `DEFAULT_LOCALE`, so unknown values add no cache entries of their own (T-3050). |
 | #1317 | `useFilterURLSync`, `FilterURLParser`, `lib/utils/filter-url-writes.ts` | A newer filter edit wins over an older debounced URL write: a clear made while `?q=` loads is written, and the stale URL is not copied back into the search box. |
-| #1321 | `buildFilterSearch`, `useFilterURLSync`, `useFilterState`, `FilterURLParser`, `discover/[page]/page.tsx`, `/api/items/listing` | The site's `homepage.default_sort` is left out of every URL write (it was left out only when it was popularity), and the server sorts by it when `sort=` is absent. |
+| #1321 | `buildFilterSearch`, `useFilterURLSync`, `useFilterState`, `FilterURLParser`, `discover/[page]/page.tsx`, `/api/items/listing`, `categories/[category]/page.tsx`, `tags/[...tag]/page.tsx` | The site's `homepage.default_sort` is left out of every URL write (it was left out only when it was popularity), and the server sorts by it when `sort=` is absent. Category and tag pages use the shared `sortItems` of `lib/listing-server.ts` instead of their own copies, which ignored `date-desc` / `date-asc`. |
 
 ## 5. Trade-offs and rejected options
 
@@ -186,8 +186,9 @@ Spec 020 inverts the model:
   route instead of the cached twin of `/` (Spec 061); now they write
   `/?q=time` and `/`. Any other sort stays in the URL, popularity
   included (`?sort=popularity` on such a site). A URL that loses `sort=`
-  restores the configured default, whichever it is. The SSR route and
-  `/api/items/listing` sort by the default when `sort=` is absent, so a
+  restores the configured default, whichever it is. The SSR routes
+  (discover, category, tag) and `/api/items/listing` sort by the default
+  when `sort=` is absent, so a
   URL without it shows the same items as `?sort=<default>` did. Before,
   the server kept the content order there while the sort control showed
   the default (the browser does not re-sort a server-sliced page), so

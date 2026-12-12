@@ -1,9 +1,10 @@
 import { Metadata } from "next";
 import { setRequestLocale } from 'next-intl/server';
-import { getCachedItemsByTag, type ItemData } from "@/lib/content";
+import { getCachedItemsByTag } from "@/lib/content";
 import { paginateMeta, PER_PAGE } from "@/lib/paginate";
 import Listing from "../../listing";
-import { getTagsEnabled } from "@/lib/utils/settings";
+import { getTagsEnabled, getListingDefaultSort } from "@/lib/utils/settings";
+import { sortItems } from "@/lib/listing-server";
 import { notFound } from "next/navigation";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
 import { resolveAliasPage } from "@/lib/seo/paging";
@@ -28,25 +29,6 @@ function parseCsv(value: string | undefined): string[] {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-function sortItems(items: ItemData[], sort?: string): ItemData[] {
-  if (!sort) return items;
-  const copy = items.slice();
-  switch (sort) {
-    case 'name':
-    case 'name-asc':
-      return copy.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
-    case 'name-desc':
-      return copy.sort((a, b) => (b.name ?? '').localeCompare(a.name ?? ''));
-    case 'recent':
-    case 'updated':
-      return copy.sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
-    case 'oldest':
-      return copy.sort((a, b) => (a.updatedAt?.getTime() ?? 0) - (b.updatedAt?.getTime() ?? 0));
-    default:
-      return items;
-  }
 }
 
 /**
@@ -141,7 +123,8 @@ export default async function TagListing({
     searchTerm: sp.q,
     selectedCategories: parseCsv(sp.categories),
   });
-  const sorted = sortItems(filtered, sp.sort);
+  // Without `sort=`, the site's default sort, as on `/` (URL writes leave the default out).
+  const sorted = sortItems(filtered, sp.sort || getListingDefaultSort());
   const total = sorted.length;
   const { page, start } = paginateMeta(listing.page);
   const pageItems = sorted.slice(start, start + PER_PAGE);

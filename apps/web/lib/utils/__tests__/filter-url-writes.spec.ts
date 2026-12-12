@@ -455,7 +455,7 @@ describe('filter URL sync wiring', () => {
 		// A URL that loses `sort=` means the configured default, popularity or not.
 		assert.ok(parser.includes("} else if (!sortParam && prevUrl.includes('sort=')) {"));
 		assert.ok(!parser.includes('sortBy !== SORT_OPTIONS.POPULARITY'));
-		// The filter scope and both server sorts read the same default.
+		// The filter scope and every server sort read the same default.
 		assert.ok(
 			web('lib/utils/settings.ts').includes(
 				"return listingDefaultSort(configManager.getNestedValue('settings.homepage.default_sort'));"
@@ -472,6 +472,14 @@ describe('filter URL sync wiring', () => {
 		assert.ok(
 			web('app/api/items/listing/route.ts').includes("sortItems(filtered, sp.get('sort') || getListingDefaultSort())")
 		);
+		// Category and tag pages (and the cached category twin, which renders the category page)
+		// use the shared sort, so a search there without `sort=` keeps the default order.
+		for (const page of ['app/[locale]/categories/[category]/page.tsx', 'app/[locale]/(listing)/tags/[...tag]/page.tsx']) {
+			const src = web(page);
+			assert.ok(src.includes('import { sortItems } from "@/lib/listing-server";'), page);
+			assert.ok(src.includes('sortItems(filtered, sp.sort || getListingDefaultSort())'), page);
+			assert.ok(!src.includes('function sortItems('), page);
+		}
 	});
 
 	it('asks the tracker before copying a URL into the filter state', () => {
