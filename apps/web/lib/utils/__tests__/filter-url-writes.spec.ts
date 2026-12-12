@@ -137,6 +137,18 @@ describe('createFilterURLWriteTracker', () => {
 		assert.equal(tracker.acceptURL('q=test'), true);
 	});
 
+	it('takes a back/forward to a URL equal to a dropped write as the user navigating', () => {
+		const { tracker } = trackerAt();
+		tracker.intend('q=test');
+		tracker.claimWrite('q=test', '');
+		tracker.intend('');
+		tracker.claimWrite('', '');
+		// The router dropped ?q=test and `/` changed nothing; then the user goes Back to a
+		// same-path ?q=test history entry.
+		tracker.forgetWrites();
+		assert.equal(tracker.acceptURL('q=test'), true);
+	});
+
 	it('forgets a write that never showed up after the TTL', () => {
 		const { tracker, advance } = trackerAt();
 		tracker.intend('q=test');
@@ -161,6 +173,12 @@ describe('filter URL sync wiring', () => {
 		assert.ok(intend < hook.indexOf('setTimeout('), 'the edit is recorded before the debounce');
 		assert.ok(hook.includes('if (!tracker.claimWrite(search, current)) return;'));
 		assert.ok(!hook.includes('newURL !== currentFullPath'), 'the address bar alone no longer decides');
+	});
+
+	it('forgets pending writes on back/forward', () => {
+		assert.ok(hook.includes('const onPopState = () => getTracker().forgetWrites();'));
+		assert.ok(hook.includes("window.addEventListener('popstate', onPopState);"));
+		assert.ok(hook.includes("window.removeEventListener('popstate', onPopState);"));
 	});
 
 	it('asks the tracker before copying a URL into the filter state', () => {

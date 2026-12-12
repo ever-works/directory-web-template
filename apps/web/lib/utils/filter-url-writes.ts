@@ -55,6 +55,11 @@ export interface FilterURLWriteTracker {
 	 * follows. True for our latest write and for any navigation we did not make.
 	 */
 	acceptURL(search: string): boolean;
+	/**
+	 * The user went back or forward. The router drops every navigation still on its way for
+	 * that one, and the URL it lands on is the user's even if it equals one of our writes.
+	 */
+	forgetWrites(): void;
 }
 
 /**
@@ -106,6 +111,10 @@ export function createFilterURLWriteTracker(
 			}
 			pending = pending.slice(index + 1);
 			return latest === null || latest === search;
+		},
+
+		forgetWrites() {
+			pending = [];
 		}
 	};
 }

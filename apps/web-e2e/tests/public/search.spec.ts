@@ -90,15 +90,34 @@ test.describe('UI: Public Search Bar', () => {
 		}).toPass({ timeout: 30_000 });
 
 		await searchBar.clear();
-		// Past the clear's 300 ms debounce, then let `?q=test` land.
+		// From here on the box must never show "test" again, not even for a
+		// frame: record every frame in which it does.
+		await page.evaluate(() => {
+			const seen: string[] = [];
+			(window as unknown as { __staleSearchFrames: string[] }).__staleSearchFrames = seen;
+			const check = () => {
+				// Same element as `SearchBar.input`, looked up each frame in case it is re-mounted.
+				const input = document.querySelector<HTMLInputElement>('input[placeholder*="Search" i]');
+				if (input?.value === 'test') seen.push(location.search);
+				requestAnimationFrame(check);
+			};
+			requestAnimationFrame(check);
+		});
+		// Past the clear's 300 ms debounce, then let `?q=test` land. The exact
+		// order does not matter: `?q=test` landing before or after the clear's
+		// write are both races the box has to survive.
 		await page.waitForTimeout(800);
 		releaseHeld();
 		await heldDone;
-		// The router applies a navigation shortly after its response is read.
+		// The router applies a navigation shortly after its response is read; a
+		// dropped navigation gives no signal, so allow it a bounded time.
 		await page.waitForTimeout(1_500);
 
 		expect(await searchBar.getValue()).toBe('');
 		expect(new URL(page.url()).searchParams.get('q')).toBeNull();
+		expect(
+			await page.evaluate(() => (window as unknown as { __staleSearchFrames: string[] }).__staleSearchFrames)
+		).toEqual([]);
 	});
 
 	test('direct ?q=… URL renders without 5xx and preserves the param', async ({ page }) => {
