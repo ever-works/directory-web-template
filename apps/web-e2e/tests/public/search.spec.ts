@@ -82,4 +82,79 @@ test.describe('UI: Public Search Bar', () => {
 		// The total must change (smaller OR equal if everything matches).
 		expect(filteredBody.total).toBeLessThanOrEqual(baseBody.total);
 	});
+
+	/**
+	 * `/` is served by the cached listing (`discover/1/cached`, Spec 061) and `/?q=…` by the
+	 * dynamic `discover/1`, so the first search edit's debounced `router.replace('/?q=…')` and the
+	 * clear that goes back to `/` replace the whole listing. The box used to lose the focus to
+	 * <body> there: what the user typed next went nowhere ("tes" + "t" stayed "tes").
+	 *
+	 * Typed with `page.keyboard`, which types into whatever has the focus; a locator's
+	 * `pressSequentially` would focus the box first and hide the bug. Text typed before React
+	 * hydrates is lost (the controlled input is reset), so the first word is typed again until
+	 * its URL write lands.
+	 */
+	async function typeUntilWritten(
+		page: import('@playwright/test').Page,
+		searchBar: SearchBar,
+		text: string,
+		caretHome = false
+	) {
+		await expect(async () => {
+			await searchBar.input.clear();
+			await searchBar.input.click();
+			await page.keyboard.type(text);
+			if (caretHome) await page.keyboard.press('Home');
+			await expect(page).toHaveURL(new RegExp(`[?&]q=${text}(&|$)`), { timeout: 3_000 });
+		}).toPass({ timeout: 30_000 });
+	}
+
+	test('the search box keeps its focus and keystrokes when the first ?q= write lands', async ({ page }) => {
+		await gotoHome(page);
+		const searchBar = new SearchBar(page);
+		const isVisible = await searchBar.input.isVisible().catch(() => false);
+		test.skip(!isVisible, 'Search bar not visible');
+
+		await typeUntilWritten(page, searchBar, 'tes');
+		await expect(searchBar.input).toBeFocused();
+		await page.keyboard.type('t');
+		await expect(searchBar.input).toHaveValue('test');
+		await expect(searchBar.input).toBeFocused();
+		// The next write stays on the dynamic route and keeps the word too.
+		await expect(page).toHaveURL(/[?&]q=test(&|$)/);
+		await expect(searchBar.input).toHaveValue('test');
+		await expect(searchBar.input).toBeFocused();
+	});
+
+	test('the search box keeps its caret when the first ?q= write lands', async ({ page }) => {
+		await gotoHome(page);
+		const searchBar = new SearchBar(page);
+		const isVisible = await searchBar.input.isVisible().catch(() => false);
+		test.skip(!isVisible, 'Search bar not visible');
+
+		// The caret goes to the start before the write lands; the next letter must go there too.
+		await typeUntilWritten(page, searchBar, 'ime', true);
+		await page.keyboard.type('t');
+		await expect(searchBar.input).toHaveValue('time');
+		await expect(searchBar.input).toBeFocused();
+	});
+
+	test('clearing the search box back to the plain URL keeps its focus', async ({ page }) => {
+		await gotoHome(page);
+		const searchBar = new SearchBar(page);
+		const isVisible = await searchBar.input.isVisible().catch(() => false);
+		test.skip(!isVisible, 'Search bar not visible');
+
+		await typeUntilWritten(page, searchBar, 'test');
+		// Back to `/`, which is the cached listing again.
+		await page.keyboard.press('ControlOrMeta+A');
+		await page.keyboard.press('Backspace');
+		await expect(page).toHaveURL((url) => !url.searchParams.has('q'));
+		await expect(searchBar.input).toBeFocused();
+		await page.keyboard.type('ti');
+		await expect(searchBar.input).toHaveValue('ti');
+		await expect(page).toHaveURL(/[?&]q=ti(&|$)/);
+		await expect(searchBar.input).toHaveValue('ti');
+		await expect(searchBar.input).toBeFocused();
+	});
 });

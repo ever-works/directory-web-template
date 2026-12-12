@@ -181,6 +181,8 @@ export default async function DiscoverListing({
       total={total}
       basePath="/discover"
       search={toSearchString(sp)}
+      // `layout.tsx` holds the filter state, shared with the cached twin (Spec 061).
+      filterScopeInLayout
     />
     </>
   );

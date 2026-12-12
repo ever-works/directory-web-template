@@ -40,5 +40,7 @@ sidebar_label: 061 Tasks
   `shared-render-tenant`.
 - [x] **T-013** Before/after measurements and the sync-under-load test (spec §5).
 - [x] **T-016** Content warmed at server start (R15).
+- [x] **T-017** Filter scope in `discover/[page]/layout.tsx`; the search box hands its focus and caret to its
+  replacement when the listing switches between the cached twin and the dynamic route (R19).
 - [ ] **T-014** Measure on the live site; run the e2e suite.
 - [ ] **T-015** Open questions Q-061a–f.
