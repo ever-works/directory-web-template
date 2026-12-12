@@ -4,6 +4,7 @@ import { type FilterState } from '@/lib/utils/url-filter-sync';
 import {
   buildFilterSearch,
   createFilterURLWriteTracker,
+  isSameTabLinkClick,
   type FilterURLWriteTracker,
 } from '@/lib/utils/filter-url-writes';
 
@@ -29,8 +30,8 @@ interface UseFilterURLSyncOptions {
  * every edit records the URL it wants before the debounce, a write goes out
  * when an older one is still loading even if the address bar already shows
  * the new URL, and `acceptURLChange` tells `FilterURLParser` not to copy a
- * stale write back into the filter state when it lands. Back/forward
- * forgets the writes still on their way.
+ * stale write back into the filter state when it lands. Back/forward and
+ * links forget the writes still on their way.
  *
  * Note: Does not parse from URL to avoid useSearchParams() SSR issues.
  * Initial state should be passed via initialTag/initialCategory props instead.
@@ -108,14 +109,22 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
   const acceptURLChange = useCallback((search: string) => getTracker().acceptURL(search), [getTracker]);
 
   /**
-   * Back/forward is the user's own navigation: the router drops our writes
-   * still on their way, so forget them. Otherwise going back to a same-path
-   * `?q=…` entry equal to a dropped write would be refused as stale.
+   * Back/forward and links are the user's own navigations: the router drops
+   * our writes still on their way, so forget them. Otherwise going back to,
+   * or following a link to, a same-path `?q=…` URL equal to a dropped write
+   * would be refused as stale. The click is caught before `<Link>` handles it.
    */
   useEffect(() => {
-    const onPopState = () => getTracker().forgetWrites();
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const forget = () => getTracker().forgetWrites();
+    const onClick = (event: MouseEvent) => {
+      if (isSameTabLinkClick(event, window.location.origin)) forget();
+    };
+    window.addEventListener('popstate', forget);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('popstate', forget);
+      document.removeEventListener('click', onClick, true);
+    };
   }, [getTracker]);
 
   /**

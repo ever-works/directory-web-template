@@ -56,10 +56,40 @@ export interface FilterURLWriteTracker {
 	 */
 	acceptURL(search: string): boolean;
 	/**
-	 * The user went back or forward. The router drops every navigation still on its way for
-	 * that one, and the URL it lands on is the user's even if it equals one of our writes.
+	 * The user went back or forward, or followed a link. The router drops every navigation
+	 * still on its way for that one, and the URL it lands on is the user's even if it equals
+	 * one of our writes.
 	 */
 	forgetWrites(): void;
+}
+
+/** The parts of a click that tell whether it follows a link in this tab. */
+export interface LinkClick {
+	button: number;
+	metaKey: boolean;
+	ctrlKey: boolean;
+	shiftKey: boolean;
+	altKey: boolean;
+	target: EventTarget | null;
+}
+
+/**
+ * Whether `click` follows a link to `origin` in this tab, the clicks Next's `<Link>` turns into
+ * a client navigation: primary button, no modifier key, no `target` other than `_self`, no
+ * `download`.
+ */
+export function isSameTabLinkClick(click: LinkClick, origin: string): boolean {
+	if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return false;
+	const target = click.target as { closest?: (selector: string) => Element | null } | null;
+	const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null | undefined;
+	if (!anchor) return false;
+	const linkTarget = anchor.getAttribute('target');
+	if ((linkTarget && linkTarget !== '_self') || anchor.hasAttribute('download')) return false;
+	try {
+		return new URL(anchor.href).origin === origin;
+	} catch {
+		return false;
+	}
 }
 
 /**
