@@ -157,11 +157,9 @@ test.describe('Public: Sort `?sort=` URL sync', () => {
 		await page.waitForTimeout(2_500);
 		expect(page.url()).toContain('sort=name-asc');
 
-		const SORT_TEXT = /Popularity|Name \(A-Z\)|Name \(Z-A\)|Newest|Oldest/i;
-		const trigger = page
-			.locator('button[aria-haspopup="menu"]')
-			.filter({ hasText: SORT_TEXT })
-			.first();
+		// The label is "Name A-Z" (`messages/en.json`): a regex for "Name (A-Z)" found no
+		// trigger here, and this test always skipped.
+		const trigger = sortTrigger(page);
 		const visible = await trigger.isVisible().catch(() => false);
 		test.skip(!visible, 'Sort menu not present');
 
