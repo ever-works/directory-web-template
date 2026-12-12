@@ -37,12 +37,11 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   );
   const selectedCategoriesRef = useRef<CategoryId[]>(initialCategory ? [initialCategory] : []);
 
-  const [sortBy, setSortByInternal] = useState<SortOption>(
-    initialSortBy && isValidSortOption(initialSortBy) ? initialSortBy : SORT_OPTIONS.POPULARITY
-  );
-  const sortByRef = useRef<SortOption>(
-    initialSortBy && isValidSortOption(initialSortBy) ? initialSortBy : SORT_OPTIONS.POPULARITY
-  );
+  /** The sort a fresh load of the listing shows: the configured homepage default. */
+  const defaultSortBy: SortOption =
+    initialSortBy && isValidSortOption(initialSortBy) ? initialSortBy : SORT_OPTIONS.POPULARITY;
+  const [sortBy, setSortByInternal] = useState<SortOption>(defaultSortBy);
+  const sortByRef = useRef<SortOption>(defaultSortBy);
 
   /** Single tag selection for navigation - used when navigating to a specific tag page */
   const [selectedTag, setSelectedTag] = useState<TagId | null>(initialTag || null);
@@ -116,14 +115,17 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
   }, [updateURL]);
 
   /**
-   * Wrapped setter that updates both state and URL
+   * Wrapped setter that updates both state and URL.
+   *
+   * The setters compute the new value from the ref, not inside a state updater: React may
+   * run an updater only at the next render, after the URL write below has read the ref. The
+   * write then carried the old value back into the URL, for example `?tags=x` again after a
+   * link to `/` landed on the listing that had applied `?tags=x`.
    */
   const setSelectedTags = useCallback((tags: TagId[] | ((prev: TagId[]) => TagId[])) => {
-    setSelectedTagsInternal(prev => {
-      const computedTags = typeof tags === 'function' ? tags(prev) : tags;
-      selectedTagsRef.current = computedTags;
-      return computedTags;
-    });
+    const computedTags = typeof tags === 'function' ? tags(selectedTagsRef.current) : tags;
+    selectedTagsRef.current = computedTags;
+    setSelectedTagsInternal(computedTags);
     syncFilterURL({
       tags: selectedTagsRef.current,
       categories: selectedCategoriesRef.current,
@@ -135,11 +137,10 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
    * Wrapped setter that updates both state and URL
    */
   const setSelectedCategories = useCallback((categories: CategoryId[] | ((prev: CategoryId[]) => CategoryId[])) => {
-    setSelectedCategoriesInternal(prev => {
-      const computedCategories = typeof categories === 'function' ? categories(prev) : categories;
-      selectedCategoriesRef.current = computedCategories;
-      return computedCategories;
-    });
+    const computedCategories =
+      typeof categories === 'function' ? categories(selectedCategoriesRef.current) : categories;
+    selectedCategoriesRef.current = computedCategories;
+    setSelectedCategoriesInternal(computedCategories);
     syncFilterURL({
       tags: selectedTagsRef.current,
       categories: selectedCategoriesRef.current,
@@ -155,11 +156,10 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
    */
   const setSortBy = useCallback(
     (next: SortOption | ((prev: SortOption) => SortOption)) => {
-      setSortByInternal((prev) => {
-        const computed = typeof next === 'function' ? (next as (p: SortOption) => SortOption)(prev) : next;
-        sortByRef.current = computed;
-        return computed;
-      });
+      const computed =
+        typeof next === 'function' ? (next as (p: SortOption) => SortOption)(sortByRef.current) : next;
+      sortByRef.current = computed;
+      setSortByInternal(computed);
       syncFilterURL({
         tags: selectedTagsRef.current,
         categories: selectedCategoriesRef.current,
@@ -168,6 +168,16 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     },
     [syncFilterURL, getExtraFilterStateFields]
   );
+
+  /**
+   * Put the sort back to the configured default without writing the URL: the URL lost its
+   * `sort=` (a link to `/`, back/forward), and a fresh load of that URL shows the default.
+   * `setSortBy` would write `?sort=<default>` for any default other than popularity.
+   */
+  const restoreDefaultSort = useCallback(() => {
+    sortByRef.current = defaultSortBy;
+    setSortByInternal(defaultSortBy);
+  }, [defaultSortBy]);
 
   /**
    * Wrapped setter that updates both search term state and URL
@@ -194,8 +204,9 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     selectedTagsRef.current = [];
     setSelectedCategoriesInternal([]);
     selectedCategoriesRef.current = [];
-    setSortByInternal(SORT_OPTIONS.POPULARITY);
-    sortByRef.current = SORT_OPTIONS.POPULARITY;
+    // The configured default, as on a fresh load of the plain listing URL written below.
+    setSortByInternal(defaultSortBy);
+    sortByRef.current = defaultSortBy;
     setSelectedTag(null);
     setSelectedCategory(null);
     setLocationFilterInternal({});
@@ -203,7 +214,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
 
     // Update URL to clear all filters including location
     updateURL({ tags: [], categories: [] }, true);
-  }, [updateURL]);
+  }, [updateURL, defaultSortBy]);
 
   /**
    * Remove a specific tag from selected tags
@@ -369,6 +380,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     setSelectedTags,
     setSelectedCategories,
     setSortBy,
+    restoreDefaultSort,
     setSelectedTag,
     setSelectedCategory,
 
@@ -404,6 +416,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     setSelectedTags,
     setSelectedCategories,
     setSortBy,
+    restoreDefaultSort,
     setSelectedTag,
     setSelectedCategory,
     clearAllFilters,

@@ -2,7 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { usePathname } from '@/i18n/navigation';
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useFilters } from '@/hooks/use-filters';
 import { slugify } from '@/lib/utils';
 import { SORT_OPTIONS } from './constants';
@@ -21,12 +21,19 @@ function FilterURLParserContent() {
     setSelectedTags, setSelectedCategories, selectedTags, selectedCategories,
     setNearMe, setLocationCity, setLocationCountry, clearLocationFilter, locationFilter,
     setSearchTerm, searchTerm,
-    setSortBy, sortBy,
+    setSortBy, sortBy, restoreDefaultSort,
     acceptURLChange,
   } = useFilters();
   const lastUrlRef = useRef('');
   const isUpdatingRef = useRef(false);
   const updateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A URL that landed while the previous one was still being applied, and the tick that
+  // runs the parse again for it once that is done. The listing's filter scope lives in the
+  // `discover/[page]` layout and outlives the switch between `/` and `/?q=…` (Spec 061 R19),
+  // so a URL dropped here (a link to `/` right after `?tags=x` was applied) is never parsed
+  // again and the stale filter stays.
+  const skippedUrlRef = useRef<string | null>(null);
+  const [replayTick, setReplayTick] = useState(0);
 
   // Cleanup timeout on unmount to prevent memory leaks
   useEffect(() => {
@@ -41,24 +48,33 @@ function FilterURLParserContent() {
 
     // Skip if URL hasn't changed
     if (currentUrl === lastUrlRef.current) {
+      // Back to the URL already applied: nothing skipped is left to replay.
+      skippedUrlRef.current = null;
       return;
     }
 
     // Capture previous URL BEFORE updating (critical for transition detection)
     const prevUrl = lastUrlRef.current;
 
+    // A replay of a URL skipped below already passed `acceptURLChange`, which
+    // must see each landing URL once (it consumes the writes on their way).
+    const replaying = skippedUrlRef.current === currentUrl;
+    skippedUrlRef.current = null;
+
     // A URL the provider wrote itself that a newer edit has replaced: the
     // user typed "test", the debounced `?q=test` was still loading, and they
     // cleared the box. Copying it into state would put "test" back into the
     // search box; the newer write follows instead.
-    if (!acceptURLChange(searchParams.toString())) {
+    if (!replaying && !acceptURLChange(searchParams.toString())) {
       lastUrlRef.current = currentUrl;
       return;
     }
 
-    // Skip if we're currently updating (prevents race conditions)
+    // Still applying the previous URL (prevents race conditions): parse this
+    // one when that is done instead of dropping it. `lastUrlRef` keeps the
+    // previous URL, so the replay sees the same transition.
     if (isUpdatingRef.current) {
-      lastUrlRef.current = currentUrl;
+      skippedUrlRef.current = currentUrl;
       return;
     }
 
@@ -158,6 +174,7 @@ function FilterURLParserContent() {
       updateTimeoutRef.current = setTimeout(() => {
         isUpdatingRef.current = false;
         updateTimeoutRef.current = null;
+        if (skippedUrlRef.current) setReplayTick((tick) => tick + 1);
       }, 500);
     }
 
@@ -215,14 +232,17 @@ function FilterURLParserContent() {
         setSortBy(sortParam as SortOption);
       }
     } else if (!sortParam && sortBy !== SORT_OPTIONS.POPULARITY && prevUrl.includes('sort=')) {
-      // URL had a `sort=` previously and now doesn't → restore default.
-      setSortBy(SORT_OPTIONS.POPULARITY);
+      // URL had a `sort=` previously and now doesn't → restore the configured
+      // default, as a fresh load of this URL shows it. Silently: `setSortBy`
+      // would write `?sort=<default>` for a default other than popularity.
+      // (Our own write of popularity drops `sort=` too; state already says so.)
+      restoreDefaultSort();
     }
 
     // Update lastUrlRef at the very end, after all logic has completed
     lastUrlRef.current = currentUrl;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, searchParams]); // Only depend on URL changes, not filter state
+  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state
 
   return null;
 }

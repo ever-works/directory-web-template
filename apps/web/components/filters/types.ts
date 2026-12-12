@@ -40,6 +40,8 @@ export interface FilterContextType {
   setSelectedCategories: Dispatch<SetStateAction<CategoryId[]>>;
   sortBy: SortOption;
   setSortBy: Dispatch<SetStateAction<SortOption>>;
+  /** Put the sort back to the configured default without writing the URL. */
+  restoreDefaultSort: () => void;
   clearAllFilters: () => void;
   removeSelectedTag: (tagId: TagId) => void;
   addSelectedTag: (tagId: TagId) => void;

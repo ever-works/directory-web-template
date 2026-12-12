@@ -227,8 +227,9 @@ test.describe('UI: Public Search Bar', () => {
 	 *
 	 * Typed with `page.keyboard`, which types into whatever has the focus; a locator's
 	 * `pressSequentially` would focus the box first and hide the bug. Text typed before React
-	 * hydrates is lost (the controlled input is reset), so the first word is typed again until
-	 * its URL write lands.
+	 * hydrates is lost (the controlled input is reset), so the first word is typed once React
+	 * has hydrated the box. A retry opens `/` again rather than clicking the box: after a late
+	 * write, the box it would click is the replacement, and the click would hide the lost focus.
 	 *
 	 * The box is the first *visible* one: a layout can render one per breakpoint and hide the
 	 * others (`HomeTwoFilters` renders its mobile box first), and `SearchBar.input` takes the
@@ -238,19 +239,26 @@ test.describe('UI: Public Search Bar', () => {
 		return page.locator('input[placeholder*="Search" i]').filter({ visible: true }).first();
 	}
 
-	async function typeUntilWritten(
-		page: import('@playwright/test').Page,
-		input: import('@playwright/test').Locator,
-		text: string,
-		caretHome = false
-	) {
+	/**
+	 * Opens `/` (the cached listing), types `text` into the hydrated box once, and waits for its
+	 * first `?q=` write. Each attempt starts from a fresh `/`.
+	 */
+	async function typeFirstWord(page: import('@playwright/test').Page, text: string, caretHome = false) {
+		const input = visibleSearchInput(page);
 		await expect(async () => {
-			await input.clear();
+			await gotoHome(page);
+			await expect(input).toBeVisible({ timeout: PAGE_READY_TIMEOUT });
+			await expect
+				.poll(() => input.evaluate((el) => Object.keys(el).some((key) => key.startsWith('__reactProps$'))), {
+					timeout: PAGE_READY_TIMEOUT
+				})
+				.toBe(true);
 			await input.click();
 			await page.keyboard.type(text);
 			if (caretHome) await page.keyboard.press('Home');
-			await expect(page).toHaveURL(new RegExp(`[?&]q=${text}(&|$)`), { timeout: 3_000 });
-		}).toPass({ timeout: 30_000 });
+			await expect(page).toHaveURL(new RegExp(`[?&]q=${text}(&|$)`), { timeout: 10_000 });
+		}).toPass({ timeout: 45_000 });
+		return input;
 	}
 
 	test('the search box keeps its focus and keystrokes when the first ?q= write lands', async ({ page }) => {
@@ -259,7 +267,7 @@ test.describe('UI: Public Search Bar', () => {
 		const isVisible = await input.isVisible().catch(() => false);
 		test.skip(!isVisible, 'Search bar not visible');
 
-		await typeUntilWritten(page, input, 'tes');
+		await typeFirstWord(page, 'tes');
 		await expect(input).toBeFocused();
 		await page.keyboard.type('t');
 		await expect(input).toHaveValue('test');
@@ -277,7 +285,7 @@ test.describe('UI: Public Search Bar', () => {
 		test.skip(!isVisible, 'Search bar not visible');
 
 		// The caret goes to the start before the write lands; the next letter must go there too.
-		await typeUntilWritten(page, input, 'ime', true);
+		await typeFirstWord(page, 'ime', true);
 		await page.keyboard.type('t');
 		await expect(input).toHaveValue('time');
 		await expect(input).toBeFocused();
@@ -289,7 +297,7 @@ test.describe('UI: Public Search Bar', () => {
 		const isVisible = await input.isVisible().catch(() => false);
 		test.skip(!isVisible, 'Search bar not visible');
 
-		await typeUntilWritten(page, input, 'test');
+		await typeFirstWord(page, 'test');
 		// Back to `/`, which is the cached listing again.
 		await page.keyboard.press('ControlOrMeta+A');
 		await page.keyboard.press('Backspace');
@@ -300,5 +308,66 @@ test.describe('UI: Public Search Bar', () => {
 		await expect(page).toHaveURL(/[?&]q=ti(&|$)/);
 		await expect(input).toHaveValue('ti');
 		await expect(input).toBeFocused();
+	});
+
+	test('a link to the plain listing right after a URL-applied tag drops the tag', async ({ page, request }) => {
+		// The filter scope lives in the `discover/[page]` layout and is kept across `/?tags=x`
+		// (dynamic `discover/1`) → `/` (cached twin). Its state has to follow the URL there:
+		// once the tag was written back (`?tags=x` again ~400 ms after landing on `/`), and a
+		// URL landing within 500 ms of the previous parse was dropped and left the tag in state.
+		const all = (await (await request.get('/api/items/listing')).json()) as {
+			total: number;
+			items: { tags?: (string | { id: string })[] }[];
+		};
+		const tagIds = [
+			...new Set(
+				all.items.flatMap((item) => (item.tags ?? []).map((tag) => (typeof tag === 'string' ? tag : tag.id)))
+			)
+		];
+		let tag: string | undefined;
+		for (const id of tagIds.slice(0, 10)) {
+			const narrowed = (await (
+				await request.get(`/api/items/listing?tags=${encodeURIComponent(id)}`)
+			).json()) as {
+				total: number;
+			};
+			if (narrowed.total > 0 && narrowed.total < all.total) {
+				tag = id;
+				break;
+			}
+		}
+		test.skip(!tag, 'No tag narrows the listing');
+
+		const itemLinks = () =>
+			page.evaluate(
+				() =>
+					new Set([...document.querySelectorAll('a[href*="/items/"]')].map((a) => a.getAttribute('href')))
+						.size
+			);
+		await gotoHome(page);
+		const plainCount = await itemLinks();
+
+		await page.goto(`/?tags=${encodeURIComponent(tag!)}`, {
+			waitUntil: 'domcontentloaded',
+			timeout: PAGE_READY_TIMEOUT
+		});
+		const home = page.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).first();
+		const homeVisible = await home.isVisible().catch(() => false);
+		test.skip(!homeVisible, 'No visible Home link');
+		await expect
+			.poll(() =>
+				page.evaluate(() => {
+					const box = document.querySelector('input[placeholder*="Search" i]');
+					return !!box && Object.keys(box).some((key) => key.startsWith('__reactProps$'));
+				})
+			)
+			.toBe(true);
+
+		await home.click();
+		await expect(page).toHaveURL((url) => url.pathname === '/' && !url.searchParams.has('tags'));
+		// Past the 300 ms write debounce and the parser's 500 ms window.
+		await page.waitForTimeout(1_500);
+		expect(new URL(page.url()).searchParams.get('tags')).toBeNull();
+		await expect.poll(itemLinks).toBe(plainCount);
 	});
 });

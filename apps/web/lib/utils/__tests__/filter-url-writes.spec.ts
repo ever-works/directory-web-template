@@ -407,7 +407,8 @@ describe('filter URL sync wiring', () => {
 	});
 
 	it('asks the tracker before copying a URL into the filter state', () => {
-		const check = parser.indexOf('if (!acceptURLChange(searchParams.toString()))');
+		// A replay of a URL skipped while the previous one was applied already asked.
+		const check = parser.indexOf('if (!replaying && !acceptURLChange(searchParams.toString()))');
 		assert.ok(check > -1);
 		assert.ok(check < parser.indexOf('setSearchTerm(trimmedQuery)'));
 		assert.ok(check < parser.indexOf('setSelectedTags(urlTags)'));

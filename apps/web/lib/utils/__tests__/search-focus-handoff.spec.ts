@@ -193,3 +193,42 @@ describe('search focus handoff wiring', () => {
 		assert.ok(input.includes('ref={inputRef}'));
 	});
 });
+
+describe('the kept filter scope follows the URL', () => {
+	it('the filter setters compute the new value before the URL write reads it', () => {
+		const state = read('components/filters/hooks/use-filter-state.ts');
+		assert.ok(
+			state.includes("const computedTags = typeof tags === 'function' ? tags(selectedTagsRef.current) : tags;")
+		);
+		assert.ok(
+			state.includes(
+				"const computedCategories = typeof categories === 'function' ? categories(selectedCategoriesRef.current) : categories;"
+			)
+		);
+		assert.ok(state.includes('(next as (p: SortOption) => SortOption)(sortByRef.current) : next;'));
+		// A state updater runs at React's next render, after `syncFilterURL` read the ref.
+		assert.doesNotMatch(state, /set(SelectedTags|SelectedCategories|SortBy)Internal\(\(?prev/);
+	});
+
+	it('a URL without sort= restores the configured default without writing the URL', () => {
+		const state = read('components/filters/hooks/use-filter-state.ts');
+		assert.ok(
+			state.includes(
+				'const restoreDefaultSort = useCallback(() => { sortByRef.current = defaultSortBy; setSortByInternal(defaultSortBy); }, [defaultSortBy]);'
+			)
+		);
+		assert.ok(state.includes('setSortByInternal(defaultSortBy); sortByRef.current = defaultSortBy;'));
+		const parser = read('components/filters/filter-url-parser.tsx');
+		assert.ok(parser.includes('restoreDefaultSort();'));
+		assert.doesNotMatch(parser, /setSortBy\(SORT_OPTIONS\.POPULARITY\)/);
+	});
+
+	it('a URL that lands while the previous one is applied is parsed afterwards, not dropped', () => {
+		const parser = read('components/filters/filter-url-parser.tsx');
+		assert.ok(parser.includes('if (isUpdatingRef.current) { skippedUrlRef.current = currentUrl; return; }'));
+		assert.ok(parser.includes('if (skippedUrlRef.current) setReplayTick((tick) => tick + 1);'));
+		assert.ok(parser.includes('}, [pathname, searchParams, replayTick]);'));
+		// `acceptURLChange` consumes the writes on their way: a replay must not ask it again.
+		assert.ok(parser.includes('if (!replaying && !acceptURLChange(searchParams.toString())) {'));
+	});
+});
