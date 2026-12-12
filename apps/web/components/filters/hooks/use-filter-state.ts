@@ -176,17 +176,21 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
    *
    * `rewritePending`: the caller already scheduled a write from the old sort on this URL change
    * (clearing a tag after a link from `/?tags=x&sort=date-desc` to `/`). That write would put
-   * `?sort=date-desc` back, so it is replaced by one that carries the default.
+   * `?sort=date-desc` back, so it is replaced by one without a sort.
    */
   const restoreDefaultSort = useCallback(
     (rewritePending = false) => {
       sortByRef.current = defaultSortBy;
       setSortByInternal(defaultSortBy);
       if (rewritePending) {
+        // Without `sort`: the URL that lost its `sort=` shows the default as it is, and
+        // `?sort=<default>` would also move `/` off its cached twin.
+        const fields = getExtraFilterStateFields();
+        delete fields.sort;
         syncFilterURL({
           tags: selectedTagsRef.current,
           categories: selectedCategoriesRef.current,
-          ...getExtraFilterStateFields(),
+          ...fields,
         });
       }
     },

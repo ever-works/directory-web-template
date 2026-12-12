@@ -214,7 +214,7 @@ describe('the kept filter scope follows the URL', () => {
 		const state = read('components/filters/hooks/use-filter-state.ts');
 		assert.ok(
 			state.includes(
-				'(rewritePending = false) => { sortByRef.current = defaultSortBy; setSortByInternal(defaultSortBy); if (rewritePending) { syncFilterURL({'
+				'(rewritePending = false) => { sortByRef.current = defaultSortBy; setSortByInternal(defaultSortBy); if (rewritePending) { const fields = getExtraFilterStateFields(); delete fields.sort; syncFilterURL({'
 			)
 		);
 		assert.ok(state.includes('setSortByInternal(defaultSortBy); sortByRef.current = defaultSortBy;'));
@@ -241,10 +241,33 @@ describe('the kept filter scope follows the URL', () => {
 
 	it('a URL that lands while the previous one is applied is parsed afterwards, not dropped', () => {
 		const parser = read('components/filters/filter-url-parser.tsx');
-		assert.ok(parser.includes('if (isUpdatingRef.current) { skippedUrlRef.current = currentUrl; return; }'));
+		assert.ok(parser.includes('if (isUpdatingRef.current && !replaying) { skippedUrlRef.current = currentUrl;'));
 		assert.ok(parser.includes('if (skippedUrlRef.current) setReplayTick((tick) => tick + 1);'));
 		assert.ok(parser.includes('}, [pathname, searchParams, replayTick]);'));
 		// `acceptURLChange` consumes the writes on their way: a replay must not ask it again.
 		assert.ok(parser.includes('if (!replaying && !acceptURLChange(searchParams.toString())) {'));
+	});
+
+	it('a replay leaves alone every filter the user changed after the skipped URL landed', () => {
+		const parser = read('components/filters/filter-url-parser.tsx');
+		assert.ok(
+			parser.includes(
+				'if (isUpdatingRef.current && !replaying) { skippedUrlRef.current = currentUrl; skippedStateRef.current = filterState; return; }'
+			)
+		);
+		assert.ok(parser.includes('const stateAtSkip = replaying ? skippedStateRef.current : null;'));
+		assert.ok(parser.includes("const tagsChanged = !editedSinceSkip('tags') &&"));
+		assert.ok(parser.includes("const categoriesChanged = !editedSinceSkip('categories') &&"));
+		for (const filter of ['location', 'search', 'sort']) {
+			assert.ok(parser.includes(`if (editedSinceSkip('${filter}')) { }`), filter);
+		}
+		// An edit brings the replay forward, so its own write is built on the replayed URL; the
+		// old "still updating" exit for `/` must not swallow that replay.
+		assert.ok(parser.includes('if (wasOnFilteredPage && isUpdatingRef.current && !replaying) {'));
+		assert.ok(
+			parser.includes(
+				'useEffect(() => { if (skippedUrlRef.current) setReplayTick((tick) => tick + 1); }, [selectedTags, selectedCategories, searchTerm, sortBy, locationFilter]);'
+			)
+		);
 	});
 });

@@ -310,15 +310,8 @@ test.describe('UI: Public Search Bar', () => {
 		await expect(input).toBeFocused();
 	});
 
-	test('a link to the plain listing right after a URL-applied tag (and sort) drops them', async ({
-		page,
-		request
-	}) => {
-		// The filter scope lives in the `discover/[page]` layout and is kept across `/?tags=x`
-		// (dynamic `discover/1`) → `/` (cached twin). Its state has to follow the URL there:
-		// once the tag was written back (`?tags=x` again ~400 ms after landing on `/`), and a
-		// URL landing within 500 ms of the previous parse was dropped and left the tag in state;
-		// with a sort as well, clearing the tag wrote the old sort back after it was restored.
+	/** A tag of the first listed items that narrows the listing without emptying it. */
+	async function narrowingTag(request: import('@playwright/test').APIRequestContext) {
 		const all = (await (await request.get('/api/items/listing')).json()) as {
 			total: number;
 			items: { tags?: (string | { id: string })[] }[];
@@ -328,18 +321,35 @@ test.describe('UI: Public Search Bar', () => {
 				all.items.flatMap((item) => (item.tags ?? []).map((tag) => (typeof tag === 'string' ? tag : tag.id)))
 			)
 		];
-		let tag: string | undefined;
 		for (const id of tagIds.slice(0, 10)) {
 			const narrowed = (await (
 				await request.get(`/api/items/listing?tags=${encodeURIComponent(id)}`)
 			).json()) as {
 				total: number;
 			};
-			if (narrowed.total > 0 && narrowed.total < all.total) {
-				tag = id;
-				break;
-			}
+			if (narrowed.total > 0 && narrowed.total < all.total) return id;
 		}
+		return undefined;
+	}
+
+	/** Whether React has hydrated the first search box (text typed before that is lost). */
+	function searchBoxHydrated(page: import('@playwright/test').Page) {
+		return page.evaluate(() => {
+			const box = document.querySelector('input[placeholder*="Search" i]');
+			return !!box && Object.keys(box).some((key) => key.startsWith('__reactProps$'));
+		});
+	}
+
+	test('a link to the plain listing right after a URL-applied tag (and sort) drops them', async ({
+		page,
+		request
+	}) => {
+		// The filter scope lives in the `discover/[page]` layout and is kept across `/?tags=x`
+		// (dynamic `discover/1`) → `/` (cached twin). Its state has to follow the URL there:
+		// once the tag was written back (`?tags=x` again ~400 ms after landing on `/`), and a
+		// URL landing within 500 ms of the previous parse was dropped and left the tag in state;
+		// with a sort as well, clearing the tag wrote the old sort back after it was restored.
+		const tag = await narrowingTag(request);
 		test.skip(!tag, 'No tag narrows the listing');
 
 		const itemLinks = () =>
@@ -356,14 +366,7 @@ test.describe('UI: Public Search Bar', () => {
 			const home = page.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).first();
 			const homeVisible = await home.isVisible().catch(() => false);
 			test.skip(!homeVisible, 'No visible Home link');
-			await expect
-				.poll(() =>
-					page.evaluate(() => {
-						const box = document.querySelector('input[placeholder*="Search" i]');
-						return !!box && Object.keys(box).some((key) => key.startsWith('__reactProps$'));
-					})
-				)
-				.toBe(true);
+			await expect.poll(() => searchBoxHydrated(page)).toBe(true);
 
 			// The header can still shift right after hydration: a click whose mousedown and mouseup
 			// land on different elements goes to their common ancestor and follows no link.
@@ -376,5 +379,55 @@ test.describe('UI: Public Search Bar', () => {
 			expect(new URL(page.url()).search, `after the Home link from /?${search}`).toBe('');
 			await expect.poll(itemLinks, { message: `listing after the Home link from /?${search}` }).toBe(plainItems);
 		}
+	});
+
+	test('a search typed while the link to the plain listing waits for its replay is kept, without the tag', async ({
+		page,
+		request
+	}) => {
+		// `FilterURLParser` applies a URL that lands within 500 ms of its previous parse only once
+		// that window ends. A search typed meanwhile is newer than that URL: the replay must keep
+		// it (not clear it because the URL lost its `q=`) and still drop the tag, and the search's
+		// own write must not bring the tag back. The page clock is paused across the window.
+		const tag = await narrowingTag(request);
+		test.skip(!tag, 'No tag narrows the listing');
+		await page.clock.install();
+		await gotoHome(page);
+		const input = visibleSearchInput(page);
+		const isVisible = await input.isVisible().catch(() => false);
+		test.skip(!isVisible, 'Search bar not visible');
+		const home = page.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).first();
+		const homeVisible = await home.isVisible().catch(() => false);
+		test.skip(!homeVisible, 'No visible Home link');
+		await expect.poll(() => searchBoxHydrated(page)).toBe(true);
+
+		// No page timer fires from here until `resume()`. (`pauseAt` jumps the clock forward
+		// first and refuses a time already in the past.)
+		await expect(async () => {
+			await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+		}).toPass({ timeout: 15_000 });
+		// Next.js syncs `history.pushState` into its router: the parser applies the tag and the
+		// search without a server round trip, which opens its window.
+		await page.evaluate(
+			(search) => history.pushState(null, '', `/?${search}`),
+			`tags=${encodeURIComponent(tag!)}&q=old`
+		);
+		await expect(input).toHaveValue('old');
+		await expect(async () => {
+			await home.click();
+			await expect(page).toHaveURL((url) => url.pathname === '/' && url.search === '', { timeout: 3_000 });
+		}).toPass({ timeout: 20_000 });
+		// The link's URL waits for the window: the box still shows the old search.
+		await expect(input).toHaveValue('old');
+		await input.click();
+		await page.keyboard.press('ControlOrMeta+A');
+		await page.keyboard.type('new');
+		await expect(input).toHaveValue('new');
+
+		await page.clock.resume();
+		await expect.poll(() => new URL(page.url()).search, { timeout: 15_000 }).toBe('?q=new');
+		await page.waitForTimeout(1_000);
+		expect(new URL(page.url()).search).toBe('?q=new');
+		await expect(input).toHaveValue('new');
 	});
 });

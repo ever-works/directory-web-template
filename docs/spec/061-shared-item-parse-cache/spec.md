@@ -200,10 +200,12 @@ Found on a local production build with that data repo:
   a fresh scope did: the filter setters compute the new value before the URL write reads it
   (a state updater ran too late and wrote `?tags=x` back after a link to `/`); a URL that
   lands while `FilterURLParser` is still applying the previous one is parsed once that is done
-  instead of being dropped; and a URL that loses `sort=` (or "clear all") restores the
-  configured `homepage.default_sort` without writing the URL, as a fresh load shows it. When
-  the same URL change also cleared a tag or the search, whose write was scheduled with the old
-  sort, that write is replaced by one with the default (else `?sort=<old>` came back).
+  instead of being dropped, at once if the user edits a filter meanwhile, and that replay
+  leaves alone every filter the user changed after the URL landed; and a URL that loses `sort=`
+  (or "clear all") restores the configured `homepage.default_sort` without writing the URL, as
+  a fresh load shows it. When the same URL change also cleared a tag or the search, whose write
+  was scheduled with the old sort, that write is replaced by one without a sort (else
+  `?sort=<old>` came back).
 
 ## 4. Out of scope
 
@@ -285,4 +287,6 @@ faster in the same test (5.3 GB: more pages served per second, each leaving its 
 - `apps/web-e2e/tests/public/search.spec.ts` — R19: on a production build, typing "tes", waiting
   for `?q=tes`, then typing "t" gives "test" in the still focused box; a caret moved to the start
   stays there; clearing back to `/` keeps the focus; the Home link right after `/?tags=x` or
-  `/?tags=x&sort=name-desc` lands on `/` with no query and shows the unfiltered listing.
+  `/?tags=x&sort=name-desc` lands on `/` with no query and shows the unfiltered listing; with
+  the page clock paused, a search typed while that link's URL waits for its replay is kept and
+  written without the tag.
