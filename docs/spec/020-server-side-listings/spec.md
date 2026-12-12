@@ -121,7 +121,7 @@ Spec 020 inverts the model:
 | #1270 | `/api/items/listing`, `getCachedItems` (`lib/content.ts`)      | `?lang=` outside `LOCALES` reads `DEFAULT_LOCALE`, so unknown values add no cache entries of their own (T-3050). |
 | #1317 | `useFilterURLSync`, `FilterURLParser`, `lib/utils/filter-url-writes.ts` | A newer filter edit wins over an older debounced URL write: a clear made while `?q=` loads is written, and the stale URL is not copied back into the search box. |
 | #1321 | `buildFilterSearch`, `useFilterURLSync`, `useFilterState`, `FilterURLParser`, `discover/[page]/page.tsx`, `/api/items/listing`, `categories/[category]/page.tsx`, `tags/[...tag]/page.tsx` | The site's `homepage.default_sort` is left out of every URL write (it was left out only when it was popularity), and the server sorts by it when `sort=` is absent. Category and tag pages use the shared `sortItems` of `lib/listing-server.ts` instead of their own copies, which ignored `date-desc` / `date-asc`. |
-| #1322 | `shared-card/index.tsx`, `lib/utils/listing-page-url.ts`, `/api/items/listing`, `globals-client.tsx`, `home-two-layout.tsx` | Infinite scroll on `/categories/<id>` and `/tags/<id>/<n>` asks `/api/items/listing` for the path's category (`category=`) or tag (`tag=`), one id each, read whole. The request carried only the page's query string, so scrolling appended pages of the whole catalogue. `/tags/<id>`, which ships the whole catalogue and filters it in the browser, pages through the tag's items (`listingGridTotal`): it showed them all above a bar of the catalogue's 275 pages and fetched more in infinite mode. |
+| #1322 | `shared-card/index.tsx`, `lib/utils/listing-page-url.ts`, `/api/items/listing`, `globals-client.tsx`, `home-two-layout.tsx`, `shared-card/utils/sort-utils.ts` | Infinite scroll on `/categories/<id>` and `/tags/<id>/<n>` asks `/api/items/listing` for the path's category (`category=`) or tag (`tag=`), one id each, read whole. The request carried only the page's query string, so scrolling appended pages of the whole catalogue. `/tags/<id>`, which ships the whole catalogue and filters it in the browser, pages through the tag's items (`listingGridTotal`): it showed them all above a bar of the catalogue's 275 pages and fetched more in infinite mode. The grid's name sort, which now runs there, reads a numeric name as text. |
 
 ## 5. Trade-offs and rejected options
 
@@ -231,7 +231,11 @@ Spec 020 inverts the model:
   as duplicates, once the request named the tag). `listingGridTotal`
   keeps the server's total only when the server sliced the listing
   (its total is more than the items it shipped), else the count the
-  browser filter left; both listing layouts use it.
+  browser filter left; both listing layouts use it. The grid now sorts
+  such a listing itself, so its name sort reads a numeric YAML name
+  (`name: 1984`) as text instead of throwing (`itemNameText`), and
+  HOME_TWO turns that sort off while the location filter orders by
+  distance, as HOME_ONE does.
 
 ## 7. Test plan
 

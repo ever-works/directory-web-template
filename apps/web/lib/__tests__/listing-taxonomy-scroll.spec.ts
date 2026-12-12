@@ -4,6 +4,9 @@ import Module from 'node:module';
 import { join } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 
+import { SORT_OPTIONS, sortItems as sortGridItems } from '@/components/shared-card/utils/sort-utils';
+import type { ItemData } from '@/lib/content';
+
 import { buildListingPageUrl, listingGridTotal } from '../utils/listing-page-url';
 
 /**
@@ -258,6 +261,24 @@ describe('listingGridTotal', () => {
 	});
 });
 
+describe("the grid's own sort, which a listing shipped whole now gets", () => {
+	// `/tags/<id>` used to look server-sliced (catalogue total), so the grid never sorted it. Now it
+	// does, and an unquoted `name: 1984` arrives as a number, which `.localeCompare` threw on.
+	const item = (slug: string, name: unknown) => ({ slug, name }) as unknown as ItemData;
+
+	it('reads a numeric name as text instead of throwing', () => {
+		const items = [item('b', 'Beta'), item('n', 1984), item('a', 'alpha')];
+		assert.deepEqual(
+			sortGridItems(items, SORT_OPTIONS.NAME_ASC).map((i) => i.slug),
+			['n', 'a', 'b']
+		);
+		assert.deepEqual(
+			sortGridItems(items, SORT_OPTIONS.NAME_DESC).map((i) => i.slug),
+			['b', 'a', 'n']
+		);
+	});
+});
+
 describe('wiring', () => {
 	const web = (file: string) => readFileSync(join(__dirname, '..', '..', file), 'utf8');
 
@@ -278,6 +299,17 @@ describe('wiring', () => {
 		const homeTwo = web('components/home-two/home-two-layout.tsx');
 		assert.ok(homeTwo.includes('initialCategory={props.initialCategory}'));
 		assert.ok(homeTwo.includes('initialTag={props.initialTag}'));
+	});
+
+	it('HOME_TWO keeps the distance order, as HOME_ONE does', () => {
+		// With the tag's own count as total the grid sorts a listing shipped whole; the location
+		// filter's distance order must turn that off in both layouts.
+		assert.ok(
+			web('app/[locale]/(listing)/globals-client.tsx').includes('enableSorting={listingConfig.enableSorting}')
+		);
+		assert.ok(
+			web('components/home-two/home-two-layout.tsx').includes('enableSorting: props.enableSorting ?? true')
+		);
 	});
 
 	it('both listing layouts hand the grid the total of what they show', () => {

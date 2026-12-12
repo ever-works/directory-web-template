@@ -204,6 +204,8 @@ export default function GlobalsClient(props: ListingProps) {
 					categories={sortedCategories}
 					tags={sortedTags}
 					filteredAndSortedItems={filteredItems}
+					// Off while the items are in distance order, as in the HOME_ONE grid above.
+					enableSorting={listingConfig.enableSorting}
 					searchEnabled={props.searchEnabled}
 				/>
 			</div>

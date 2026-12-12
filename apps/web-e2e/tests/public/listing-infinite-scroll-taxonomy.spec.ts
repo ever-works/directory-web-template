@@ -41,6 +41,23 @@ function ids(value: unknown): string[] {
 }
 
 /**
+ * The keys the listing filter compares (`filterItems`, apps/web/lib/utils.ts): category ids as slugs,
+ * tag ids case-insensitively. Ids the YAML does not list keep their own spelling, so `Practices`
+ * and `practices` are one category and `GTD` and `gtd` one tag.
+ */
+function categoryKey(id: string): string {
+	return id
+		.toLowerCase()
+		.replace(/[&]/g, '')
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/(^-|-$)/g, '');
+}
+
+function tagKey(id: string): string {
+	return id.toLowerCase();
+}
+
+/**
  * A category or tag of the first catalogue items whose listing has at least `pages` pages, or null.
  * `param` is the API filter that names it.
  */
@@ -148,7 +165,7 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		expect(new URL(req.url()).searchParams.get('category')).toBe(id);
 		const body = (await (await req.response())?.json()) as Listing;
 		for (const item of body.items) {
-			expect(ids(item.category), `${item.slug} is in ${id}`).toContain(id);
+			expect(ids(item.category).map(categoryKey), `${item.slug} is in ${id}`).toContain(categoryKey(id));
 		}
 
 		await expect.poll(async () => (await gridSlugs(page)).length).toBe(first.length + expected.length);
@@ -168,7 +185,7 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		expect(new URL(req.url()).searchParams.get('tag')).toBe(id);
 		const body = (await (await req.response())?.json()) as Listing;
 		for (const item of body.items) {
-			expect(ids(item.tags), `${item.slug} has tag ${id}`).toContain(id);
+			expect(ids(item.tags).map(tagKey), `${item.slug} has tag ${id}`).toContain(tagKey(id));
 		}
 
 		await expect.poll(async () => (await gridSlugs(page)).length).toBe(first.length + expected.length);

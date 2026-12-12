@@ -48,6 +48,8 @@ type Home2LayoutProps = {
   /** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
   initialCategory?: string | null;
   initialTag?: string | null;
+  /** `false` while the items are in distance order (location filter), so the grid keeps that order. */
+  enableSorting?: boolean;
 };
 
 export function HomeTwoLayout(props: Home2LayoutProps) {
@@ -89,7 +91,7 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           categories={categories}
           tags={props.tags}
           items={props.filteredAndSortedItems}
-          config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage }}
+          config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage, enableSorting: props.enableSorting ?? true }}
           search={props.search}
           initialCategory={props.initialCategory}
           initialTag={props.initialTag}
