@@ -91,6 +91,8 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           categories={categories}
           tags={props.tags}
           items={props.filteredAndSortedItems}
+          // The visitor's page size pages a listing the browser holds whole; a server-sliced one
+          // keeps the server's PER_PAGE pages (listingGridPerPage, in the grid).
           config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage, enableSorting: props.enableSorting ?? true }}
           search={props.search}
           initialCategory={props.initialCategory}
