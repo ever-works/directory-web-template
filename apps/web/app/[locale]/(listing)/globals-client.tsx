@@ -172,8 +172,9 @@ export default function GlobalsClient(props: ListingProps) {
 								<div className="mb-6 sm:mb-8 md:mb-10">
 									<ListingClient
 										{...props}
-										// A listing shipped whole (`/tags/<id>`) pages through what the
-										// filter above left, not the catalogue (listingGridTotal).
+										// A listing shipped whole pages through what the filter above
+										// left, not the catalogue (listingGridTotal). Every listing route
+										// slices on the server now, `/tags/<id>` included (Spec 020).
 										total={listingGridTotal(props.total, props.items.length, filteredItems.length)}
 										items={filteredItems}
 										// Was: `props.items.length`. Since Spec 020 ships only the

@@ -1,35 +1,21 @@
 import { Metadata } from "next";
 import { setRequestLocale } from 'next-intl/server';
 import { getCachedItemsByTag } from "@/lib/content";
-import { paginateMeta, PER_PAGE } from "@/lib/paginate";
+import { PER_PAGE } from "@/lib/paginate";
 import Listing from "../../listing";
 import { getTagsEnabled, getListingDefaultSort } from "@/lib/utils/settings";
-import { sortItems } from "@/lib/listing-server";
+import { tagListingPage, type TagListingQuery } from "@/lib/tag-listing-page";
 import { notFound } from "next/navigation";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
 import { resolveAliasPage } from "@/lib/seo/paging";
 import { decodeSegment, findTagBySegment } from "@/lib/seo/route-segment";
-import { toTitleCase, filterItems } from "@/lib/utils";
+import { toTitleCase } from "@/lib/utils";
 import { toSearchString } from '@/lib/utils/search-string';
 
 // Enable ISR with 10 minutes revalidation
 // Using dynamicParams allows on-demand generation without build-time content errors
 export const revalidate = 600;
 export const dynamicParams = true;
-
-type SearchParams = {
-  q?: string;
-  sort?: string;
-  categories?: string;
-};
-
-function parseCsv(value: string | undefined): string[] {
-  if (!value) return [];
-  return value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
 
 /**
  * What `/tags/<segments>` (two segments or more; one is tags/[tag]) names, or
@@ -99,7 +85,7 @@ export default async function TagListing({
   searchParams,
 }: {
   params: Promise<{ tag: string[]; locale: string }>;
-  searchParams: Promise<SearchParams>;
+  searchParams: Promise<TagListingQuery>;
 }) {
   const { tag: tagMeta, locale } = await params;
   // Sets the request locale for next-intl's server helpers, so they do not read it
@@ -118,16 +104,14 @@ export default async function TagListing({
   // tag. We layer additional URL filters (search, sort, extra categories) on
   // top, then slice for the current page. Same Spec 020 rule as the discover
   // route: never ship more than `PER_PAGE` items in the RSC payload.
+  // `/tags/<id>` builds its page 1 the same way (`tagListingPage`).
   const { items: allItems, categories, tags, tag } = listing;
-  const filtered = filterItems(allItems, {
-    searchTerm: sp.q,
-    selectedCategories: parseCsv(sp.categories),
-  });
-  // Without `sort=`, the site's default sort, as on `/` (URL writes leave the default out).
-  const sorted = sortItems(filtered, sp.sort || getListingDefaultSort());
-  const total = sorted.length;
-  const { page, start } = paginateMeta(listing.page);
-  const pageItems = sorted.slice(start, start + PER_PAGE);
+  const { items: pageItems, total, page, start } = tagListingPage(
+    allItems,
+    sp,
+    listing.page,
+    getListingDefaultSort()
+  );
 
   return (
     <Listing

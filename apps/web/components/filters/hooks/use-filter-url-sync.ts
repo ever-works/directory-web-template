@@ -1,7 +1,12 @@
 import { useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { type FilterState } from '@/lib/utils/url-filter-sync';
-import { buildFilterSearch, leaveListing, windowFilterURLWriteTracker } from '@/lib/utils/filter-url-writes';
+import {
+  filterEditTarget,
+  filterEditWritesURL,
+  leaveListing,
+  windowFilterURLWriteTracker,
+} from '@/lib/utils/filter-url-writes';
 
 interface UseFilterURLSyncOptions {
   basePath?: string;
@@ -9,6 +14,11 @@ interface UseFilterURLSyncOptions {
   debounceMs?: number;
   /** The listing's default sort, left out of the URL (`buildFilterSearch`). */
   defaultSort?: string;
+  /**
+   * The id of the tag a tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) was opened with: while
+   * it is the only tag selected, edits stay on that page (`filterEditTarget`).
+   */
+  pathTag?: string | null;
 }
 
 /** The write waiting for its debounce, one per window like the URL it changes. */
@@ -44,7 +54,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
  * Initial state should be passed via initialTag/initialCategory props instead.
  */
 export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
-  const { debounceMs = 300, defaultSort } = options;
+  const { debounceMs = 300, defaultSort, pathTag } = options;
   const router = useRouter();
 
   /**
@@ -56,24 +66,36 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
   const updateURL = useCallback(
     (filters: FilterState, immediate = false) => {
       if (typeof window === 'undefined') return;
+      const editPath = window.location.pathname;
       // Without `sort=` when the sort is the listing's default (which may be other than
       // popularity): `/?sort=<default>` shows the same listing as `/` but skips its cache.
-      const search = buildFilterSearch(filters, defaultSort);
+      // Without `tags=` on a tag's listing, which names its tag by the path; a tag selection
+      // other than that tag opens the main listing instead (`filterEditTarget`).
+      const target = filterEditTarget(filters, defaultSort, editPath, pathTag);
+      const search = target.search;
       const tracker = windowFilterURLWriteTracker(window);
       // Record the newest edit now, not when the debounce fires: a URL that
       // lands in between must not overwrite it.
       tracker.intend(search);
-      const editPath = window.location.pathname;
 
       const update = () => {
         // The user left the listing before the write went out.
         const currentPath = window.location.pathname;
         if (currentPath !== editPath) return;
 
-        // On /categories/[slug] or /tags/[slug] pages, the URL already reflects the
-        // initial filter from the server route. Don't append query params that would
-        // conflict with the path (e.g. /categories/collaboration?categories=communication).
-        if (/\/(categories|tags)\/[^/]+/.test(currentPath)) return;
+        // On /categories/[slug] pages, the URL already reflects the initial filter from
+        // the server route. Don't append query params that would conflict with the path
+        // (e.g. /categories/collaboration?categories=communication). A tag's listing
+        // (`/tags/<id>`, `/tags/<id>/<n>`) is written: its route reads `q`, `sort` and
+        // `categories` (Spec 020), and the write leaves out the path's own tag.
+        if (!filterEditWritesURL(currentPath)) return;
+
+        // A tag's listing ships only its own tag's items: a selection that reaches outside it
+        // opens the main listing, as a new page in the history (back returns to the tag).
+        if (target.pathname !== currentPath) {
+          router.push(search ? `${target.pathname}?${search}` : target.pathname);
+          return;
+        }
 
         // Compare with what the address bar shows AND with the writes still
         // loading: while `?q=test` loads the bar still shows `/`, and a clear
@@ -103,7 +125,7 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         }, debounceMs);
       }
     },
-    [debounceMs, defaultSort, router]
+    [debounceMs, defaultSort, pathTag, router]
   );
 
   /**

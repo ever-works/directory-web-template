@@ -391,9 +391,16 @@ async function supabaseGuard(req: NextRequest, baseRes: NextResponse): Promise<N
 
 /* ──────────────────────────────────── Main middleware ─────────────────────────────────── */
 
-/** `/discover/<n>/cached` and `/cached-category/...`: rewrite targets of next.config.ts (Spec 061). */
+/**
+ * `/discover/<n>/cached`, `/cached-category/...` and `/tags/<tag>/cached`: rewrite targets of
+ * next.config.ts (Spec 061).
+ */
 function isCachedListingTwinPath(pathWithoutLocale: string): boolean {
-	return /^\/discover\/[^/]+\/cached\/?$/.test(pathWithoutLocale) || /^\/cached-category(\/|$)/.test(pathWithoutLocale);
+	return (
+		/^\/discover\/[^/]+\/cached\/?$/.test(pathWithoutLocale) ||
+		/^\/cached-category(\/|$)/.test(pathWithoutLocale) ||
+		/^\/tags\/[^/]+\/cached\/?$/.test(pathWithoutLocale)
+	);
 }
 
 export default async function proxy(req: NextRequest) {

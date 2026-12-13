@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import { SearchBar } from '../../page-objects/public/search-bar.page';
 
 /**
  * Infinite scroll on a category page and on a paged tag page appends that listing's next page.
@@ -14,11 +15,12 @@ import { test, expect, type APIRequestContext, type Page, type Request } from '@
  * The expected items are read from the grid of the next page itself (`?page=2`, `/tags/<id>/3`),
  * which renders its server slice on load in infinite mode too.
  *
- * `/tags/<id>` itself ships the whole catalogue and the browser narrows it to the tag, but the grid
- * was handed the catalogue's count, so it took the tag's items for page 1 of the catalogue: all of
- * them above a 275-page bar, and in infinite mode more pages fetched from `/api/items/listing`
- * (catalogue items on develop, the tag's own again once the request named the tag). It now pages
- * through the tag's items in the browser (`listingGridTotal`).
+ * `/tags/<id>` itself shipped the whole catalogue and the browser narrowed it to the tag (3,294
+ * items, 3.1 MB of HTML for `/tags/gtd` on the demo content). It now ships page 1 of the tag, as
+ * `/tags/<id>/1` lists it, and scrolling asks `/api/items/listing` for the tag's next pages
+ * (`tag=<id>`). Its sort control and search box write the URL (`/tags/<id>?sort=name-asc`), which
+ * the route reads; they used to work on the catalogue in the browser. A tag selection other than
+ * the page's tag opens the main listing with it (`/?tags=<id>,<other>`).
  */
 
 const PAGE_READY_TIMEOUT = 30_000;
@@ -195,7 +197,7 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		expect((await gridSlugs(page)).slice(first.length)).toEqual(expected);
 	});
 
-	test('scrolling /tags/<id> shows each of its items once and asks /api/items/listing for nothing', async ({
+	test("scrolling /tags/<id> appends the tag's pages from /api/items/listing?tag=<id>, each item once", async ({
 		page,
 		request
 	}) => {
@@ -208,8 +210,23 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 			if (req.url().includes('/api/items/listing')) requests.push(req.url());
 		});
 
+		const expected = await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}/2`);
+		requests.length = 0;
 		const first = await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}`);
+		// Page 1 only: the server no longer ships the catalogue for the browser to narrow.
 		expect(first).toHaveLength(12);
+		expect(requests).toEqual([]);
+
+		const req = await scrollUntilRequest(page, 2);
+		expect(new URL(req.url()).searchParams.get('tag')).toBe(id);
+		const body = (await (await req.response())?.json()) as Listing;
+		for (const item of body.items) {
+			expect(ids(item.tags).map(tagKey), `${item.slug} has tag ${id}`).toContain(tagKey(id));
+		}
+		await expect
+			.poll(async () => (await gridSlugs(page)).length)
+			.toBeGreaterThanOrEqual(first.length + expected.length);
+		expect((await gridSlugs(page)).slice(first.length, first.length + expected.length)).toEqual(expected);
 
 		await expect
 			.poll(
@@ -221,8 +238,10 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 			)
 			.toBe(total);
 		await scrollToEnd(page);
+		const slugs = await gridSlugs(page);
 		expect(await cardCount(page)).toBe(total);
-		expect(requests).toEqual([]);
+		expect(new Set(slugs).size).toBe(total);
+		for (const url of requests) expect(new URL(url).searchParams.get('tag')).toBe(id);
 	});
 });
 
@@ -245,5 +264,161 @@ test.describe('Public: /tags/<id> in standard pagination', () => {
 		expect(await cardCount(page)).toBe(perPage);
 		const pageNumbers = (await nav.innerText()).match(/\d+/g)?.map(Number) ?? [];
 		expect(Math.max(...pageNumbers)).toBe(Math.ceil(total / perPage));
+
+		// Page 2 is the server's `/tags/<id>/2`, as from `/tags/<id>/1`.
+		const other = await page.context().newPage();
+		await other.goto(`/tags/${encodeURIComponent(id)}/2`, { waitUntil: 'domcontentloaded' });
+		await expect
+			.poll(async () => (await gridSlugs(other)).length, { timeout: PAGE_READY_TIMEOUT })
+			.toBeGreaterThan(0);
+		const expected = await gridSlugs(other);
+		await other.close();
+
+		await nav.getByText('2', { exact: true }).first().click();
+		await expect
+			.poll(() => decodeURIComponent(new URL(page.url()).pathname), { timeout: PAGE_READY_TIMEOUT })
+			.toBe(`/tags/${id}/2`);
+		await expect.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT }).toEqual(expected);
+	});
+
+	test("the sort control writes /tags/<id>?sort=… and the server's sorted first page shows", async ({
+		page,
+		request
+	}) => {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		const sorted = await listing(request, `tag=${encodeURIComponent(id)}&sort=name-desc&page=1`);
+
+		await page.goto(`/tags/${encodeURIComponent(id)}`, {
+			waitUntil: 'domcontentloaded',
+			timeout: PAGE_READY_TIMEOUT
+		});
+		await expect.poll(async () => (await gridSlugs(page)).length, { timeout: PAGE_READY_TIMEOUT }).toBe(12);
+
+		// The sidebar's sort control (the e2e content's default sort is popularity).
+		const trigger = page
+			.locator('button[aria-haspopup="menu"]:visible')
+			.filter({ hasText: /^(Popularity|Name A-Z|Name Z-A|Newest|Oldest)$/ })
+			.first();
+		await trigger.scrollIntoViewIfNeeded();
+		await trigger.click();
+		await page.getByRole('menuitem', { name: 'Name Z-A' }).click();
+
+		await expect
+			.poll(() => new URL(page.url()).searchParams.get('sort'), { timeout: PAGE_READY_TIMEOUT })
+			.toBe('name-desc');
+		expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(`/tags/${id}`);
+		expect(new URL(page.url()).searchParams.get('tags')).toBeNull();
+		await expect
+			.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT })
+			.toEqual(sorted.items.map((item) => item.slug));
+		await expect(trigger).toHaveText('Name Z-A');
+
+		// Page 2 keeps the sort and the tag: `/tags/<id>/2?sort=name-desc` lists the tag's sorted page 2.
+		const sortedPage2 = await listing(request, `tag=${encodeURIComponent(id)}&sort=name-desc&page=2`);
+		const nav = page.locator('nav[aria-label*="pagination" i]').first();
+		await nav.getByText('2', { exact: true }).first().click();
+		await expect
+			.poll(() => decodeURIComponent(new URL(page.url()).pathname), { timeout: PAGE_READY_TIMEOUT })
+			.toBe(`/tags/${id}/2`);
+		await expect
+			.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT })
+			.toEqual(sortedPage2.items.map((item) => item.slug));
+		// It stays there: the tag is still the filter state's tag on page 2.
+		await page.waitForTimeout(1_500);
+		expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(`/tags/${id}/2`);
+		expect(new URL(page.url()).searchParams.get('sort')).toBe('name-desc');
+	});
+
+	test("the search box writes /tags/<id>?q=… keeping its focus, and the tag's matches show", async ({
+		page,
+		request
+	}) => {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		// A word of the tag's first item: it matches that item, and the tag narrows it.
+		const first = (await listing(request, `tag=${encodeURIComponent(id)}&page=1`)).items[0];
+		const word = first.slug.split('-').find((part) => /^[a-z]{4,}$/.test(part));
+		test.skip(!word, 'The first item of the tag has no plain word in its slug');
+		const expected = await listing(request, `tag=${encodeURIComponent(id)}&q=${word}&page=1`);
+
+		const input = new SearchBar(page).input;
+		await expect(async () => {
+			await page.goto(`/tags/${encodeURIComponent(id)}`, {
+				waitUntil: 'domcontentloaded',
+				timeout: PAGE_READY_TIMEOUT
+			});
+			await expect(input).toBeVisible({ timeout: PAGE_READY_TIMEOUT });
+			// Typed once React has hydrated the box (text typed before that is reset).
+			await expect
+				.poll(() => input.evaluate((el) => Object.keys(el).some((key) => key.startsWith('__reactProps$'))), {
+					timeout: PAGE_READY_TIMEOUT
+				})
+				.toBe(true);
+			await input.click();
+			// `page.keyboard` types into whatever has the focus, so a lost focus loses the rest.
+			await page.keyboard.type((word as string).slice(0, 3));
+			await expect(page).toHaveURL(/[?&]q=/, { timeout: 10_000 });
+		}).toPass({ timeout: 45_000 });
+		// `/tags/<id>` is the cached twin and `/tags/<id>?q=…` the dynamic route: the box keeps the focus.
+		await expect(input).toBeFocused();
+		await page.keyboard.type((word as string).slice(3));
+		await expect(input).toHaveValue(word as string);
+		await expect.poll(() => new URL(page.url()).searchParams.get('q'), { timeout: PAGE_READY_TIMEOUT }).toBe(word);
+		expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(`/tags/${id}`);
+		expect(new URL(page.url()).searchParams.get('tags')).toBeNull();
+		await expect
+			.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT })
+			.toEqual(expected.items.map((item) => item.slug));
+	});
+});
+
+test.describe('Public: a tag selection that reaches outside /tags/<id>', () => {
+	// The page ships only its tag's items, so these open the main listing with the selection.
+	async function openTag(page: Page, request: APIRequestContext): Promise<string> {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		await page.goto(`/tags/${encodeURIComponent(id)}`, {
+			waitUntil: 'domcontentloaded',
+			timeout: PAGE_READY_TIMEOUT
+		});
+		await expect.poll(async () => (await gridSlugs(page)).length, { timeout: PAGE_READY_TIMEOUT }).toBe(12);
+		return id;
+	}
+
+	test('picking a second tag in the tag bar opens /?tags=<id>,<other> and its listing', async ({ page, request }) => {
+		const id = await openTag(page, request);
+
+		// The desktop tag bar: the path's tag is selected, the first unselected tag button is another tag.
+		const bar = page.locator('[data-tags-wrapper]:visible').first();
+		await expect(bar).toBeVisible({ timeout: PAGE_READY_TIMEOUT });
+		// (A selected tag button is drawn dark, `bg-[#0a0a0a]`.)
+		const other = bar.locator('button:has([data-tag-label]):not([class*="#0a0a0a"])').first();
+		await other.click();
+
+		await expect.poll(() => new URL(page.url()).pathname, { timeout: PAGE_READY_TIMEOUT }).toBe('/');
+		const selected = (new URL(page.url()).searchParams.get('tags') ?? '').split(',').filter(Boolean);
+		expect(selected).toHaveLength(2);
+		expect(selected.map(tagKey)).toContain(tagKey(id));
+		const expected = await listing(request, `tags=${encodeURIComponent(selected.join(','))}&page=1`);
+		await expect
+			.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT })
+			.toEqual(expected.items.map((item) => item.slug));
+	});
+
+	test('Clear All opens the whole catalogue at /', async ({ page, request }) => {
+		await openTag(page, request);
+		const catalogue = await listing(request, 'page=1');
+
+		await page.getByRole('button', { name: 'Clear All', exact: true }).first().click();
+
+		await expect.poll(() => new URL(page.url()).pathname, { timeout: PAGE_READY_TIMEOUT }).toBe('/');
+		expect(new URL(page.url()).search).toBe('');
+		await expect
+			.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT })
+			.toEqual(catalogue.items.map((item) => item.slug));
 	});
 });

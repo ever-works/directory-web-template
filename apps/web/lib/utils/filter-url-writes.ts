@@ -47,6 +47,82 @@ export function buildFilterSearch(filters: FilterState, defaultSort: string = SO
 }
 
 /**
+ * A tag's listing, which names its tag by the path: `/tags/<id>` or `/tags/<id>/<n>`, with or
+ * without a locale prefix. Not the tag index (`/tags`, `/tags/paging/<n>`) or the alias route
+ * `/tags/tag/...`.
+ */
+const TAG_LISTING_PATH = /^(.*?)\/tags\/((?!(?:paging|tag)(?:\/|$))[^/]+)(?:\/[^/]+)?\/?$/;
+
+export function isTagListingPath(pathname: string): boolean {
+	return TAG_LISTING_PATH.test(pathname);
+}
+
+/** The tag segment of a tag's listing path, still percent-encoded (`gtd`, `Open%20Source`), or null. */
+export function tagListingSegment(pathname: string): string | null {
+	return TAG_LISTING_PATH.exec(pathname)?.[2] ?? null;
+}
+
+/** Where a filter edit sends the listing: the page path and its query string (without `?`). */
+export interface FilterEditTarget {
+	pathname: string;
+	search: string;
+}
+
+function sameTag(a: string, b: string | null | undefined): boolean {
+	return typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+}
+
+function decodedSegment(segment: string): string {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return segment;
+	}
+}
+
+/**
+ * Where a filter edit on the listing at `pathname` goes. On most listings that is the same page
+ * with `buildFilterSearch(filters)`.
+ *
+ * A tag's listing (`isTagListingPath`) names its tag by the path and reads no `tags=`
+ * (`tags/[tag]/page.tsx`, `(listing)/tags/[...tag]/page.tsx`). While the tag selection is that
+ * tag alone, the edit stays on the page and leaves `tags` out: picking a sort on `/tags/gtd`
+ * writes `/tags/gtd?sort=name-asc`. Any other selection (another tag added, the path's tag
+ * removed, every filter cleared) asks for items outside the tag, which the tag's page does not
+ * ship, so the edit opens the main listing with it (`/?tags=gtd,free`, `/fr` for none), as a
+ * tag card on `/tags` does. `pathTag` is the id of the tag the page was opened with (the filter
+ * state's initial tag); the path segment itself counts too, as `FilterURLParser` copies it.
+ */
+export function filterEditTarget(
+	filters: FilterState,
+	defaultSort: string = SORT_OPTIONS.POPULARITY,
+	pathname: string,
+	pathTag?: string | null
+): FilterEditTarget {
+	const tagListing = TAG_LISTING_PATH.exec(pathname);
+	if (!tagListing) return { pathname, search: buildFilterSearch(filters, defaultSort) };
+	const [, localePrefix, segment] = tagListing;
+	const [only, ...more] = filters.tags;
+	if (only !== undefined && more.length === 0 && (sameTag(only, pathTag) || sameTag(only, decodedSegment(segment)))) {
+		return { pathname, search: buildFilterSearch({ ...filters, tags: [] }, defaultSort) };
+	}
+	return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort) };
+}
+
+/**
+ * Whether a filter edit may write the URL of the page at `pathname`. Not on a category page
+ * (`/categories/<id>` and below): its own category is in the path, and the sidebar's category
+ * filter would write a second one into the query (`/categories/a?categories=b`). Every other
+ * listing writes, a tag's listing included: its route filters, sorts and slices by `q`, `sort`
+ * and `categories` on the server (Spec 020), so an edit that wrote nothing there changed the sort
+ * control's label and nothing else.
+ */
+export function filterEditWritesURL(pathname: string): boolean {
+	if (isTagListingPath(pathname)) return true;
+	return !/\/(categories|tags)\/[^/]+/.test(pathname);
+}
+
+/**
  * How long a URL write that was never seen in the address bar is still expected. Next.js drops
  * a navigation that a newer one overtook, so such a write may never show up; after this long
  * it is forgotten, and that URL counts as a navigation the user made again.

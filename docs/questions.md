@@ -118,7 +118,10 @@ confirm, override, or refine.
     slice, filter changes navigate to filtered URLs.
 - **Default.** **Keep it** in Spec 061.
 - **Owner.** Maintainers.
-- **Status.** open
+- **Status.** resolved (#PRNUM, Spec 020): the tag page is URL-driven. It ships page 1 of
+  the tag, reads `q`, `sort` and `categories`, and a plain URL is still served from a cached
+  twin. Deselecting the tag or adding another opens the main listing with that selection
+  (`/?tags=gtd,free`), which shows the items outside the first tag.
 
 ### Q-061e Active-link state on the cached listing twins
 

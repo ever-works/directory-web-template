@@ -141,8 +141,8 @@ const nextConfig: NextConfig = {
 			{ source: '/:staticSlug(about|help|pricing|privacy-policy|terms-of-service|cookies|faq).md', destination: `/${DEFAULT_LOCALE}/static-md/:staticSlug` }
 		];
 
-		// Spec 061 — cached listings. `discover/[page]` (which also renders the site root)
-		// and `categories/[category]` read `searchParams` for search / sort / filters, so
+		// Spec 061 — cached listings. `discover/[page]` (which also renders the site root),
+		// `categories/[category]` and `tags/[tag]` read `searchParams` for search / sort / filters, so
 		// they render on every request. The plain URLs that make up nearly all traffic,
 		// and all crawler traffic, carry none of those parameters: send them to cached
 		// (ISR) twins that render once and are then served from the cache. A URL with
@@ -153,6 +153,9 @@ const nextConfig: NextConfig = {
 		const query = (key: string) => ({ type: 'query' as const, key });
 		const discoverFilters = ['q', 'sort', 'tags', 'categories'].map(query);
 		const categoryFilters = ['q', 'sort', 'tags'].map(query);
+		// What `tags/[tag]/page.tsx` reads from the query string (Spec 020); `/tags/<tag>/<n>` is not
+		// matched (one segment only) and keeps reaching `(listing)/tags/[...tag]`.
+		const tagFilters = ['q', 'sort', 'categories'].map(query);
 		const cachedListings = [
 			{ source: `/:locale(${localeGroup})`, missing: discoverFilters, destination: '/:locale/discover/1/cached' },
 			{ source: `/:locale(${localeGroup})/discover`, missing: discoverFilters, destination: '/:locale/discover/1/cached' },
@@ -171,6 +174,11 @@ const nextConfig: NextConfig = {
 				has: [{ type: 'query' as const, key: 'page', value: '(?<page>[1-9]\\d{0,5})' }],
 				missing: categoryFilters,
 				destination: '/:locale/cached-category/:category/:page'
+			},
+			{
+				source: `/:locale(${localeGroup})/tags/:tag`,
+				missing: tagFilters,
+				destination: '/:locale/tags/:tag/cached'
 			}
 		];
 
