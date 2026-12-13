@@ -51,7 +51,7 @@ Found on a local production build with that data repo:
 **Cached pages**
 
 - **R1.** Item and tag pages are ISR for every slug (`generateStaticParams` returns `[]`).
-  Since Spec 020's tag slice (#PRNUM) the tag page reads `q`, `sort` and `categories`, so its
+  Since Spec 020's tag slice (#1324) the tag page reads `q`, `sort` and `categories`, so its
   plain URL is served by the cached twin `tags/[tag]/cached` (R2) and filtered URLs by the
   dynamic `tags/[tag]`.
 - **R2.** Plain home / `/discover` / `/discover/<n>` and category / `?page=<n>` URLs are
@@ -200,7 +200,7 @@ Found on a local production build with that data repo:
   commit takes the focus and caret back (`lib/utils/search-focus-handoff.ts`, layout effects, so
   no keystroke falls in between; a record nobody takes in that commit is dropped). Category pages
   write no filter URL (`useFilterURLSync` skips `/categories/<slug>`), so they never switch.
-  A tag's page does (#PRNUM): its scope lives in `tags/[tag]/layout.tsx`, above the twin and
+  A tag's page does (#1324): its scope lives in `tags/[tag]/layout.tsx`, above the twin and
   the dynamic route, as discover's does.
   A new page number is a new `[page]` segment and a new filter scope, as before.
   Because the scope now outlives the switch, its state has to follow every URL that lands, as
@@ -230,7 +230,7 @@ Found on a local production build with that data repo:
 ## 4. Out of scope
 
 - The tag page sent the whole catalogue (6.3 MB of HTML in this data set): its in-page tag
-  filter was a client-side multi-select over those items (Q-061d). Spec 020 (#PRNUM) now
+  filter was a client-side multi-select over those items (Q-061d). Spec 020 (#1324) now
   ships page 1 of the tag, and a tag selection other than the page's tag opens the main
   listing with it.
 - On the cached twins the server renders with the internal path, so `usePathname()`-based
