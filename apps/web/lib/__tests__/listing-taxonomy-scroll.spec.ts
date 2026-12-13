@@ -337,6 +337,15 @@ describe('wiring', () => {
 		);
 	});
 
+	it('a category change sends the client-paged grid back to page 1, as a search, tag or sort change does', () => {
+		// `/tags/<id>` is paged in the browser now: on page 3, picking a category with 12 items left the
+		// grid past the end of the list, with no pagination controls to go back.
+		const logic = web('components/shared-card/hooks/use-pagination-logic.ts');
+		assert.ok(logic.includes("-${sortBy}-${selectedCategories.join(',')}`"));
+		assert.ok(logic.includes('[searchTerm, selectedTags, selectedTag, sortBy, selectedCategories]'));
+		assert.ok(/resetToFirstPage,\s*selectedCategories\s*\)/.test(web('components/shared-card/index.tsx')));
+	});
+
 	it('the routes that slice by path name their category or tag', () => {
 		assert.ok(web('app/[locale]/categories/[category]/page.tsx').includes('initialCategory={resolvedCategory}'));
 		assert.ok(web('app/[locale]/(listing)/tags/[...tag]/page.tsx').includes('initialTag={tag}'));

@@ -236,7 +236,10 @@ Spec 020 inverts the model:
   its popularity sort read a numeric YAML name (`name: 1984`) as text
   instead of throwing (`itemNameText`), and
   HOME_TWO turns that sort off while the location filter orders by
-  distance, as HOME_ONE does.
+  distance, as HOME_ONE does. A category change sends the grid's own
+  pagination back to page 1, as a search, tag or sort change does: on
+  page 3, picking a category with 8 of the tag's items showed an empty
+  grid with no controls to go back.
 
 ## 7. Test plan
 

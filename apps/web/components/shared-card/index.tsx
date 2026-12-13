@@ -75,6 +75,7 @@ interface FilterState {
   setSortBy: (sort: SortOption) => void;
   selectedTag: TagId | null;
   setSelectedTag: (tag: TagId | null) => void;
+  selectedCategories: string[];
 }
 
 // ===================== Constants =====================
@@ -175,7 +176,7 @@ export function SharedCard(props: ExtendedCardProps) {
 
   // Get theme and filter state
   const { layoutKey, setLayoutKey, paginationType, isMapView, setIsMapView } = useLayoutTheme();
-  const { searchTerm, selectedTags, sortBy, selectedTag } = useFilters();
+  const { searchTerm, selectedTags, sortBy, selectedTag, selectedCategories } = useFilters();
   const t = useTranslations("listing");
   const locale = useLocale();
   // Not useSearchParams(): this grid renders on cached (ISR) listing pages, where that
@@ -250,7 +251,8 @@ export function SharedCard(props: ExtendedCardProps) {
     selectedTags,
     selectedTag,
     sortBy,
-    resetToFirstPage
+    resetToFirstPage,
+    selectedCategories
   );
 
   // Build the JSON-listing URL for the next page in server-paginated infinite
