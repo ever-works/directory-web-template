@@ -486,6 +486,8 @@ describe('wiring', () => {
 			)
 		);
 		assert.ok(sync.includes('if (!tracker.claimLeave(search)) return; router.push(url); return; }'));
+		// An edit made while that push loads skips its debounce, or the push lands first and drops it.
+		assert.ok(sync.includes('if (immediate || tracker.leaving()) { update(); } else {'));
 		assert.ok(
 			sync.includes('if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;')
 		);

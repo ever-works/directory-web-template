@@ -195,6 +195,13 @@ export interface FilterURLWriteTracker {
 	 */
 	claimLeave(search: string): boolean;
 	/**
+	 * Whether the newest write on its way opens another page (`claimLeave`). An edit made then
+	 * is written at once, without its debounce: once that page lands, the listing it was made
+	 * on is gone, and so is the edit (the user deselects the tag they just picked while the
+	 * main listing loads, and stays there with it).
+	 */
+	leaving(): boolean;
+	/**
 	 * The URL now shows `search` on `pathname`. False when it is one of our own writes that a
 	 * newer edit replaced: the caller must not copy it back into the filter state, since the
 	 * newer write follows. True for our latest write, for a link the user followed to this
@@ -262,7 +269,7 @@ export function createFilterURLWriteTracker(
 ): FilterURLWriteTracker {
 	let latest: string | null = null;
 	// Writes passed to the router and not yet seen in the URL, oldest first.
-	let pending: { search: string; at: number }[] = [];
+	let pending: { search: string; at: number; leave?: boolean }[] = [];
 	// URLs (`pathname?search`) of links the user clicked, not yet seen in the URL.
 	let followed: { url: string; at: number }[] = [];
 	// Order of the newest edit and the newest user navigation (followed link, back/forward).
@@ -294,8 +301,13 @@ export function createFilterURLWriteTracker(
 		claimLeave(search) {
 			forgetExpired();
 			if (navigatedAt > intendedAt) return false;
-			pending.push({ search, at: now() });
+			pending.push({ search, at: now(), leave: true });
 			return true;
+		},
+
+		leaving() {
+			forgetExpired();
+			return pending.length > 0 && pending[pending.length - 1].leave === true;
 		},
 
 		acceptURL(search, pathname) {

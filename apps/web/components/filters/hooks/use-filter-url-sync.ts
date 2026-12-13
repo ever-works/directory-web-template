@@ -132,7 +132,10 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         clearTimeout(debounceTimer);
         debounceTimer = null;
       }
-      if (immediate) {
+      // While a tag's listing is opening the main listing (`claimLeave`), the edit goes out at
+      // once: after a 300 ms debounce that page may have landed, and the edit, made on the
+      // tag's page, would be dropped with it (deselecting the tag just picked).
+      if (immediate || tracker.leaving()) {
         update();
       } else {
         // Debounce URL updates to avoid creating too many history entries

@@ -318,8 +318,9 @@ Spec 020 inverts the model:
   first page loads stays cleared; moving between pages of one tag does
   not count as leaving the listing (`sameTagListing`), which would drop
   that clear. The push that opens the main listing is recorded the same
-  way (`claimLeave`), so deselecting the second tag while it loads
-  stays on the tag's page. Page links encode the tag id on both routes
+  way (`claimLeave`), and an edit made while it loads skips its
+  debounce (`leaving()`), so deselecting the second tag then stays on
+  the tag's page even when the main listing would land within 300 ms. Page links encode the tag id on both routes
   (`/tags/a%2Fb/2`), as `tagPath()` does. A path naming the tag by its
   display name (`/tags/Open%20Source/2`) selects the id the route
   resolved (`pathTag`), not the name, which matched none of the items

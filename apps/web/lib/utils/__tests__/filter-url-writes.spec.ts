@@ -457,6 +457,21 @@ describe('windowFilterURLWriteTracker', () => {
 		assert.equal(tracker.acceptURL('', '/tags/gtd'), true);
 	});
 
+	it('says a leave is on its way until a newer write overtakes it, so the undo skips its debounce', () => {
+		const tracker = createFilterURLWriteTracker(() => 0);
+		assert.equal(tracker.leaving(), false);
+		tracker.intend('tags=gtd%2Cfree');
+		tracker.claimLeave('tags=gtd%2Cfree');
+		assert.equal(tracker.leaving(), true, 'an edit now is written at once');
+		tracker.intend('');
+		tracker.claimWrite('', '');
+		assert.equal(tracker.leaving(), false, 'the undo overtook it: typing debounces again');
+		// The leave landed: the tag's listing is gone, and with it the writes made there.
+		tracker.claimLeave('tags=gtd%2Cfree');
+		tracker.forgetWrites();
+		assert.equal(tracker.leaving(), false);
+	});
+
 	it('does not push a leave the user overtook with a navigation of their own', () => {
 		const tracker = createFilterURLWriteTracker(() => 0);
 		tracker.intend('tags=gtd%2Cfree');
