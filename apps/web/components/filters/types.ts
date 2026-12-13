@@ -71,6 +71,12 @@ export interface FilterContextType {
    * False for one of the provider's own URL writes that a newer edit has replaced.
    */
   acceptURLChange: (search: string) => boolean;
+  /**
+   * The id of the tag a tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) resolved its path to, as
+   * its route passes it to the filter scope; null elsewhere. A path naming the tag by its display
+   * name (`/tags/Open%20Source/2`) selects this id, the one the items carry.
+   */
+  pathTag: string | null;
 }
 
 /**

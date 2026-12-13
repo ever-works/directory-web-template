@@ -5,6 +5,7 @@ import { usePathname } from '@/i18n/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useFilters } from '@/hooks/use-filters';
 import { slugify } from '@/lib/utils';
+import { tagListingSegment } from '@/lib/utils/filter-url-writes';
 import { SORT_OPTIONS } from './constants';
 import type { SortOption } from './types';
 
@@ -32,6 +33,7 @@ function FilterURLParserContent() {
     setSearchTerm, searchTerm,
     setSortBy, sortBy, restoreDefaultSort,
     acceptURLChange,
+    pathTag,
   } = useFilters();
   const lastUrlRef = useRef('');
   const isUpdatingRef = useRef(false);
@@ -113,7 +115,10 @@ function FilterURLParserContent() {
 
     // Check if URL path is /tags/[tag] or /categories/[category]
     // Handle both with and without locale prefix (e.g., /en/tags/open-source or /tags/open-source)
-    const tagMatch = pathname.match(/\/tags\/([^/]+)$/);
+    // A tag's listing names its tag by the path on every page (`/tags/gtd`, `/tags/gtd/2`): read
+    // it there too, or the tag drops out of the filter state on page 2, and with it the page
+    // (`filterEditTarget` opens the main listing for a selection without the path's tag).
+    const tagSegment = tagListingSegment(pathname);
     const categoryMatch = pathname.match(/\/categories\/([^/]+)$/);
 
     // CRITICAL FIX: When on root path (/) with no query params during navigation,
@@ -126,7 +131,7 @@ function FilterURLParserContent() {
     const countryParam = searchParams.get('country');
     const hasLocationParams = !!(nearLatParam || cityParam || countryParam);
 
-    if (pathname === '/' && !tagsParam && !categoriesParam && !tagMatch && !categoryMatch && !hasLocationParams && !queryParam) {
+    if (pathname === '/' && !tagsParam && !categoriesParam && tagSegment === null && !categoryMatch && !hasLocationParams && !queryParam) {
       // Check if the previous URL had filters (indicates we're transitioning)
       const wasOnFilteredPage = prevUrl.includes('categories=') ||
                                  prevUrl.includes('tags=') ||
@@ -154,32 +159,36 @@ function FilterURLParserContent() {
     let urlCategories: string[] = [];
 
     // Parse query parameters first (highest priority)
-    if (tagsParam || categoriesParam) {
-      if (tagsParam) {
-        try {
-          urlTags = tagsParam.split(',').map(tag => decodeURIComponent(tag.trim())).filter(Boolean);
-        } catch (error) {
-          console.error('Error parsing tags parameter:', error);
-        }
-      }
-
-      if (categoriesParam) {
-        try {
-          urlCategories = categoriesParam.split(',').map(cat => slugify(decodeURIComponent(cat.trim()))).filter(Boolean);
-        } catch (error) {
-          console.error('Error parsing categories parameter:', error);
-        }
+    if (tagsParam) {
+      try {
+        urlTags = tagsParam.split(',').map(tag => decodeURIComponent(tag.trim())).filter(Boolean);
+      } catch (error) {
+        console.error('Error parsing tags parameter:', error);
       }
     }
-    // Parse URL path for single tag/category
-    else if (tagMatch) {
+
+    if (categoriesParam) {
       try {
-        const tag = decodeURIComponent(tagMatch[1]);
+        urlCategories = categoriesParam.split(',').map(cat => slugify(decodeURIComponent(cat.trim()))).filter(Boolean);
+      } catch (error) {
+        console.error('Error parsing categories parameter:', error);
+      }
+    }
+
+    // Parse URL path for single tag/category, for the dimension the query does not name. A tag
+    // page's filter edits write the query (`/tags/gtd?categories=x`, without the path's tag), so
+    // its `categories=` narrows the tag the path names; it does not replace it.
+    // The tag is the id the route resolved the path to (`pathTag`): a path naming it by its
+    // display name (`/tags/Open%20Source/2`) lists the items of `open-source`, and the grid's
+    // client filter compares the selection with the ids the items carry.
+    if (!tagsParam && tagSegment !== null) {
+      try {
+        const tag = pathTag ?? decodeURIComponent(tagSegment);
         urlTags = [tag];
       } catch (error) {
         console.error('Error parsing tag from path:', error);
       }
-    } else if (categoryMatch) {
+    } else if (!categoriesParam && categoryMatch) {
       try {
         const category = slugify(decodeURIComponent(categoryMatch[1]));
         urlCategories = [category];
@@ -297,7 +306,7 @@ function FilterURLParserContent() {
     // Update lastUrlRef at the very end, after all logic has completed
     lastUrlRef.current = currentUrl;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state
+  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state (`pathTag` is fixed: each tag's listing keys its filter scope by the tag)
 
   // A filter edit while a skipped URL waits: replay that URL now, leaving the
   // edited filter alone. Otherwise the edit's own URL write, built from the

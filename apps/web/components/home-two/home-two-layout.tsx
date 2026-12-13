@@ -82,8 +82,8 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           />
         </div>
         <ListingClient
-          // A listing shipped whole (`/tags/<id>`) pages through what the filter
-          // left, not the catalogue (listingGridTotal).
+          // A listing shipped whole pages through what the filter left, not the
+          // count the server sent (listingGridTotal).
           total={listingGridTotal(props.total, props.items.length, props.filteredAndSortedItems.length)}
           start={props.start}
           page={props.page}

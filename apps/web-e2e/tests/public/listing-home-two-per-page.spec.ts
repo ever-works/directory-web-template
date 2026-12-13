@@ -222,20 +222,21 @@ test.describe('Public: HOME_TWO with 24 items per page, infinite scroll', () => 
 	});
 });
 
-test.describe('Public: HOME_TWO with 24 items per page, a listing the browser holds whole', () => {
+test.describe('Public: HOME_TWO with 24 items per page, /tags/<id>', () => {
 	test.beforeEach(async ({ page }) => {
 		await storeHomeTwo(page, 'standard', 24);
 	});
 
-	test("/tags/<id> still pages by the visitor's size", async ({ page, request }) => {
-		// `/tags/<id>` ships the whole catalogue and the browser narrows it to the tag, so the
-		// visitor's page size can page it.
+	test("/tags/<id> pages by the server's size, as its numbered pages do", async ({ page, request }) => {
+		// `/tags/<id>` ships page 1 of the tag, sliced on the server as `/tags/<id>/<n>` is, so the grid
+		// pages it by the server's PER_PAGE. It paged by the visitor's 24 while the route shipped the
+		// whole catalogue and the browser narrowed it to the tag.
 		const found = await findListing(request, 'tags', 'tag', 3, 60);
 		test.skip(found === null, 'No tag of the first catalogue items has 25 to 60 items');
-		const { id, total } = found as { id: string; total: number };
+		const { id, total, perPage } = found as { id: string; total: number; perPage: number };
 
 		await openListing(page, `/tags/${encodeURIComponent(id)}`);
-		await expect.poll(async () => (await gridSlugs(page)).length, { timeout: PAGE_READY_TIMEOUT }).toBe(24);
-		expect(await barLastPage(page)).toBe(Math.ceil(total / 24));
+		await expect.poll(async () => (await gridSlugs(page)).length, { timeout: PAGE_READY_TIMEOUT }).toBe(perPage);
+		expect(await barLastPage(page)).toBe(Math.ceil(total / perPage));
 	});
 });

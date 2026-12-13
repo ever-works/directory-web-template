@@ -1,6 +1,7 @@
 import { SORT_OPTIONS } from '@/components/filters/constants';
 import type { SortOption } from '@/components/filters/types';
-import type { FilterState } from './url-filter-sync';
+import { slugify } from '@/lib/utils';
+import { parseFilterFromSearchParams, type FilterState } from './url-filter-sync';
 
 const LISTING_SORTS: ReadonlySet<string> = new Set(Object.values(SORT_OPTIONS));
 
@@ -47,6 +48,130 @@ export function buildFilterSearch(filters: FilterState, defaultSort: string = SO
 }
 
 /**
+ * A tag's listing, which names its tag by the path: `/tags/<id>` or `/tags/<id>/<n>`, with or
+ * without a locale prefix. Not the tag index (`/tags`, `/tags/paging/<n>`) or the alias route
+ * `/tags/tag/...`.
+ */
+const TAG_LISTING_PATH = /^(.*?)\/tags\/((?!(?:paging|tag)(?:\/|$))[^/]+)(\/[^/]+)?\/?$/;
+
+export function isTagListingPath(pathname: string): boolean {
+	return TAG_LISTING_PATH.test(pathname);
+}
+
+/** The tag segment of a tag's listing path, still percent-encoded (`gtd`, `Open%20Source`), or null. */
+export function tagListingSegment(pathname: string): string | null {
+	return TAG_LISTING_PATH.exec(pathname)?.[2] ?? null;
+}
+
+/**
+ * Whether `a` and `b` are pages of the same tag's listing (`/tags/gtd/2` and `/tags/gtd`, same
+ * locale prefix and the segment spelled the same). An edit on a later page opens the first one
+ * (`filterEditTarget`), and the routes give each its own filter scope, so the listing remounts:
+ * the writes still on their way (a clear made while `/tags/gtd?q=x` loads) stay.
+ */
+export function sameTagListing(a: string, b: string): boolean {
+	const one = TAG_LISTING_PATH.exec(a);
+	const other = TAG_LISTING_PATH.exec(b);
+	return one !== null && other !== null && one[1] === other[1] && one[2] === other[2];
+}
+
+/** Where a filter edit sends the listing. */
+export interface FilterEditTarget {
+	/** The page path: the edited page's own, a tag's first page, or the main listing. */
+	pathname: string;
+	/** Its query string, without `?`. */
+	search: string;
+	/** The edit leaves the tag's listing for the main listing: a new history entry, not a write. */
+	leaves: boolean;
+}
+
+function sameTag(a: string, b: string | null | undefined): boolean {
+	return typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+}
+
+function decodedSegment(segment: string): string {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return segment;
+	}
+}
+
+/**
+ * Where a filter edit on the listing at `pathname` goes. On most listings that is the same page
+ * with `buildFilterSearch(filters)`.
+ *
+ * A tag's listing (`isTagListingPath`) names its tag by the path and reads no `tags=`
+ * (`tags/[tag]/page.tsx`, `(listing)/tags/[...tag]/page.tsx`). While the tag selection is that
+ * tag alone, the edit stays on the page and leaves `tags` out: picking a sort on `/tags/gtd`
+ * writes `/tags/gtd?sort=name-asc`. Any other selection (another tag added, the path's tag
+ * removed, every filter cleared) asks for items outside the tag, which the tag's page does not
+ * ship, so the edit opens the main listing with it (`/?tags=gtd,free`, `/fr` for none), as a
+ * tag card on `/tags` does. `pathTag` is the id of the tag the page was opened with (the filter
+ * state's initial tag); the path segment itself counts too, as `FilterURLParser` copies it.
+ *
+ * An edit on a later page of the tag (`/tags/gtd/3`) goes to its first page (`/tags/gtd?q=…`):
+ * the server slices the page the path names, so page 3 of a search with 8 matches was empty.
+ */
+export function filterEditTarget(
+	filters: FilterState,
+	defaultSort: string = SORT_OPTIONS.POPULARITY,
+	pathname: string,
+	pathTag?: string | null
+): FilterEditTarget {
+	const tagListing = TAG_LISTING_PATH.exec(pathname);
+	if (!tagListing) return { pathname, search: buildFilterSearch(filters, defaultSort), leaves: false };
+	const [, localePrefix, segment, laterPage] = tagListing;
+	const [only, ...more] = filters.tags;
+	if (only !== undefined && more.length === 0 && (sameTag(only, pathTag) || sameTag(only, decodedSegment(segment)))) {
+		return {
+			pathname: laterPage === undefined ? pathname : `${localePrefix}/tags/${segment}`,
+			search: buildFilterSearch({ ...filters, tags: [] }, defaultSort),
+			leaves: false
+		};
+	}
+	return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort), leaves: true };
+}
+
+/**
+ * The filters the query string `urlSearch` shows, written as `buildFilterSearch` writes them and
+ * without tags: what a filter edit on a later page of a tag's listing compares with before it
+ * opens the tag's first page. Read as `FilterURLParser` reads them (the search trimmed,
+ * categories slugified, an unknown sort ignored), so key order, other keys (`utm_source`), the
+ * default sort spelled out and such spellings do not count: opening
+ * `/tags/gtd/2?sort=name-desc&q=%20task%20` stays on page 2 while the parser copies it into
+ * the filter state.
+ */
+export function shownFilterSearch(urlSearch: string, defaultSort: string = SORT_OPTIONS.POPULARITY): string {
+	const params = new URLSearchParams(urlSearch);
+	const shown = parseFilterFromSearchParams(params);
+	const sort = params.get('sort');
+	return buildFilterSearch(
+		{
+			...shown,
+			tags: [],
+			categories: shown.categories.map((category) => slugify(category.trim())).filter(Boolean),
+			q: params.get('q')?.trim() || undefined,
+			sort: sort && LISTING_SORTS.has(sort) ? sort : undefined
+		},
+		defaultSort
+	);
+}
+
+/**
+ * Whether a filter edit may write the URL of the page at `pathname`. Not on a category page
+ * (`/categories/<id>` and below): its own category is in the path, and the sidebar's category
+ * filter would write a second one into the query (`/categories/a?categories=b`). Every other
+ * listing writes, a tag's listing included: its route filters, sorts and slices by `q`, `sort`
+ * and `categories` on the server (Spec 020), so an edit that wrote nothing there changed the sort
+ * control's label and nothing else.
+ */
+export function filterEditWritesURL(pathname: string): boolean {
+	if (isTagListingPath(pathname)) return true;
+	return !/\/(categories|tags)\/[^/]+/.test(pathname);
+}
+
+/**
  * How long a URL write that was never seen in the address bar is still expected. Next.js drops
  * a navigation that a newer one overtook, so such a write may never show up; after this long
  * it is forgotten, and that URL counts as a navigation the user made again.
@@ -67,6 +192,21 @@ export interface FilterURLWriteTracker {
 	 * link or went back/forward after the edit: their navigation wins over a write it overtook.
 	 */
 	claimWrite(search: string, current: string): boolean;
+	/**
+	 * Whether a write that opens another page (a tag's listing opening the main listing with
+	 * `search`) has to call the router. It always has to, unless the user followed a link or
+	 * went back/forward after the edit. The write is recorded as on its way, so a newer edit
+	 * that wants the page still shown (the tag deselected again while the main listing loads)
+	 * is written and overtakes it.
+	 */
+	claimLeave(search: string): boolean;
+	/**
+	 * Whether the newest write on its way opens another page (`claimLeave`). An edit made then
+	 * is written at once, without its debounce: once that page lands, the listing it was made
+	 * on is gone, and so is the edit (the user deselects the tag they just picked while the
+	 * main listing loads, and stays there with it).
+	 */
+	leaving(): boolean;
 	/**
 	 * The URL now shows `search` on `pathname`. False when it is one of our own writes that a
 	 * newer edit replaced: the caller must not copy it back into the filter state, since the
@@ -135,7 +275,7 @@ export function createFilterURLWriteTracker(
 ): FilterURLWriteTracker {
 	let latest: string | null = null;
 	// Writes passed to the router and not yet seen in the URL, oldest first.
-	let pending: { search: string; at: number }[] = [];
+	let pending: { search: string; at: number; leave?: boolean }[] = [];
 	// URLs (`pathname?search`) of links the user clicked, not yet seen in the URL.
 	let followed: { url: string; at: number }[] = [];
 	// Order of the newest edit and the newest user navigation (followed link, back/forward).
@@ -162,6 +302,18 @@ export function createFilterURLWriteTracker(
 			if (search === current && pending.length === 0) return false;
 			pending.push({ search, at: now() });
 			return true;
+		},
+
+		claimLeave(search) {
+			forgetExpired();
+			if (navigatedAt > intendedAt) return false;
+			pending.push({ search, at: now(), leave: true });
+			return true;
+		},
+
+		leaving() {
+			forgetExpired();
+			return pending.length > 0 && pending[pending.length - 1].leave === true;
 		},
 
 		acceptURL(search, pathname) {
@@ -251,7 +403,8 @@ export function leaveListing(
 	later: (check: () => void) => void = (check) => setTimeout(check, 0)
 ): void {
 	const left = () => {
-		if (win.location.pathname === listingPath) return false;
+		const pathname = win.location.pathname;
+		if (pathname === listingPath || sameTagListing(pathname, listingPath)) return false;
 		windowFilterURLWriteTracker(win).forgetWrites();
 		return true;
 	};

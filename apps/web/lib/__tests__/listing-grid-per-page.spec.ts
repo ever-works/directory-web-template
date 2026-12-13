@@ -18,7 +18,7 @@ import { buildListingPageUrl, listingGridPerPage } from '../utils/listing-page-u
  * `/` at page 138 of 275, and infinite scroll stopped after 36 of the category's 64 items and
  * fetched nothing on `/tags/gtd/2`; with 6 the bars ran past the server's last page onto empty pages
  * (11 of 6, 549 of 275). `listingGridPerPage` makes the grid page a server-sliced listing by
- * `PER_PAGE`; the visitor's size still pages a listing the browser holds whole (`/tags/<id>`).
+ * `PER_PAGE`; the visitor's size still pages a listing the browser holds whole (a collection page).
  *
  * The grid's paging is modelled with the formulas of `usePaginationLogic` and
  * `useServerInfiniteLoading` (pinned by the wiring checks at the end) over the real
@@ -216,9 +216,13 @@ describe('wiring', () => {
 			'app/api/items/listing/route.ts',
 			'app/[locale]/(listing)/discover/[page]/page.tsx',
 			'app/[locale]/categories/[category]/page.tsx',
-			'app/[locale]/(listing)/tags/[...tag]/page.tsx'
+			// Both tag routes, `/tags/<id>` and `/tags/<id>/<n>`, slice through `tagListingPage`.
+			'lib/tag-listing-page.ts'
 		]) {
 			assert.ok(web(file).includes('.slice(start, start + PER_PAGE)'), file);
+		}
+		for (const file of ['app/[locale]/(listing)/tags/[...tag]/page.tsx', 'app/[locale]/tags/[tag]/page.tsx']) {
+			assert.ok(web(file).includes('tagListingPage('), file);
 		}
 	});
 });
