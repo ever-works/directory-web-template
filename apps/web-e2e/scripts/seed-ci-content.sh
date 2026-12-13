@@ -34,14 +34,15 @@ content="${1:-$repo_root/apps/web/.content}"
 data_repository="${DATA_REPOSITORY:-https://github.com/ever-works/ci-fixture-empty}"
 
 # Write only into an absent or empty directory. A target that cannot be listed is refused, since we cannot tell
-# it is empty: find exits non-zero on any read error. find's own -print writes the entry's full path, so even a
-# name made only of newlines leaves non-empty output (no -exec, so no external command can fail silently).
+# it is empty: find exits non-zero on any read error. -H makes find look inside a target that is a symlink, as the
+# writes below do. find's own -print writes the entry's full path, so even a name made only of newlines leaves
+# non-empty output (no -exec, so no external command can fail silently).
 if [ -e "$content" ]; then
 	if [ ! -d "$content" ]; then
 		echo "seed-ci-content: $content is not a directory; refusing to write into it." >&2
 		exit 1
 	fi
-	if ! first_entry="$(find "$content" -mindepth 1 -maxdepth 1 -print -quit)"; then
+	if ! first_entry="$(find -H "$content" -mindepth 1 -maxdepth 1 -print -quit)"; then
 		echo "seed-ci-content: cannot list $content; refusing to write into it." >&2
 		exit 1
 	fi
