@@ -12,6 +12,10 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
  *
  * Each page's items are checked against `/api/items/listing?category=<id>&page=<n>`, the same
  * filter and sort the category route applies.
+ *
+ * The bar navigates with the locale-aware router: its URLs carry no locale, and with
+ * `next/navigation`'s router page 2 of `/fr/categories/<id>` opened the default locale's
+ * `/categories/<id>?page=2`, and page 2 of `/fr/discover/1` the English `/discover/2`.
  */
 
 const PAGE_READY_TIMEOUT = 30_000;
@@ -19,8 +23,8 @@ const PAGE_READY_TIMEOUT = 30_000;
 type ListingItem = { slug: string; category?: unknown };
 type Listing = { items: ListingItem[]; total: number; perPage: number };
 
-async function listing(request: APIRequestContext, query: string): Promise<Listing> {
-	const response = await request.get(`/api/items/listing?${query}&lang=en`);
+async function listing(request: APIRequestContext, query: string, lang = 'en'): Promise<Listing> {
+	const response = await request.get(`/api/items/listing?${query}&lang=${lang}`);
 	expect(response.status()).toBe(200);
 	return (await response.json()) as Listing;
 }
@@ -59,9 +63,9 @@ async function gridSlugs(page: Page): Promise<string[]> {
 }
 
 /** The slugs of page `n` of the category, as the listing API pages it. */
-async function apiPage(request: APIRequestContext, id: string, n: number, filters = ''): Promise<string[]> {
+async function apiPage(request: APIRequestContext, id: string, n: number, filters = '', lang = 'en'): Promise<string[]> {
 	const query = `category=${encodeURIComponent(id)}${filters ? `&${filters}` : ''}&page=${n}`;
-	return (await listing(request, query)).items.map((item) => item.slug);
+	return (await listing(request, query, lang)).items.map((item) => item.slug);
 }
 
 /** The address bar's path and query. */
@@ -71,10 +75,10 @@ function pathAndSearch(page: Page): string {
 }
 
 /**
- * Opens a category URL and waits for the stored layout: HOME_TWO's sticky filter bar
+ * Opens a listing URL and waits for the stored layout: HOME_TWO's sticky filter bar
  * (`home-two-layout.tsx`) replaces the HOME_ONE grid after mount, bar included.
  */
-async function openCategory(page: Page, url: string, layout: Layout): Promise<void> {
+async function openListing(page: Page, url: string, layout: Layout): Promise<void> {
 	const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: PAGE_READY_TIMEOUT });
 	expect(response?.status()).toBe(200);
 	const homeTwoBar = page.locator('.sticky.top-16');
@@ -131,7 +135,7 @@ for (const layout of ['Home_One', 'Home_Two'] as Layout[]) {
 			const id = category as string;
 			const path = `/categories/${encodeURIComponent(id)}`;
 
-			await openCategory(page, path, layout);
+			await openListing(page, path, layout);
 			await expectPage(page, path, await apiPage(request, id, 1));
 
 			await clickPage(page, 2, `${path}?page=2`);
@@ -152,7 +156,7 @@ for (const layout of ['Home_One', 'Home_Two'] as Layout[]) {
 			const path = `/categories/${encodeURIComponent(id)}`;
 
 			const sorted = `${path}?sort=name-asc`;
-			await openCategory(page, sorted, layout);
+			await openListing(page, sorted, layout);
 			await expectPage(page, sorted, await apiPage(request, id, 1, 'sort=name-asc'));
 
 			await clickPage(page, 2, `${sorted}&page=2`);
@@ -163,3 +167,46 @@ for (const layout of ['Home_One', 'Home_Two'] as Layout[]) {
 		});
 	});
 }
+
+test.describe('Public: page numbers keep a non-default locale (Home_One, standard pagination)', () => {
+	test.beforeEach(async ({ page }) => {
+		await page.addInitScript(() => {
+			try {
+				localStorage.setItem('layoutHome', 'Home_One');
+				localStorage.setItem('paginationType', 'standard');
+			} catch {
+				/* storage disabled: the default layout and mode are HOME_ONE and standard */
+			}
+		});
+	});
+
+	test('page 2 of /fr/categories/<id> opens /fr/categories/<id>?page=2 in French', async ({ page, request }) => {
+		test.setTimeout(120_000);
+		const category = await findCategory(request, 2);
+		test.skip(category === null, 'No category of the first catalogue items has two pages');
+		const id = category as string;
+		const path = `/fr/categories/${encodeURIComponent(id)}`;
+
+		await openListing(page, path, 'Home_One');
+		await expectPage(page, path, await apiPage(request, id, 1, '', 'fr'));
+
+		await clickPage(page, 2, `${path}?page=2`);
+		await expectPage(page, `${path}?page=2`, await apiPage(request, id, 2, '', 'fr'));
+		await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+
+		await clickPage(page, 1, path);
+		await expectPage(page, path, await apiPage(request, id, 1, '', 'fr'));
+	});
+
+	test('page 2 of /fr/discover/1 opens /fr/discover/2 in French', async ({ page, request }) => {
+		test.setTimeout(120_000);
+		const { total, perPage } = await listing(request, 'page=1', 'fr');
+		test.skip(total <= perPage, 'The catalogue has one page');
+
+		await openListing(page, '/fr/discover/1', 'Home_One');
+		await clickPage(page, 2, '/fr/discover/2');
+		const slugs = (await listing(request, 'page=2', 'fr')).items.map((item) => item.slug);
+		await expectPage(page, '/fr/discover/2', slugs);
+		await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+	});
+});

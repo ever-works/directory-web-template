@@ -16,7 +16,9 @@ import { listingPageHref } from '../utils/listing-page-href';
  * (64 items, 6 pages) opened `/categories/project-management/2`, a 404, on HOME_ONE and HOME_TWO.
  * The category route now tells the grid its pages are `?page=<n>` (`pageStyle="query"`), and
  * `listingPageHref` builds that URL: the filters stay, page 1 has no `page`, so it is the plain
- * `/categories/<id>` that the cached twin serves and the canonical names.
+ * `/categories/<id>` that the cached twin serves and the canonical names. It navigates with the
+ * locale-aware router, as `basePath` has no locale: `/fr/categories/<id>` paged to the default
+ * locale's `/categories/<id>?page=2`.
  */
 
 const APP = join(__dirname, '../..');
@@ -142,5 +144,13 @@ describe('wiring: the category route pages its grid by ?page=<n>', () => {
 		assert.ok(hook.includes("const serverPageStyle = options.serverPagination?.pageStyle ?? 'path';"));
 		assert.ok(hook.includes('router.push(listingPageHref(serverBasePath, serverSearch, target, serverPageStyle));'));
 		assert.doesNotMatch(hook, /\$\{serverBasePath\}\/\$\{target\}/);
+	});
+
+	it("the hook navigates with the locale-aware router, so /fr/... pages stay in French", () => {
+		// `basePath` has no locale: `next/navigation`'s router sent /fr/categories/<id> to the
+		// default locale's /categories/<id>?page=2 (review: Greptile).
+		const hook = code('components/shared-card/hooks/use-pagination-logic.ts');
+		assert.ok(hook.includes('import { useRouter } from "@/i18n/navigation";'));
+		assert.doesNotMatch(hook, /from ["']next\/navigation["']/);
 	});
 });

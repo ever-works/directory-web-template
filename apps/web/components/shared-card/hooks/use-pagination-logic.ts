@@ -1,5 +1,7 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+// The locale-aware router: `basePath` carries no locale, and `/fr/categories/<id>` must page to
+// `/fr/categories/<id>?page=2`, not the default locale's `/categories/<id>?page=2`.
+import { useRouter } from "@/i18n/navigation";
 import { clampAndScrollToTop } from '@/utils/pagination';
 import type { ItemData } from "@/lib/content";
 import { PER_PAGE } from "@/lib/paginate";
