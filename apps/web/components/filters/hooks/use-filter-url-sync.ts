@@ -5,6 +5,7 @@ import {
   filterEditTarget,
   filterEditWritesURL,
   leaveListing,
+  shownFilterSearch,
   windowFilterURLWriteTracker,
 } from '@/lib/utils/filter-url-writes';
 
@@ -79,9 +80,12 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
       tracker.intend(search);
 
       const update = () => {
-        // The user left the listing before the write went out.
+        // The user left the listing before the write went out. Not when the page now shown is
+        // the tag's first page this edit goes to: the write of an older edit made there landed
+        // first (`/tags/gtd?q=x` while a clear made on `/tags/gtd/2` waited), and the clear
+        // still has to be written.
         const currentPath = window.location.pathname;
-        if (currentPath !== editPath) return;
+        if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;
 
         // On /categories/[slug] pages, the URL already reflects the initial filter from
         // the server route. Don't append query params that would conflict with the path
@@ -91,16 +95,19 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         if (!filterEditWritesURL(currentPath)) return;
 
         // A tag's listing ships only its own tag's items: a selection that reaches outside it
-        // opens the main listing, as a new page in the history (back returns to the tag). An
-        // edit on a later page of the tag goes to its first page, as a write; not when the URL
-        // already shows these filters (`FilterURLParser` copying `/tags/gtd/2?sort=x` into the
-        // state calls this too, and page 2 must stay).
+        // opens the main listing, as a new page in the history (back returns to the tag).
         if (target.pathname !== currentPath) {
-          const shown = new URLSearchParams(window.location.search).toString();
-          if (!target.leaves && search === shown) return;
           const url = search ? `${target.pathname}?${search}` : target.pathname;
-          if (target.leaves) router.push(url);
-          else router.replace(url, { scroll: false });
+          if (target.leaves) {
+            router.push(url);
+            return;
+          }
+          // An edit on a later page of the tag opens its first page, as a write the tracker
+          // keeps behind newer edits (a clear made while `/tags/gtd?q=x` loads is written, and
+          // `q=x` is not copied back). Not when the URL already shows these filters:
+          // `FilterURLParser` copying `/tags/gtd/2?sort=x` into the state calls this too.
+          if (!tracker.claimWrite(search, shownFilterSearch(window.location.search, defaultSort))) return;
+          router.replace(url, { scroll: false });
           return;
         }
 

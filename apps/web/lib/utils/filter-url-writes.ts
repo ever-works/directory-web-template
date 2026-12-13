@@ -1,6 +1,6 @@
 import { SORT_OPTIONS } from '@/components/filters/constants';
 import type { SortOption } from '@/components/filters/types';
-import type { FilterState } from './url-filter-sync';
+import { parseFilterFromSearchParams, type FilterState } from './url-filter-sync';
 
 const LISTING_SORTS: ReadonlySet<string> = new Set(Object.values(SORT_OPTIONS));
 
@@ -118,6 +118,26 @@ export function filterEditTarget(
 		};
 	}
 	return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort), leaves: true };
+}
+
+/**
+ * The filters the query string `urlSearch` shows, written as `buildFilterSearch` writes them and
+ * without tags: what a filter edit on a later page of a tag's listing compares with before it
+ * opens the tag's first page. Key order, other keys (`utm_source`) and the default sort spelled
+ * out do not count, so opening `/tags/gtd/2?sort=name-desc&q=task` stays on page 2 while
+ * `FilterURLParser` copies it into the filter state.
+ */
+export function shownFilterSearch(urlSearch: string, defaultSort: string = SORT_OPTIONS.POPULARITY): string {
+	const params = new URLSearchParams(urlSearch);
+	return buildFilterSearch(
+		{
+			...parseFilterFromSearchParams(params),
+			tags: [],
+			q: params.get('q') ?? undefined,
+			sort: params.get('sort') ?? undefined
+		},
+		defaultSort
+	);
 }
 
 /**

@@ -439,7 +439,10 @@ describe('filter URL sync wiring', () => {
 				'const listingPath = window.location.pathname; return () => leaveListing(window, listingPath);'
 			)
 		);
-		const leftGuard = hook.indexOf('if (currentPath !== editPath) return;');
+		// Unless the page now shown is the tag's first page the edit goes to (Spec 020).
+		const leftGuard = hook.indexOf(
+			'if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;'
+		);
 		assert.ok(leftGuard > -1, 'a write is dropped once the page path changed');
 		assert.ok(leftGuard < hook.indexOf('tracker.claimWrite(search, current)'));
 	});

@@ -282,9 +282,13 @@ Spec 020 inverts the model:
   An edit on a later page (`/tags/gtd/3`) opens the tag's first page
   with it (`/tags/gtd?q=…`): the server slices the page the path names,
   so page 3 of a search with 8 matches would be empty. The edit does
-  not move when the URL already shows its filters, as when
-  `FilterURLParser` copies `/tags/gtd/2?sort=x` into the state. Page
-  links encode the tag id (`/tags/a%2Fb/2`), as `tagPath()` does.
+  not move when the URL already shows its filters by value
+  (`shownFilterSearch`: key order, other keys and the default sort do
+  not count), as when `FilterURLParser` copies
+  `/tags/gtd/2?sort=x&utm_source=y` into the state. The move is a write
+  the tracker keeps behind newer edits, so a search cleared while its
+  first page loads stays cleared. Page links encode the tag id
+  (`/tags/a%2Fb/2`), as `tagPath()` does.
   On
   `/tags/<id>/<n>` the URL sync wrote nothing, so the sort control
   changed its label and not the order (on develop too). Category pages
@@ -331,8 +335,9 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   (`page.keyboard`), writes `/tags/<id>?q=<word>` and shows what
   `tag=<id>&q=<word>` lists; picking a second tag in the tag bar opens
   `/?tags=<id>,<other>` with that listing, and Clear All opens `/` with
-  catalogue page 1; picking Name Z-A on `/tags/<id>/2` opens
-  `/tags/<id>?sort=name-desc` with the sorted first page.
+  catalogue page 1; `/tags/<id>/2?sort=name-desc&utm_source=e2e` stays
+  on page 2, and picking Name A-Z there opens `/tags/<id>` with the
+  sorted first page.
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,

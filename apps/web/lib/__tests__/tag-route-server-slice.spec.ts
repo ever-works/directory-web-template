@@ -10,9 +10,11 @@ import { tagListingPage } from '../tag-listing-page';
 import { buildListingPageUrl } from '../utils/listing-page-url';
 import {
 	buildFilterSearch,
+	createFilterURLWriteTracker,
 	filterEditTarget,
 	filterEditWritesURL,
 	isTagListingPath,
+	shownFilterSearch,
 	tagListingSegment
 } from '../utils/filter-url-writes';
 import type { FilterState } from '../utils/url-filter-sync';
@@ -287,6 +289,48 @@ describe("a filter edit on a tag's listing writes its URL", () => {
 		assert.equal(at('/tags/Open%20Source/2').pathname, '/tags/Open%20Source');
 	});
 
+	it('reads the filters a later page shows by value: key order, other keys and the default sort do not count', () => {
+		// FilterURLParser copies `/tags/gtd/2?sort=name-desc&q=task` into the state, which schedules
+		// a write: it must find the URL already showing it, or page 2 opens page 1.
+		const edit = filterEditTarget(
+			{ tags: ['gtd'], categories: [], q: 'task', sort: 'name-desc' },
+			'popularity',
+			'/tags/gtd/2',
+			'gtd'
+		);
+		for (const shown of [
+			'sort=name-desc&q=task',
+			'q=task&utm_source=x&sort=name-desc',
+			'tags=gtd&q=task&sort=name-desc'
+		]) {
+			assert.equal(shownFilterSearch(shown, 'popularity'), edit.search, shown);
+		}
+		assert.equal(shownFilterSearch('sort=popularity', 'popularity'), '');
+		assert.equal(shownFilterSearch('sort=popularity', 'name-asc'), 'sort=popularity');
+		assert.equal(shownFilterSearch('categories=a&categories=b&q=x', 'popularity'), 'categories=a&q=x');
+		assert.equal(shownFilterSearch('', 'popularity'), '');
+	});
+
+	it('keeps a clear made while the first page loads ahead of the search it clears', () => {
+		// On `/tags/gtd/2`: type "x" (writes `/tags/gtd?q=x`), then clear the box before it lands.
+		const clearBeforeLanding = createFilterURLWriteTracker(() => 0);
+		clearBeforeLanding.intend('q=x');
+		assert.equal(clearBeforeLanding.claimWrite('q=x', shownFilterSearch('')), true);
+		clearBeforeLanding.intend('');
+		// The address bar still shows page 2 without a search, as the clear wants: still written.
+		assert.equal(clearBeforeLanding.claimWrite('', shownFilterSearch('')), true);
+		assert.equal(clearBeforeLanding.acceptURL('q=x', '/tags/gtd'), false, 'not copied back');
+		assert.equal(clearBeforeLanding.acceptURL('', '/tags/gtd'), true);
+
+		// The search lands before the clear's debounce: the clear is written on the first page.
+		const searchLandsFirst = createFilterURLWriteTracker(() => 0);
+		searchLandsFirst.intend('q=x');
+		assert.equal(searchLandsFirst.claimWrite('q=x', ''), true);
+		searchLandsFirst.intend('');
+		assert.equal(searchLandsFirst.acceptURL('q=x', '/tags/gtd'), false, 'not copied back');
+		assert.equal(searchLandsFirst.claimWrite('', 'q=x'), true);
+	});
+
 	it('opens the main listing for a selection that reaches outside the tag', () => {
 		const at = (path: string, tags: string[]) => filterEditTarget({ ...filters, tags }, 'popularity', path, 'gtd');
 		assert.deepEqual(at('/tags/gtd', ['gtd', 'free']), {
@@ -386,9 +430,14 @@ describe('wiring', () => {
 	it('the URL sync writes on a tag listing without its tag, and the parser keeps the path tag', () => {
 		const sync = flat('components/filters/hooks/use-filter-url-sync.ts');
 		assert.ok(sync.includes('const target = filterEditTarget(filters, defaultSort, editPath, pathTag);'));
-		assert.ok(sync.includes('if (!target.leaves && search === shown) return;'));
 		assert.ok(
-			sync.includes('if (target.leaves) router.push(url); else router.replace(url, { scroll: false }); return;')
+			sync.includes(
+				'if (!tracker.claimWrite(search, shownFilterSearch(window.location.search, defaultSort))) return; router.replace(url, { scroll: false });'
+			)
+		);
+		assert.ok(sync.includes('if (target.leaves) { router.push(url); return; }'));
+		assert.ok(
+			sync.includes('if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;')
 		);
 		assert.ok(sync.includes('[debounceMs, defaultSort, pathTag, router]'));
 		assert.ok(flat('components/filters/hooks/use-filter-state.ts').includes('pathTag: initialTag,'));
