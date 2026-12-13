@@ -8,6 +8,7 @@ import { configManager } from '@/lib/config-manager';
 import { getHeroBadgeText, getHeroTitle, getHeroTitleGradient, getHeroDescription } from '@/lib/utils/settings';
 import { BreadcrumbJsonLd } from '@/components/seo/breadcrumb-json-ld';
 import { DEFAULT_LOCALE } from '@/lib/constants';
+import type { ListingPageStyle } from '@/lib/utils/listing-page-href';
 
 type ListingProps = {
 	total: number;
@@ -21,6 +22,8 @@ type ListingProps = {
 	initialCategory?: string | null;
 	/** Query string (without `?`) of a filtered listing rendered per request. */
 	search?: string;
+	/** Where the route reads its page number (`'query'`: `/categories/<id>?page=<n>`; default `<basePath>/<n>`). */
+	pageStyle?: ListingPageStyle;
 	/**
 	 * Emit the BreadcrumbList JSON-LD for this listing (default). Pages that
 	 * emit their own trail (category, tag) pass `false`, so a page carries

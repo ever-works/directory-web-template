@@ -45,7 +45,8 @@ Spec 020 inverts the model:
    catalogue down to a single page (`PER_PAGE = 12`) before
    serialising. The browser receives ~50 KB of HTML instead of 3.7 MB.
 2. **URL is the source of truth.** Every filter dimension — `?q=`,
-   `?tags=`, `?categories=`, `?sort=`, `?page=` (as path segment) —
+   `?tags=`, `?categories=`, `?sort=`, the page (a path segment,
+   `/discover/<n>`, `/tags/<id>/<n>`; `?page=<n>` on `/categories/<id>`) —
    round-trips through the URL via `useFilterURLSync` (writes) and
    `FilterURLParser` (reads). Bookmarkable, shareable, deep-linkable.
 3. **JSON peer route.** The new `GET /api/items/listing` mirrors the
@@ -85,7 +86,11 @@ Spec 020 inverts the model:
 - `FilterURLParser` reads the same params on mount + on URL change
   and pushes them into `FilterContext`.
 - URL-driven pagination via `usePaginationLogic.serverPagination` mode
-  (`router.push(`${basePath}/${page}`)`).
+  (`router.push(listingPageHref(basePath, search, page, pageStyle))`,
+  `lib/utils/listing-page-href.ts`): `<basePath>/<n>` on the routes with a
+  page segment (discover, `/tags/<id>/<n>`), `?page=<n>` on
+  `/categories/<id>`, which has none (`pageStyle="query"`; page 1 without
+  `page`). The page's other query parameters stay.
 - Server-paginated infinite scroll via `useServerInfiniteLoading`
   fetching pages from `/api/items/listing`. The request is the page's
   own query string plus, on `/categories/<id>` and `/tags/<id>/<n>`,
@@ -122,6 +127,7 @@ Spec 020 inverts the model:
 | #1317 | `useFilterURLSync`, `FilterURLParser`, `lib/utils/filter-url-writes.ts` | A newer filter edit wins over an older debounced URL write: a clear made while `?q=` loads is written, and the stale URL is not copied back into the search box. |
 | #1321 | `buildFilterSearch`, `useFilterURLSync`, `useFilterState`, `FilterURLParser`, `discover/[page]/page.tsx`, `/api/items/listing`, `categories/[category]/page.tsx`, `tags/[...tag]/page.tsx` | The site's `homepage.default_sort` is left out of every URL write (it was left out only when it was popularity), and the server sorts by it when `sort=` is absent. Category and tag pages use the shared `sortItems` of `lib/listing-server.ts` instead of their own copies, which ignored `date-desc` / `date-asc`. |
 | #1322 | `shared-card/index.tsx`, `lib/utils/listing-page-url.ts`, `/api/items/listing`, `globals-client.tsx`, `home-two-layout.tsx`, `shared-card/utils/sort-utils.ts` | Infinite scroll on `/categories/<id>` and `/tags/<id>/<n>` asks `/api/items/listing` for the path's category (`category=`) or tag (`tag=`), one id each, read whole. The request carried only the page's query string, so scrolling appended pages of the whole catalogue. `/tags/<id>`, which ships the whole catalogue and filters it in the browser, pages through the tag's items (`listingGridTotal`): it showed them all above a bar of the catalogue's 275 pages and fetched more in infinite mode. The grid's name and popularity sorts, which now run there, read a numeric name as text. |
+| #PRNUM | `lib/utils/listing-page-href.ts`, `usePaginationLogic`, `shared-card/index.tsx`, `categories/[category]/page.tsx`, `listing.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | The numbered bar of `/categories/<id>` opens `?page=<n>` (page 1: the plain URL), keeping `q` / `sort` / `tags`. It built `/categories/<id>/<n>`, which has no route: every page number answered 404, on HOME_ONE and HOME_TWO. The category route also hands the grid its canonical path (`/categories/<encoded id>`), not the spelling the request used. |
 
 ## 5. Trade-offs and rejected options
 
@@ -240,6 +246,23 @@ Spec 020 inverts the model:
   pagination back to page 1, as a search, tag or sort change does: on
   page 3, picking a category with 8 of the tag's items showed an empty
   grid with no controls to go back.
+- [x] The numbered pagination bar of a category page opens that
+  category's pages. `/categories/<id>` reads its page from `?page=<n>`,
+  as its canonical and its JSON-LD name it from page 2 on, and has no
+  page segment, but the bar built `<basePath>/<n>` as on `/discover/<n>`
+  and `/tags/<id>/<n>`: on a production build of develop (2026-12-13),
+  page 2 on `/categories/project-management` (64 items, 6 pages) opened
+  `/categories/project-management/2`, a 404, on HOME_ONE and HOME_TWO.
+  The category route passes `pageStyle="query"` to `<Listing>`, which
+  reaches the grid through both layouts, and the bar builds
+  `/categories/<id>?page=<n>` (`listingPageHref`): `q`, `sort` and
+  `tags` stay (repeated keys too), the old `page` gives way, and page 1
+  is the plain `/categories/<id>`, which `next.config.ts` sends to the
+  cached twin. The route hands the grid its canonical path,
+  `/categories/<encodeURIComponent(id)>`, so a request spelled
+  `/categories/<name>` pages to the same URLs the canonical names.
+  A `/categories/<id>/<n>` route or rewrite was not added: it would be a
+  second URL for every page, under a canonical that names the other one.
 
 ## 7. Test plan
 
@@ -266,6 +289,12 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   tag with 13 to 60 items shows each of them once and sends no listing
   request; in standard mode `/tags/<id>` shows 12 cards above a bar
   whose last page is the tag's. All four failed on develop's build.
+- `listing-category-page-links.spec.ts` — on HOME_ONE and HOME_TWO in
+  standard mode, clicking page numbers on a category with three pages
+  opens `?page=2`, `?page=3` and back to the plain URL, and on
+  `?sort=name-asc` opens `?sort=name-asc&page=2` and back; each page's
+  grid lists the slugs of `/api/items/listing?category=<id>&page=<n>`
+  in order. All four failed on develop's build (`/categories/<id>/2`).
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
@@ -305,6 +334,14 @@ the filter state, the parser and both server sorts use that one default.
 slugs worked out from the fixture's indexes. It also covers
 `listingGridTotal`, and wiring checks cover the grid and both listing
 layouts.
+`apps/web/lib/__tests__/category-page-links.spec.ts` covers
+`listingPageHref` in both styles (filters kept, `page` replaced or
+dropped for page 1), checks that every page of a 6-page bar opens the
+page the category route reads (`paginateMeta(sp.page ?? 1)`) on a URL
+the cached twin serves and that equals the page's canonical, and wiring
+checks that the category route passes `pageStyle="query"` and its
+canonical path, that `pageStyle` reaches the grid in both layouts, and
+that the hook builds its URL with `listingPageHref`.
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and
