@@ -460,3 +460,27 @@ test.describe('Public: a tag selection that reaches outside /tags/<id>', () => {
 			.toEqual(catalogue.items.map((item) => item.slug));
 	});
 });
+
+test.describe('Public: a tag page named by its display name', () => {
+	test("/tags/Open%20Source and its page 2 keep listing the tag's items once the filters load", async ({
+		page,
+		request
+	}) => {
+		const first = await listing(request, 'tag=open-source&page=1');
+		test.skip(first.total === 0, 'No item carries the tag open-source in this content');
+		const pages = first.total > first.perPage ? [1, 2] : [1];
+		for (const pageNumber of pages) {
+			const expected = pageNumber === 1 ? first : await listing(request, `tag=open-source&page=${pageNumber}`);
+			const slugs = expected.items.map((item) => item.slug);
+			await page.goto(pageNumber === 1 ? '/tags/Open%20Source' : `/tags/Open%20Source/${pageNumber}`, {
+				waitUntil: 'domcontentloaded',
+				timeout: PAGE_READY_TIMEOUT
+			});
+			await expect.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT }).toEqual(slugs);
+			// The parser copies the path's tag into the filter state after hydration: the id the
+			// route resolved ("open-source"), which the items carry, not the name "Open Source".
+			await page.waitForTimeout(1500);
+			expect(await gridSlugs(page)).toEqual(slugs);
+		}
+	});
+});

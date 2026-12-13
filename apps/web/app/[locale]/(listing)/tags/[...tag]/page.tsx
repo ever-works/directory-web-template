@@ -121,7 +121,7 @@ export default async function TagListing({
       start={start}
       page={page}
       total={total}
-      basePath={`/tags/${tag}`}
+      basePath={`/tags/${encodeURIComponent(tag)}`}
       initialTag={tag}
       search={toSearchString(sp)}
     />

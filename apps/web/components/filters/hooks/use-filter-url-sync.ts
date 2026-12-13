@@ -99,6 +99,9 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         if (target.pathname !== currentPath) {
           const url = search ? `${target.pathname}?${search}` : target.pathname;
           if (target.leaves) {
+            // Recorded as on its way, like a write: deselecting the tag again while the main
+            // listing loads writes the tag's page, which overtakes this push.
+            if (!tracker.claimLeave(search)) return;
             router.push(url);
             return;
           }

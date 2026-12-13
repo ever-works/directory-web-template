@@ -60,8 +60,11 @@ Found on a local production build with that data repo:
   reads no other filter), reach the existing dynamic routes unchanged, as do page numbers
   that are not 1-999999 without a leading zero. A plain `/tags/<id>` goes to
   `tags/[tag]/cached`; with `q`, `sort` or `categories` (the filters it reads) it reaches
-  `tags/[tag]`. `proxy.ts` answers direct requests for the twin paths with 404, and the
-  listing twins 404 on anything but a page number.
+  `tags/[tag]`. `proxy.ts` answers direct requests for the twin paths with 404
+  (`isCachedListingTwinPath`; its matcher names `/tags/:tag/cached` too, since the page
+  matcher skips a tag id with a dot such as `node.js`, and `/tags/tag/cached` stays with
+  the alias route `tags/tag/[...tags]`), and the listing twins 404 on anything but a page
+  number.
 - **R3.** Nothing in a cached page reads the request: the document shell
   (`<html lang dir>`, fonts, providers) moves from the root layout into `[locale]/layout.tsx`
   (`components/layout/document-shell.tsx`), with `[locale]/not-found.tsx` so localized 404s

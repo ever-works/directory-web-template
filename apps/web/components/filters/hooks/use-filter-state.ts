@@ -417,6 +417,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
 
     // URL sync
     acceptURLChange,
+    pathTag: initialTag ?? null,
   }), [
     searchTerm,
     selectedTags,
@@ -447,5 +448,6 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     setLocationCountry,
     clearLocationFilter,
     acceptURLChange,
+    initialTag,
   ]);
 } 

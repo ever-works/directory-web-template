@@ -8,6 +8,7 @@ import type { ItemData } from '@/lib/content';
 
 import { tagListingPage } from '../tag-listing-page';
 import { buildListingPageUrl } from '../utils/listing-page-url';
+import { isCachedListingTwinPath } from '../utils/cached-listing-twin-path';
 import {
 	buildFilterSearch,
 	createFilterURLWriteTracker,
@@ -401,6 +402,8 @@ describe('wiring', () => {
 	it('/tags/<id>/<n> builds its pages the same way', () => {
 		const page = flat('app/[locale]/(listing)/tags/[...tag]/page.tsx');
 		assert.ok(page.includes('tagListingPage( allItems, sp, listing.page, getListingDefaultSort() );'));
+		// Its page links encode the tag id too: `/tags/a%2Fb/3`, not `/tags/a/b/3`.
+		assert.ok(page.includes('basePath={`/tags/${encodeURIComponent(tag)}`}'));
 		assert.doesNotMatch(page, /sortItems\(/);
 	});
 
@@ -424,7 +427,54 @@ describe('wiring', () => {
 		);
 		// The .md mirror of a tag is matched first.
 		assert.ok(config.indexOf("destination: '/:locale/tags/:tag/md'") < config.indexOf('...cachedListings'));
-		assert.ok(flat('proxy.ts').includes('/^\\/tags\\/[^/]+\\/cached\\/?$/.test(pathWithoutLocale)'));
+	});
+
+	it('the proxy answers the twin paths with 404, dotted tag ids included, and leaves the alias route alone', () => {
+		for (const path of [
+			'/tags/gtd/cached',
+			'/tags/gtd/cached/',
+			'/tags/node.js/cached',
+			'/tags/Open%20Source/cached'
+		]) {
+			assert.equal(isCachedListingTwinPath(path), true, path);
+		}
+		assert.equal(isCachedListingTwinPath('/discover/1/cached'), true);
+		assert.equal(isCachedListingTwinPath('/cached-category/pm'), true);
+		// `tags/tag/[...tags]` serves `/tags/tag/cached` as page 1 of the tag `cached`.
+		for (const path of ['/tags/tag/cached', '/tags/gtd', '/tags/gtd/2', '/tags/cached', '/tags/gtd/cached/2']) {
+			assert.equal(isCachedListingTwinPath(path), false, path);
+		}
+		const proxy = flat('proxy.ts');
+		assert.ok(proxy.includes("import { isCachedListingTwinPath } from '@/lib/utils/cached-listing-twin-path';"));
+		assert.doesNotMatch(proxy, /function isCachedListingTwinPath/);
+		// The page matcher skips any path with a dot; these entries let `/tags/node.js/cached` in.
+		assert.ok(proxy.includes("'/tags/:tag/cached', '/:locale/tags/:tag/cached',"));
+	});
+
+	it("the parser selects the tag id the route resolved, not the path's display name", () => {
+		const parser = flat('components/filters/filter-url-parser.tsx');
+		assert.ok(parser.includes('const tag = pathTag ?? decodeURIComponent(tagSegment);'));
+		const state = flat('components/filters/hooks/use-filter-state.ts');
+		assert.ok(state.includes('acceptURLChange, pathTag: initialTag ?? null, }), ['));
+		// Both tag routes give their scope the resolved id.
+		assert.ok(flat('app/[locale]/tags/[tag]/layout.tsx').includes('initialTag={matchedTag?.id ?? null}'));
+		assert.ok(
+			flat('app/[locale]/(listing)/tags/[...tag]/page.tsx').includes(
+				'return { ...result, tag: matchedTag.id, matchedTag, page };'
+			)
+		);
+	});
+
+	it('infinite scroll drops a page that answers after the listing changed', () => {
+		const infinite = flat('components/shared-card/hooks/use-server-infinite-loading.ts');
+		assert.ok(infinite.includes('useEffect(() => { generation.current += 1; setExtraItems([]);'));
+		assert.ok(infinite.includes('const requestGeneration = generation.current;'));
+		assert.ok(
+			infinite.includes(
+				'if (requestGeneration !== generation.current) return; setExtraItems((prev) => [...prev, ...payload.items]);'
+			)
+		);
+		assert.ok(infinite.includes('} catch (err) { if (requestGeneration !== generation.current) return; setError('));
 	});
 
 	it('the URL sync writes on a tag listing without its tag, and the parser keeps the path tag', () => {
@@ -435,7 +485,7 @@ describe('wiring', () => {
 				'if (!tracker.claimWrite(search, shownFilterSearch(window.location.search, defaultSort))) return; router.replace(url, { scroll: false });'
 			)
 		);
-		assert.ok(sync.includes('if (target.leaves) { router.push(url); return; }'));
+		assert.ok(sync.includes('if (!tracker.claimLeave(search)) return; router.push(url); return; }'));
 		assert.ok(
 			sync.includes('if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;')
 		);
@@ -446,7 +496,7 @@ describe('wiring', () => {
 		const parser = flat('components/filters/filter-url-parser.tsx');
 		assert.ok(parser.includes('const tagSegment = tagListingSegment(pathname);'), 'on /tags/<id>/<n> too');
 		assert.ok(parser.includes('if (!tagsParam && tagSegment !== null) {'));
-		assert.ok(parser.includes('const tag = decodeURIComponent(tagSegment);'));
+		assert.ok(parser.includes('const tag = pathTag ?? decodeURIComponent(tagSegment);'));
 		assert.ok(parser.includes('} else if (!categoriesParam && categoryMatch) {'));
 	});
 });

@@ -315,8 +315,17 @@ Spec 020 inverts the model:
   not count), as when `FilterURLParser` copies
   `/tags/gtd/2?sort=x&utm_source=y` into the state. The move is a write
   the tracker keeps behind newer edits, so a search cleared while its
-  first page loads stays cleared. Page links encode the tag id
-  (`/tags/a%2Fb/2`), as `tagPath()` does.
+  first page loads stays cleared; moving between pages of one tag does
+  not count as leaving the listing (`sameTagListing`), which would drop
+  that clear. The push that opens the main listing is recorded the same
+  way (`claimLeave`), so deselecting the second tag while it loads
+  stays on the tag's page. Page links encode the tag id on both routes
+  (`/tags/a%2Fb/2`), as `tagPath()` does. A path naming the tag by its
+  display name (`/tags/Open%20Source/2`) selects the id the route
+  resolved (`pathTag`), not the name, which matched none of the items
+  the page shipped. Infinite scroll drops a page that answers after the
+  filters changed (a generation counter), instead of appending the old
+  filter's items to the new list.
   On HOME_TWO the grid now pages `/tags/<id>` by the server's
   `PER_PAGE`, as on `/tags/<id>/<n>` (`listingGridPerPage`, above),
   not by the visitor's size.
@@ -326,7 +335,11 @@ Spec 020 inverts the model:
   still write nothing (their sidebar would add a second category to the
   query). The location filter still narrows the items the page shipped,
   as on `/` and every sliced listing: the routes and the JSON peer do
-  not read location parameters. A query key given twice counts with its
+  not read location parameters. On `/tags/<id>` that is new (the page
+  shipped the catalogue before), so with location on, a tag's match
+  past its first page is reachable only by clearing the location;
+  a server-side location filter for every sliced listing is a
+  follow-up. A query key given twice counts with its
   first value on both tag routes, as on `discover/[page]`:
   `/tags/<id>/<n>?categories=a&categories=b` answered HTTP 500, and
   `/tags/<id>` would have once it read its query.

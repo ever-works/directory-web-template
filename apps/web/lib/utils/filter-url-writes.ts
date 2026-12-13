@@ -62,6 +62,18 @@ export function tagListingSegment(pathname: string): string | null {
 	return TAG_LISTING_PATH.exec(pathname)?.[2] ?? null;
 }
 
+/**
+ * Whether `a` and `b` are pages of the same tag's listing (`/tags/gtd/2` and `/tags/gtd`, same
+ * locale prefix and the segment spelled the same). An edit on a later page opens the first one
+ * (`filterEditTarget`), and the routes give each its own filter scope, so the listing remounts:
+ * the writes still on their way (a clear made while `/tags/gtd?q=x` loads) stay.
+ */
+export function sameTagListing(a: string, b: string): boolean {
+	const one = TAG_LISTING_PATH.exec(a);
+	const other = TAG_LISTING_PATH.exec(b);
+	return one !== null && other !== null && one[1] === other[1] && one[2] === other[2];
+}
+
 /** Where a filter edit sends the listing. */
 export interface FilterEditTarget {
 	/** The page path: the edited page's own, a tag's first page, or the main listing. */
@@ -175,6 +187,14 @@ export interface FilterURLWriteTracker {
 	 */
 	claimWrite(search: string, current: string): boolean;
 	/**
+	 * Whether a write that opens another page (a tag's listing opening the main listing with
+	 * `search`) has to call the router. It always has to, unless the user followed a link or
+	 * went back/forward after the edit. The write is recorded as on its way, so a newer edit
+	 * that wants the page still shown (the tag deselected again while the main listing loads)
+	 * is written and overtakes it.
+	 */
+	claimLeave(search: string): boolean;
+	/**
 	 * The URL now shows `search` on `pathname`. False when it is one of our own writes that a
 	 * newer edit replaced: the caller must not copy it back into the filter state, since the
 	 * newer write follows. True for our latest write, for a link the user followed to this
@@ -271,6 +291,13 @@ export function createFilterURLWriteTracker(
 			return true;
 		},
 
+		claimLeave(search) {
+			forgetExpired();
+			if (navigatedAt > intendedAt) return false;
+			pending.push({ search, at: now() });
+			return true;
+		},
+
 		acceptURL(search, pathname) {
 			forgetExpired();
 			const link = followed.findIndex((entry) => entry.url === linkKey(search, pathname));
@@ -358,7 +385,8 @@ export function leaveListing(
 	later: (check: () => void) => void = (check) => setTimeout(check, 0)
 ): void {
 	const left = () => {
-		if (win.location.pathname === listingPath) return false;
+		const pathname = win.location.pathname;
+		if (pathname === listingPath || sameTagListing(pathname, listingPath)) return false;
 		windowFilterURLWriteTracker(win).forgetWrites();
 		return true;
 	};

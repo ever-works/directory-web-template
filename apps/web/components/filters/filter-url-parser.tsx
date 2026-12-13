@@ -33,6 +33,7 @@ function FilterURLParserContent() {
     setSearchTerm, searchTerm,
     setSortBy, sortBy, restoreDefaultSort,
     acceptURLChange,
+    pathTag,
   } = useFilters();
   const lastUrlRef = useRef('');
   const isUpdatingRef = useRef(false);
@@ -177,9 +178,12 @@ function FilterURLParserContent() {
     // Parse URL path for single tag/category, for the dimension the query does not name. A tag
     // page's filter edits write the query (`/tags/gtd?categories=x`, without the path's tag), so
     // its `categories=` narrows the tag the path names; it does not replace it.
+    // The tag is the id the route resolved the path to (`pathTag`): a path naming it by its
+    // display name (`/tags/Open%20Source/2`) lists the items of `open-source`, and the grid's
+    // client filter compares the selection with the ids the items carry.
     if (!tagsParam && tagSegment !== null) {
       try {
-        const tag = decodeURIComponent(tagSegment);
+        const tag = pathTag ?? decodeURIComponent(tagSegment);
         urlTags = [tag];
       } catch (error) {
         console.error('Error parsing tag from path:', error);
@@ -302,7 +306,7 @@ function FilterURLParserContent() {
     // Update lastUrlRef at the very end, after all logic has completed
     lastUrlRef.current = currentUrl;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state
+  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state (`pathTag` is fixed: each tag's listing keys its filter scope by the tag)
 
   // A filter edit while a skipped URL waits: replay that URL now, leaving the
   // edited filter alone. Otherwise the edit's own URL write, built from the

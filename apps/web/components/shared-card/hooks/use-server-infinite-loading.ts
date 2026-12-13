@@ -45,11 +45,15 @@ export function useServerInfiniteLoading({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const inFlight = useRef(false);
+  // Bumped whenever the listing changes: a page requested before that answers for the old
+  // filters and must not be appended to the new list.
+  const generation = useRef(0);
 
   // Reset accumulated buffer whenever the SSR slice changes (filters /
   // sort / first-page navigation). React's identity check on `initialItems`
   // handles the trigger.
   useEffect(() => {
+    generation.current += 1;
     setExtraItems([]);
     setNextPage(initialPage + 1);
     setError(null);
@@ -62,6 +66,7 @@ export function useServerInfiniteLoading({
   const loadMore = useCallback(async () => {
     if (inFlight.current || isLoading || !hasMore) return;
     inFlight.current = true;
+    const requestGeneration = generation.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -74,9 +79,11 @@ export function useServerInfiniteLoading({
       if (!Array.isArray(payload.items)) {
         throw new Error('Listing API returned malformed items');
       }
+      if (requestGeneration !== generation.current) return;
       setExtraItems((prev) => [...prev, ...payload.items]);
       setNextPage((prev) => prev + 1);
     } catch (err) {
+      if (requestGeneration !== generation.current) return;
       setError(err instanceof Error ? err : new Error('Failed to load more items'));
     } finally {
       setIsLoading(false);
