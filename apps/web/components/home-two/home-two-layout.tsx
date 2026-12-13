@@ -82,8 +82,8 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           />
         </div>
         <ListingClient
-          // A listing shipped whole (`/tags/<id>`) pages through what the filter
-          // left, not the catalogue (listingGridTotal).
+          // A listing shipped whole pages through what the filter left, not the
+          // count the server sent (listingGridTotal).
           total={listingGridTotal(props.total, props.items.length, props.filteredAndSortedItems.length)}
           start={props.start}
           page={props.page}
@@ -91,6 +91,8 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           categories={categories}
           tags={props.tags}
           items={props.filteredAndSortedItems}
+          // The visitor's page size pages a listing the browser holds whole; a server-sliced one
+          // keeps the server's PER_PAGE pages (listingGridPerPage, in the grid).
           config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage, enableSorting: props.enableSorting ?? true }}
           search={props.search}
           initialCategory={props.initialCategory}

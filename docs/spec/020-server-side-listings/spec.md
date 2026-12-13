@@ -249,6 +249,34 @@ Spec 020 inverts the model:
   pagination back to page 1, as a search, tag or sort change does: on
   page 3, picking a category with 8 of the tag's items showed an empty
   grid with no controls to go back.
+- [x] On the HOME_TWO layout a listing the server slices pages by the
+  server's page size, whatever page size the visitor chose. HOME_TWO
+  hands the grid the visitor's `itemsPerPage` (kept in localStorage,
+  which the server and its cached pages never see), while discover,
+  `/categories/<id>`, `/tags/<id>/<n>` and `/api/items/listing` slice
+  pages of `PER_PAGE` (12). The grid counted the pages and asked for the
+  next one in the visitor's size: on a production build of develop
+  (2026-12-13) with 24 per page, the bar of
+  `/categories/project-management` (64 items) ended at page 3 of 6 and
+  `/` at page 138 of 275, and infinite scroll stopped after 36 of the
+  category's items and loaded nothing on `/tags/gtd/2`; with 6 per page
+  the bars ran on to pages 11, 549 and 7, past the server's last page,
+  onto empty pages. `listingGridPerPage` gives the grid `PER_PAGE` when
+  the server sliced the listing (its total is more than the items it
+  shipped), for the bar, the next-page requests and the header's range
+  alike, and the visitor's size only for a listing the browser holds
+  whole (a collection page, a listing of one page; `/tags/<id>` too until
+  the item below sliced it on the server). The server does not page
+  by the visitor's size: the size lives in the browser, and the cached
+  listing pages (Spec 061) are the same for everyone. HOME_ONE's listing
+  passes no size and is unchanged. A collection page ships every item
+  and the browser filters them, and both of its layouts handed the grid
+  the collection's count; with the grid now paging what it takes for a
+  server slice by `PER_PAGE`, 13 of 20 matches showed a 2-page bar at 24
+  per page and, in infinite mode, appended catalogue page 2 from
+  `/api/items/listing`. Both collection layouts now pass
+  `listingGridTotal`, so a filtered collection pages through its matches
+  in the visitor's size (review: CodeRabbit).
 - [x] `/tags/<id>` ships page 1 of the tag, not the catalogue. It shipped
   every item (3,294 on the demo content) for the browser to narrow to
   the tag: on a production build of develop (2026-12-13) `/tags/gtd`
@@ -289,6 +317,9 @@ Spec 020 inverts the model:
   the tracker keeps behind newer edits, so a search cleared while its
   first page loads stays cleared. Page links encode the tag id
   (`/tags/a%2Fb/2`), as `tagPath()` does.
+  On HOME_TWO the grid now pages `/tags/<id>` by the server's
+  `PER_PAGE`, as on `/tags/<id>/<n>` (`listingGridPerPage`, above),
+  not by the visitor's size.
   On
   `/tags/<id>/<n>` the URL sync wrote nothing, so the sort control
   changed its label and not the order (on develop too). Category pages
@@ -338,6 +369,16 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   catalogue page 1; `/tags/<id>/2?sort=name-desc&utm_source=e2e` stays
   on page 2, and picking Name A-Z there opens `/tags/<id>` with the
   sorted first page.
+- `listing-home-two-per-page.spec.ts` — on HOME_TWO with 24 and with 6
+  items per page (`localStorage`), the standard bar of `/`, of a category
+  and of `/tags/<id>/1` ends at the server's last page, and the tag's
+  last page lists its last items; with 24 per page infinite scroll shows
+  every item of a category once (never asking past its last server page)
+  and appends the rest of a tag on `/tags/<id>/2`. All eight failed on
+  develop's build. A ninth test checks that `/tags/<id>`, sliced on the
+  server since #1324, pages by the server's 12 at 24 per page: 12
+  cards above a bar whose last page is the tag's (it checked the
+  visitor's 24 while `/tags/<id>` held the tag whole).
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
@@ -376,7 +417,14 @@ the filter state, the parser and both server sorts use that one default.
 `/api/items/listing` route over a fixture, checking each page against
 slugs worked out from the fixture's indexes. It also covers
 `listingGridTotal`, and wiring checks cover the grid and both listing
-layouts. `apps/web/lib/__tests__/tag-route-server-slice.spec.ts` covers
+layouts. `apps/web/lib/__tests__/listing-grid-per-page.spec.ts` covers
+`listingGridPerPage` and models the grid's bar and infinite scroll with
+the paging hooks' formulas over the real `/api/items/listing` route, for
+page sizes 1, 6, 12, 24 and 100: the bar ends at the last non-empty
+server page and scrolling from page 1 or 2 shows the rest of the
+listing once; wiring checks pin the grid and the hooks' formulas, and
+that both collection layouts hand the grid `listingGridTotal`.
+`apps/web/lib/__tests__/tag-route-server-slice.spec.ts` covers
 `tagListingPage` (pages, sort and default sort, search and categories),
 checks that page 1 of `/tags/<id>` followed by the pages the real
 `/api/items/listing` route returns for `tag=<id>` lists each of the
