@@ -201,6 +201,16 @@ describe('wiring', () => {
 		assert.ok(web('components/home-two/home-two-layout.tsx').includes('perPage: itemsPerPage'));
 	});
 
+	it("a filtered collection is not taken for a server slice, so it keeps the visitor's size", () => {
+		// The collection page ships every item and the browser filters them. Handed the collection's
+		// count, the grid took 13 of 20 matches for page 1 of a server listing: a 2-page bar at 24 per
+		// page, and in infinite mode catalogue page 2 fetched from /api/items/listing (review: CodeRabbit).
+		const detail = web('components/collections/collection-detail.tsx');
+		assert.ok(detail.includes('total={listingGridTotal(total, items.length, filteredItems.length)}'));
+		assert.ok(detail.includes('total={listingGridTotal(props.total, props.items.length, filteredItems.length)}'));
+		assert.equal(detail.match(/<ListingClient/g)?.length, 2);
+	});
+
 	it('every listing route and the API slice by PER_PAGE', () => {
 		for (const file of [
 			'app/api/items/listing/route.ts',

@@ -21,6 +21,7 @@ import { CardPresets } from "@/components/shared-card";
 import { sortItems } from "@/components/shared-card/utils/sort-utils";
 import { SearchInput } from "@/components/ui/search-input";
 import { useStickyState } from "@/hooks/use-sticky-state";
+import { listingGridTotal } from "@/lib/utils/listing-page-url";
 
 const COLLECTION_SORT_OPTIONS: SortOption[] = [
   "popularity",
@@ -280,7 +281,9 @@ function CollectionHomeTwoLayout({
           />
         </div>
         <ListingClient
-          total={total}
+          // The page ships the whole collection and the browser filters it: page through what
+          // the filter left, not the collection's count (which would pass for a server slice).
+          total={listingGridTotal(total, items.length, filteredItems.length)}
           start={start}
           page={page}
           basePath={basePath}
@@ -405,6 +408,8 @@ function CollectionDetailContent(props: CollectionDetailProps) {
                 </div>
                 <ListingClient
                   {...props}
+                  // Shipped whole and filtered in the browser, as in the HOME_TWO layout above.
+                  total={listingGridTotal(props.total, props.items.length, filteredItems.length)}
                   categories={[]}
                   items={filteredItems}
                   totalCount={props.items.length}

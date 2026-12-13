@@ -165,6 +165,9 @@ for (const itemsPerPage of [24, 6]) {
 }
 
 test.describe('Public: HOME_TWO with 24 items per page, infinite scroll', () => {
+	// Finding a listing, opening it and the 90 s scroll poll must fit in the test's own time.
+	test.describe.configure({ timeout: 180_000 });
+
 	test.beforeEach(async ({ page }) => {
 		await storeHomeTwo(page, 'infinite', 24);
 	});

@@ -258,8 +258,15 @@ Spec 020 inverts the model:
   alike, and the visitor's size only for a listing the browser holds
   whole (`/tags/<id>`, a listing of one page). The server does not page
   by the visitor's size: the size lives in the browser, and the cached
-  listing pages (Spec 061) are the same for everyone. HOME_ONE passes no
-  size and is unchanged.
+  listing pages (Spec 061) are the same for everyone. HOME_ONE's listing
+  passes no size and is unchanged. A collection page ships every item
+  and the browser filters them, and both of its layouts handed the grid
+  the collection's count; with the grid now paging what it takes for a
+  server slice by `PER_PAGE`, 13 of 20 matches showed a 2-page bar at 24
+  per page and, in infinite mode, appended catalogue page 2 from
+  `/api/items/listing`. Both collection layouts now pass
+  `listingGridTotal`, so a filtered collection pages through its matches
+  in the visitor's size (review: CodeRabbit).
 
 ## 7. Test plan
 
@@ -337,7 +344,8 @@ layouts. `apps/web/lib/__tests__/listing-grid-per-page.spec.ts` covers
 the paging hooks' formulas over the real `/api/items/listing` route, for
 page sizes 1, 6, 12, 24 and 100: the bar ends at the last non-empty
 server page and scrolling from page 1 or 2 shows the rest of the
-listing once; wiring checks pin the grid and the hooks' formulas.
+listing once; wiring checks pin the grid and the hooks' formulas, and
+that both collection layouts hand the grid `listingGridTotal`.
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and
