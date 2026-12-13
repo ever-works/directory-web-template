@@ -240,6 +240,33 @@ Spec 020 inverts the model:
   pagination back to page 1, as a search, tag or sort change does: on
   page 3, picking a category with 8 of the tag's items showed an empty
   grid with no controls to go back.
+- [x] On the HOME_TWO layout a listing the server slices pages by the
+  server's page size, whatever page size the visitor chose. HOME_TWO
+  hands the grid the visitor's `itemsPerPage` (kept in localStorage,
+  which the server and its cached pages never see), while discover,
+  `/categories/<id>`, `/tags/<id>/<n>` and `/api/items/listing` slice
+  pages of `PER_PAGE` (12). The grid counted the pages and asked for the
+  next one in the visitor's size: on a production build of develop
+  (2026-12-13) with 24 per page, the bar of
+  `/categories/project-management` (64 items) ended at page 3 of 6 and
+  `/` at page 138 of 275, and infinite scroll stopped after 36 of the
+  category's items and loaded nothing on `/tags/gtd/2`; with 6 per page
+  the bars ran on to pages 11, 549 and 7, past the server's last page,
+  onto empty pages. `listingGridPerPage` gives the grid `PER_PAGE` when
+  the server sliced the listing (its total is more than the items it
+  shipped), for the bar, the next-page requests and the header's range
+  alike, and the visitor's size only for a listing the browser holds
+  whole (`/tags/<id>`, a listing of one page). The server does not page
+  by the visitor's size: the size lives in the browser, and the cached
+  listing pages (Spec 061) are the same for everyone. HOME_ONE's listing
+  passes no size and is unchanged. A collection page ships every item
+  and the browser filters them, and both of its layouts handed the grid
+  the collection's count; with the grid now paging what it takes for a
+  server slice by `PER_PAGE`, 13 of 20 matches showed a 2-page bar at 24
+  per page and, in infinite mode, appended catalogue page 2 from
+  `/api/items/listing`. Both collection layouts now pass
+  `listingGridTotal`, so a filtered collection pages through its matches
+  in the visitor's size (review: CodeRabbit).
 
 ## 7. Test plan
 
@@ -270,6 +297,17 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   items) and `open-source` tag (30 items), written by
   `apps/web-e2e/scripts/seed-ci-content.sh`; on the earlier three-item
   catalogue no category or tag had a second page and all four skipped.
+- `listing-home-two-per-page.spec.ts` — on HOME_TWO with 24 and with 6
+  items per page (`localStorage`), the standard bar of `/`, of a category
+  and of `/tags/<id>/1` ends at the server's last page, and the tag's
+  last page lists its last items; with 24 per page infinite scroll shows
+  every item of a category once (never asking past its last server page)
+  and appends the rest of a tag on `/tags/<id>/2`. All eight failed on
+  develop's build. A ninth test checks that `/tags/<id>`, held whole by
+  the browser, still pages by the visitor's 24.
+  On the e2e catalogue (`seed-ci-content.sh`) eight of the nine run;
+  the category infinite-scroll test needs a category of 37 to 120
+  items and skips.
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
@@ -308,7 +346,13 @@ the filter state, the parser and both server sorts use that one default.
 `/api/items/listing` route over a fixture, checking each page against
 slugs worked out from the fixture's indexes. It also covers
 `listingGridTotal`, and wiring checks cover the grid and both listing
-layouts.
+layouts. `apps/web/lib/__tests__/listing-grid-per-page.spec.ts` covers
+`listingGridPerPage` and models the grid's bar and infinite scroll with
+the paging hooks' formulas over the real `/api/items/listing` route, for
+page sizes 1, 6, 12, 24 and 100: the bar ends at the last non-empty
+server page and scrolling from page 1 or 2 shows the rest of the
+listing once; wiring checks pin the grid and the hooks' formulas, and
+that both collection layouts hand the grid `listingGridTotal`.
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and

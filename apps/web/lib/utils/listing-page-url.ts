@@ -1,3 +1,5 @@
+import { PER_PAGE } from '@/lib/paginate';
+
 /**
  * The category or tag a listing page lists by its path, not by its query string: `/categories/<id>`
  * lists the category's items and `/tags/<id>/<n>` the tag's. `<Listing>` gets them as
@@ -50,4 +52,20 @@ export function buildListingPageUrl(search: string, page: number, scope: Listing
  */
 export function listingGridTotal(serverTotal: number, shippedCount: number, shownCount: number): number {
 	return serverTotal > shippedCount ? serverTotal : shownCount;
+}
+
+/**
+ * The page size the listing grid pages by. A listing the server sliced (`isServerSliced`: discover,
+ * `/categories/<id>`, `/tags/<id>/<n>`) comes in the server's pages of `PER_PAGE`, which
+ * `/api/items/listing` serves too, so the grid counts its pages and asks for the next one in that
+ * size. The visitor's own page size (`itemsPerPage`, which HOME_TWO hands the grid) lives in the
+ * browser, which neither the server nor its cached pages see, so it can only page a listing the
+ * browser holds whole (`/tags/<id>`, a listing of one page). Paging a server-sliced listing by it
+ * broke both modes: with 24 the bar of a 64-item category ended at page 3 of 6 and infinite scroll
+ * stopped after 36 items; with 6 the bar ran to page 11, past the server's last page, onto empty
+ * pages.
+ */
+export function listingGridPerPage(isServerSliced: boolean, chosenPerPage?: number): number {
+	if (isServerSliced || !chosenPerPage || chosenPerPage < 1) return PER_PAGE;
+	return chosenPerPage;
 }
