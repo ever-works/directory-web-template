@@ -21,6 +21,8 @@
 #     listing-infinite-scroll-taxonomy.spec.ts and listing-infinite-scroll.spec.ts. They and the
 #     three items beside them are dated before the sample items, so a newest-first listing still
 #     starts with those.
+#   - admin/tags.spec.ts renames and deletes the first tag of the admin list, which sorts by name:
+#     `css` ("CSS"), which only the three items outside the scroll fixture carry and no spec needs.
 #   - Every renderable item field is set, so listing cards never print "undefined"
 #     (listing-overall-page-error-state spec).
 #   - Blog posts (Spec 050), legal pages (legal-frontmatter-metadata.spec.ts, with

@@ -266,6 +266,10 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   tag with 13 to 60 items shows each of them once and sends no listing
   request; in standard mode `/tags/<id>` shows 12 cards above a bar
   whose last page is the tag's. All four failed on develop's build.
+  In CI they run on the e2e catalogue's `developer-tools` category (31
+  items) and `open-source` tag (30 items), written by
+  `apps/web-e2e/scripts/seed-ci-content.sh`; on the earlier three-item
+  catalogue no category or tag had a second page and all four skipped.
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
