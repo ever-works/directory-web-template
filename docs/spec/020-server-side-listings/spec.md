@@ -369,6 +369,10 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   catalogue page 1; `/tags/<id>/2?sort=name-desc&utm_source=e2e` stays
   on page 2, and picking Name A-Z there opens `/tags/<id>` with the
   sorted first page.
+  In CI they run on the e2e catalogue's `developer-tools` category (31
+  items) and `open-source` tag (30 items), written by
+  `apps/web-e2e/scripts/seed-ci-content.sh`; on the earlier three-item
+  catalogue no category or tag had a second page and they skipped.
 - `listing-home-two-per-page.spec.ts` — on HOME_TWO with 24 and with 6
   items per page (`localStorage`), the standard bar of `/`, of a category
   and of `/tags/<id>/1` ends at the server's last page, and the tag's
@@ -379,6 +383,9 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   server since #1324, pages by the server's 12 at 24 per page: 12
   cards above a bar whose last page is the tag's (it checked the
   visitor's 24 while `/tags/<id>` held the tag whole).
+  On the e2e catalogue (`seed-ci-content.sh`) eight of the nine run;
+  the category infinite-scroll test needs a category of 37 to 120
+  items and skips.
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
