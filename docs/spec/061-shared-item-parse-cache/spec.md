@@ -63,8 +63,9 @@ Found on a local production build with that data repo:
   `tags/[tag]`. `proxy.ts` answers direct requests for the twin paths with 404
   (`isCachedListingTwinPath`; its matcher names `/tags/:tag/cached` too, since the page
   matcher skips a tag id with a dot such as `node.js`, and `/tags/tag/cached` stays with
-  the alias route `tags/tag/[...tags]`), and the listing twins 404 on anything but a page
-  number.
+  the alias route `tags/tag/[...tags]`, which is also why a tag whose id is `tag` is not
+  rewritten: its twin path would reach the alias), and the listing twins 404 on anything but
+  a page number.
 - **R3.** Nothing in a cached page reads the request: the document shell
   (`<html lang dir>`, fonts, providers) moves from the root layout into `[locale]/layout.tsx`
   (`components/layout/document-shell.tsx`), with `[locale]/not-found.tsx` so localized 404s

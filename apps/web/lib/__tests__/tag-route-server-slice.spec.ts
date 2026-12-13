@@ -310,6 +310,14 @@ describe("a filter edit on a tag's listing writes its URL", () => {
 		assert.equal(shownFilterSearch('sort=popularity', 'name-asc'), 'sort=popularity');
 		assert.equal(shownFilterSearch('categories=a&categories=b&q=x', 'popularity'), 'categories=a&q=x');
 		assert.equal(shownFilterSearch('', 'popularity'), '');
+		// As FilterURLParser reads them: the search trimmed, categories slugified, an unknown sort ignored.
+		assert.equal(shownFilterSearch('q=%20task%20&sort=name-desc', 'popularity'), edit.search);
+		assert.equal(
+			shownFilterSearch('categories=Project%20Management', 'popularity'),
+			buildFilterSearch({ tags: [], categories: ['project-management'] }, 'popularity')
+		);
+		assert.equal(shownFilterSearch('sort=bogus&q=task', 'popularity'), 'q=task');
+		assert.equal(shownFilterSearch('q=%20%20', 'popularity'), '');
 	});
 
 	it('keeps a clear made while the first page loads ahead of the search it clears', () => {
@@ -422,11 +430,35 @@ describe('wiring', () => {
 		assert.ok(config.includes("const tagFilters = ['q', 'sort', 'categories'].map(query);"));
 		assert.ok(
 			config.includes(
-				"source: `/:locale(${localeGroup})/tags/:tag`, missing: tagFilters, destination: '/:locale/tags/:tag/cached'"
+				"source: `/:locale(${localeGroup})/tags/:tag((?!tag$)[^/]+)`, missing: tagFilters, destination: '/:locale/tags/:tag/cached'"
 			)
 		);
 		// The .md mirror of a tag is matched first.
 		assert.ok(config.indexOf("destination: '/:locale/tags/:tag/md'") < config.indexOf('...cachedListings'));
+	});
+
+	it('the twin rewrite leaves a tag whose id is `tag` to the dynamic route', () => {
+		// Next matches `source` with path-to-regexp; `/tags/tag/cached` is the alias route `tags/tag/[...tags]`.
+		const source = /source: `(\/:locale\(\$\{localeGroup\}\)\/tags\/:tag[^`]*)`,\s*missing: tagFilters/.exec(
+			web('next.config.ts')
+		)?.[1];
+		assert.ok(source, 'the tag twin rule');
+		const { pathToRegexp } = Module.createRequire(__filename)('next/dist/compiled/path-to-regexp') as {
+			pathToRegexp: (path: string) => RegExp;
+		};
+		const rule = pathToRegexp(source.replace('${localeGroup}', 'en|fr'));
+		for (const path of [
+			'/en/tags/gtd',
+			'/fr/tags/Open%20Source',
+			'/en/tags/tags',
+			'/en/tags/tagx',
+			'/en/tags/my-tag'
+		]) {
+			assert.ok(rule.test(path), path);
+		}
+		for (const path of ['/en/tags/tag', '/en/tags/gtd/2', '/de/tags/gtd']) {
+			assert.ok(!rule.test(path), path);
+		}
 	});
 
 	it('the proxy answers the twin paths with 404, dotted tag ids included, and leaves the alias route alone', () => {

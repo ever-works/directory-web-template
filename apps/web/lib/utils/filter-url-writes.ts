@@ -1,5 +1,6 @@
 import { SORT_OPTIONS } from '@/components/filters/constants';
 import type { SortOption } from '@/components/filters/types';
+import { slugify } from '@/lib/utils';
 import { parseFilterFromSearchParams, type FilterState } from './url-filter-sync';
 
 const LISTING_SORTS: ReadonlySet<string> = new Set(Object.values(SORT_OPTIONS));
@@ -135,18 +136,23 @@ export function filterEditTarget(
 /**
  * The filters the query string `urlSearch` shows, written as `buildFilterSearch` writes them and
  * without tags: what a filter edit on a later page of a tag's listing compares with before it
- * opens the tag's first page. Key order, other keys (`utm_source`) and the default sort spelled
- * out do not count, so opening `/tags/gtd/2?sort=name-desc&q=task` stays on page 2 while
- * `FilterURLParser` copies it into the filter state.
+ * opens the tag's first page. Read as `FilterURLParser` reads them (the search trimmed,
+ * categories slugified, an unknown sort ignored), so key order, other keys (`utm_source`), the
+ * default sort spelled out and such spellings do not count: opening
+ * `/tags/gtd/2?sort=name-desc&q=%20task%20` stays on page 2 while the parser copies it into
+ * the filter state.
  */
 export function shownFilterSearch(urlSearch: string, defaultSort: string = SORT_OPTIONS.POPULARITY): string {
 	const params = new URLSearchParams(urlSearch);
+	const shown = parseFilterFromSearchParams(params);
+	const sort = params.get('sort');
 	return buildFilterSearch(
 		{
-			...parseFilterFromSearchParams(params),
+			...shown,
 			tags: [],
-			q: params.get('q') ?? undefined,
-			sort: params.get('sort') ?? undefined
+			categories: shown.categories.map((category) => slugify(category.trim())).filter(Boolean),
+			q: params.get('q')?.trim() || undefined,
+			sort: sort && LISTING_SORTS.has(sort) ? sort : undefined
 		},
 		defaultSort
 	);

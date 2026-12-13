@@ -176,7 +176,9 @@ const nextConfig: NextConfig = {
 				destination: '/:locale/cached-category/:category/:page'
 			},
 			{
-				source: `/:locale(${localeGroup})/tags/:tag`,
+				// Not a tag whose id is `tag`: `/tags/tag/cached` belongs to the alias route
+				// `tags/tag/[...tags]` (a static segment wins), which would look up a tag `cached`.
+				source: `/:locale(${localeGroup})/tags/:tag((?!tag$)[^/]+)`,
 				missing: tagFilters,
 				destination: '/:locale/tags/:tag/cached'
 			}

@@ -312,8 +312,9 @@ Spec 020 inverts the model:
   so page 3 of a search with 8 matches would be empty. The edit does
   not move when the URL already shows its filters by value
   (`shownFilterSearch`: key order, other keys and the default sort do
-  not count), as when `FilterURLParser` copies
-  `/tags/gtd/2?sort=x&utm_source=y` into the state. The move is a write
+  not count, and the URL is read as `FilterURLParser` reads it, the
+  search trimmed, categories slugified and an unknown sort ignored), as
+  when the parser copies `/tags/gtd/2?sort=x&q=%20y%20` into the state. The move is a write
   the tracker keeps behind newer edits, so a search cleared while its
   first page loads stays cleared; moving between pages of one tag does
   not count as leaving the listing (`sameTagListing`), which would drop
@@ -343,7 +344,12 @@ Spec 020 inverts the model:
   follow-up. A query key given twice counts with its
   first value on both tag routes, as on `discover/[page]`:
   `/tags/<id>/<n>?categories=a&categories=b` answered HTTP 500, and
-  `/tags/<id>` would have once it read its query.
+  `/tags/<id>` would have once it read its query. A tag id with a comma
+  does not survive the move to the main listing: `?tags=` is a comma
+  list on every listing (the tag bar on `/` writes it the same way), so
+  the destination reads it as two tags. The catalogue has none; a
+  lossless list format would change every filtered URL, so it waits for
+  a tag that needs it.
 
 ## 7. Test plan
 
