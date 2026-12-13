@@ -51,12 +51,21 @@ Found on a local production build with that data repo:
 **Cached pages**
 
 - **R1.** Item and tag pages are ISR for every slug (`generateStaticParams` returns `[]`).
+  Since Spec 020's tag slice (#1324) the tag page reads `q`, `sort` and `categories`, so its
+  plain URL is served by the cached twin `tags/[tag]/cached` (R2) and filtered URLs by the
+  dynamic `tags/[tag]`.
 - **R2.** Plain home / `/discover` / `/discover/<n>` and category / `?page=<n>` URLs are
   rewritten (`next.config.ts`, `missing` query conditions) to cached twin routes. URLs with
   `q`, `sort`, `tags` or `categories` (discover), or `q`, `sort`, `tags` (category, which
   reads no other filter), reach the existing dynamic routes unchanged, as do page numbers
-  that are not 1-999999 without a leading zero. `proxy.ts` answers direct requests for
-  the twin paths with 404, and the twins 404 on anything but a page number.
+  that are not 1-999999 without a leading zero. A plain `/tags/<id>` goes to
+  `tags/[tag]/cached`; with `q`, `sort` or `categories` (the filters it reads) it reaches
+  `tags/[tag]`. `proxy.ts` answers direct requests for the twin paths with 404
+  (`isCachedListingTwinPath`; its matcher names `/tags/:tag/cached` too, since the page
+  matcher skips a tag id with a dot such as `node.js`, and `/tags/tag/cached` stays with
+  the alias route `tags/tag/[...tags]`, which is also why a tag whose id is `tag` is not
+  rewritten: its twin path would reach the alias), and the listing twins 404 on anything but
+  a page number.
 - **R3.** Nothing in a cached page reads the request: the document shell
   (`<html lang dir>`, fonts, providers) moves from the root layout into `[locale]/layout.tsx`
   (`components/layout/document-shell.tsx`), with `[locale]/not-found.tsx` so localized 404s
@@ -195,6 +204,8 @@ Found on a local production build with that data repo:
   commit takes the focus and caret back (`lib/utils/search-focus-handoff.ts`, layout effects, so
   no keystroke falls in between; a record nobody takes in that commit is dropped). Category pages
   write no filter URL (`useFilterURLSync` skips `/categories/<slug>`), so they never switch.
+  A tag's page does (#1324): its scope lives in `tags/[tag]/layout.tsx`, above the twin and
+  the dynamic route, as discover's does.
   A new page number is a new `[page]` segment and a new filter scope, as before.
   Because the scope now outlives the switch, its state has to follow every URL that lands, as
   a fresh scope did: the filter setters compute the new value before the URL write reads it
@@ -222,8 +233,10 @@ Found on a local production build with that data repo:
 
 ## 4. Out of scope
 
-- The tag page still sends the whole catalogue (6.3 MB of HTML in this data set): its
-  in-page tag filter is a client-side multi-select over those items (Q-061d).
+- The tag page sent the whole catalogue (6.3 MB of HTML in this data set): its in-page tag
+  filter was a client-side multi-select over those items (Q-061d). Spec 020 (#1324) now
+  ships page 1 of the tag, and a tag selection other than the page's tag opens the main
+  listing with it.
 - On the cached twins the server renders with the internal path, so `usePathname()`-based
   active states (header) can differ until the first client navigation (Q-061e).
 - Sending only the message namespaces client components use (a page carries the whole

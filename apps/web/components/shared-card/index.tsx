@@ -18,7 +18,7 @@ import { useItemFiltering } from "./hooks/use-item-filtering";
 import { useItemSorting } from "./hooks/use-item-sorting";
 import { usePaginationLogic, useFilterChangeDetection } from "./hooks/use-pagination-logic";
 import { useServerInfiniteLoading } from "./hooks/use-server-infinite-loading";
-import { buildListingPageUrl } from "@/lib/utils/listing-page-url";
+import { buildListingPageUrl, listingGridPerPage } from "@/lib/utils/listing-page-url";
 import type { ListingPageStyle } from "@/lib/utils/listing-page-href";
 import { SharedCardHeader, EmptyState } from "./shared-card-header";
 import { SharedCardGrid } from "./shared-card-grid";
@@ -175,8 +175,7 @@ export function SharedCard(props: ExtendedCardProps) {
   } = props;
 
   // Merge config with defaults
-  const config = useMemo(() => ({ ...DEFAULT_CONFIG, ...rawConfig }), [rawConfig]);
-  const perPage = config.perPage ?? PER_PAGE;
+  const mergedConfig = useMemo(() => ({ ...DEFAULT_CONFIG, ...rawConfig }), [rawConfig]);
 
   // Get theme and filter state
   const { layoutKey, setLayoutKey, paginationType, isMapView, setIsMapView } = useLayoutTheme();
@@ -193,6 +192,11 @@ export function SharedCard(props: ExtendedCardProps) {
   // would otherwise compute `totalPages = ceil(items.length / perPage) = 1`
   // and silently hide the pagination controls.
   const isServerSliced = typeof total === 'number' && total > items.length;
+
+  // A server-sliced listing comes in the server's pages of PER_PAGE; the page size the caller asked
+  // for (HOME_TWO: the visitor's `itemsPerPage`) only pages a listing the browser holds whole.
+  const perPage = listingGridPerPage(isServerSliced, mergedConfig.perPage);
+  const config = useMemo(() => ({ ...mergedConfig, perPage }), [mergedConfig, perPage]);
 
   // Map view availability
   const { settings: locationSettings } = useLocationSettings();
@@ -245,7 +249,7 @@ export function SharedCard(props: ExtendedCardProps) {
     handlePageChange,
     resetToFirstPage,
   } = usePaginationLogic(sortedItems, {
-    perPage: config.perPage,
+    perPage,
     showPagination: config.showPagination ?? true,
     serverPagination,
   });
@@ -387,7 +391,7 @@ export function SharedCard(props: ExtendedCardProps) {
         filteredCount={filteredCount}
         totalCount={totalCount}
         isInfinite={paginationType === "infinite"}
-        start={paginationType === "infinite" ? 0 : (currentPage - 1) * (config.perPage || PER_PAGE)}
+        start={paginationType === "infinite" ? 0 : (currentPage - 1) * perPage}
         hasActiveFilters={hasActiveFilters}
         config={config}
         tags={props.tags}

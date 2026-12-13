@@ -9,6 +9,7 @@ import {
 	followedLinkURL,
 	leaveListing,
 	listingDefaultSort,
+	sameTagListing,
 	windowFilterURLWriteTracker,
 	type LinkClick,
 	type TrackerWindow
@@ -402,6 +403,82 @@ describe('windowFilterURLWriteTracker', () => {
 		assert.equal(tracker.acceptURL('tags=x', '/'), false);
 	});
 
+	it("keeps them when the listing moved to another page of the same tag's listing", () => {
+		// On `/tags/gtd/2` a search opens `/tags/gtd?q=x` (another route, another filter scope),
+		// and the user clears the box while it loads: the clear must still win.
+		const page = fakeWindow();
+		page.win.location.pathname = '/tags/gtd/2';
+		const tracker = windowFilterURLWriteTracker(page.win);
+		tracker.intend('q=x');
+		tracker.claimWrite('q=x', '');
+		tracker.intend('');
+		page.win.location.pathname = '/tags/gtd';
+		leaveListing(page.win, '/tags/gtd/2', (check) => check());
+		assert.equal(tracker.acceptURL('q=x', '/tags/gtd'), false, 'the stale search is not copied back');
+		assert.equal(tracker.claimWrite('', 'q=x'), true, 'the clear is written');
+	});
+
+	it("abandons them when the user went to another tag's listing", () => {
+		for (const [from, to] of [
+			['/tags/gtd/2', '/tags/free'],
+			['/fr/tags/gtd', '/tags/gtd'],
+			['/tags/gtd', '/']
+		]) {
+			const page = fakeWindow();
+			page.win.location.pathname = from;
+			const tracker = windowFilterURLWriteTracker(page.win);
+			tracker.intend('q=x');
+			tracker.claimWrite('q=x', '');
+			tracker.intend('');
+			page.win.location.pathname = to;
+			leaveListing(page.win, from, () => assert.fail('no second check needed'));
+			assert.equal(tracker.acceptURL('q=x', to), true, `${from} -> ${to}`);
+		}
+	});
+
+	it('pages of one tag are one listing; other tags, locales and the index are not', () => {
+		assert.equal(sameTagListing('/tags/gtd/2', '/tags/gtd'), true);
+		assert.equal(sameTagListing('/fr/tags/gtd', '/fr/tags/gtd/3/'), true);
+		assert.equal(sameTagListing('/tags/gtd', '/tags/free'), false);
+		assert.equal(sameTagListing('/fr/tags/gtd', '/tags/gtd'), false);
+		assert.equal(sameTagListing('/tags/paging/2', '/tags/paging/3'), false, 'the tag index');
+		assert.equal(sameTagListing('/', '/'), false);
+	});
+
+	it('records the push that leaves a tag listing, so deselecting the tag while it loads overtakes it', () => {
+		// On `/tags/gtd`, select `free` (push `/?tags=gtd%2Cfree`), then deselect it before it lands.
+		const tracker = createFilterURLWriteTracker(() => 0);
+		tracker.intend('tags=gtd%2Cfree');
+		assert.equal(tracker.claimLeave('tags=gtd%2Cfree'), true);
+		tracker.intend('');
+		// The address bar still shows `/tags/gtd` without a query, as the undo wants: still written.
+		assert.equal(tracker.claimWrite('', ''), true);
+		assert.equal(tracker.acceptURL('tags=gtd%2Cfree', '/'), false, 'the discarded selection is not copied');
+		assert.equal(tracker.acceptURL('', '/tags/gtd'), true);
+	});
+
+	it('says a leave is on its way until a newer write overtakes it, so the undo skips its debounce', () => {
+		const tracker = createFilterURLWriteTracker(() => 0);
+		assert.equal(tracker.leaving(), false);
+		tracker.intend('tags=gtd%2Cfree');
+		tracker.claimLeave('tags=gtd%2Cfree');
+		assert.equal(tracker.leaving(), true, 'an edit now is written at once');
+		tracker.intend('');
+		tracker.claimWrite('', '');
+		assert.equal(tracker.leaving(), false, 'the undo overtook it: typing debounces again');
+		// The leave landed: the tag's listing is gone, and with it the writes made there.
+		tracker.claimLeave('tags=gtd%2Cfree');
+		tracker.forgetWrites();
+		assert.equal(tracker.leaving(), false);
+	});
+
+	it('does not push a leave the user overtook with a navigation of their own', () => {
+		const tracker = createFilterURLWriteTracker(() => 0);
+		tracker.intend('tags=gtd%2Cfree');
+		tracker.forgetWrites();
+		assert.equal(tracker.claimLeave('tags=gtd%2Cfree'), false);
+	});
+
 	it('checks again once the address bar has caught up', () => {
 		const { win, tracker } = abandonedTagWrite();
 		let checkAgain: (() => void) | undefined;
@@ -439,7 +516,10 @@ describe('filter URL sync wiring', () => {
 				'const listingPath = window.location.pathname; return () => leaveListing(window, listingPath);'
 			)
 		);
-		const leftGuard = hook.indexOf('if (currentPath !== editPath) return;');
+		// Unless the page now shown is the tag's first page the edit goes to (Spec 020).
+		const leftGuard = hook.indexOf(
+			'if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;'
+		);
 		assert.ok(leftGuard > -1, 'a write is dropped once the page path changed');
 		assert.ok(leftGuard < hook.indexOf('tracker.claimWrite(search, current)'));
 	});
@@ -448,10 +528,15 @@ describe('filter URL sync wiring', () => {
 		const state = read('hooks/use-filter-state.ts');
 		const web = (path: string) => readFileSync(join(__dirname, '../../..', path), 'utf8').replace(/\s+/g, ' ');
 		// The hook builds every write with the listing's default, which the filter state passes in.
-		assert.ok(hook.includes('const search = buildFilterSearch(filters, defaultSort);'));
-		assert.ok(hook.includes('[debounceMs, defaultSort, router]'));
+		// (`filterEditTarget` builds it with `buildFilterSearch`, less a tag page's own tag.)
+		assert.ok(hook.includes('const target = filterEditTarget(filters, defaultSort, editPath, pathTag);'));
+		assert.ok(hook.includes('[debounceMs, defaultSort, pathTag, router]'));
 		assert.ok(state.includes('const defaultSortBy: SortOption = listingDefaultSort(initialSortBy);'));
-		assert.ok(state.includes("useFilterURLSync({ basePath: '/', locale, defaultSort: defaultSortBy })"));
+		assert.ok(
+			state.includes(
+				"useFilterURLSync({ basePath: '/', locale, defaultSort: defaultSortBy, pathTag: initialTag, })"
+			)
+		);
 		// A URL that loses `sort=` means the configured default, popularity or not.
 		assert.ok(parser.includes("} else if (!sortParam && prevUrl.includes('sort=')) {"));
 		assert.ok(!parser.includes('sortBy !== SORT_OPTIONS.POPULARITY'));
@@ -462,7 +547,9 @@ describe('filter URL sync wiring', () => {
 			)
 		);
 		assert.ok(
-			web('app/[locale]/(listing)/listing-filter-scope.tsx').includes('const defaultSort = getListingDefaultSort();')
+			web('app/[locale]/(listing)/listing-filter-scope.tsx').includes(
+				'const defaultSort = getListingDefaultSort();'
+			)
 		);
 		assert.ok(
 			web('app/[locale]/(listing)/discover/[page]/page.tsx').includes(
@@ -470,14 +557,21 @@ describe('filter URL sync wiring', () => {
 			)
 		);
 		assert.ok(
-			web('app/api/items/listing/route.ts').includes("sortItems(filtered, sp.get('sort') || getListingDefaultSort())")
+			web('app/api/items/listing/route.ts').includes(
+				"sortItems(filtered, sp.get('sort') || getListingDefaultSort())"
+			)
 		);
 		// Category and tag pages (and the cached category twin, which renders the category page)
 		// use the shared sort, so a search there without `sort=` keeps the default order.
-		for (const page of ['app/[locale]/categories/[category]/page.tsx', 'app/[locale]/(listing)/tags/[...tag]/page.tsx']) {
+		const category = web('app/[locale]/categories/[category]/page.tsx');
+		assert.ok(category.includes('import { sortItems } from "@/lib/listing-server";'));
+		assert.ok(category.includes('sortItems(filtered, sp.sort || getListingDefaultSort())'));
+		assert.ok(!category.includes('function sortItems('));
+		// Both tag routes (`/tags/<id>`, `/tags/<id>/<n>`) build their pages with `tagListingPage`.
+		assert.ok(web('lib/tag-listing-page.ts').includes('sortItems(filtered, first(query.sort) || defaultSort)'));
+		for (const page of ['app/[locale]/tags/[tag]/page.tsx', 'app/[locale]/(listing)/tags/[...tag]/page.tsx']) {
 			const src = web(page);
-			assert.ok(src.includes('import { sortItems } from "@/lib/listing-server";'), page);
-			assert.ok(src.includes('sortItems(filtered, sp.sort || getListingDefaultSort())'), page);
+			assert.match(src, /tagListingPage\( ?\w+, sp, [\w.]+, getListingDefaultSort\(\) ?\)/, page);
 			assert.ok(!src.includes('function sortItems('), page);
 		}
 	});

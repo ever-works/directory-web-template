@@ -95,10 +95,17 @@ Spec 020 inverts the model:
   visitor's locale prefix: `basePath` carries none.
 - Server-paginated infinite scroll via `useServerInfiniteLoading`
   fetching pages from `/api/items/listing`. The request is the page's
-  own query string plus, on `/categories/<id>` and `/tags/<id>/<n>`,
-  the category (`category=`) or tag (`tag=`) the path names: one id
-  each, read whole, on top of the comma-separated filters
+  own query string plus, on `/categories/<id>`, `/tags/<id>` and
+  `/tags/<id>/<n>`, the category (`category=`) or tag (`tag=`) the path
+  names: one id each, read whole, on top of the comma-separated filters
   (`buildListingPageUrl`, `lib/utils/listing-page-url.ts`).
+- `/tags/<id>` ships page 1 of the tag, built like `/tags/<id>/<n>`
+  builds its pages (`tagListingPage`, `lib/tag-listing-page.ts`), and
+  reads `q`, `sort` and `categories` from its query string. The plain
+  URL is served by a cached twin (`tags/[tag]/cached`, Spec 061), and
+  a filter edit on a tag's listing writes its URL without the path's
+  own tag; a tag selection other than that tag opens the main listing
+  with it (`filterEditTarget`, `lib/utils/filter-url-writes.ts`).
 - Tag-strip hard cap (`TAG_STRIP_HARD_CAP = 30`) to prevent the
   855-tag DOM bloat we observed pre-cap.
 - `slugify`-aware category-selection state so URL ⇄ context
@@ -129,6 +136,7 @@ Spec 020 inverts the model:
 | #1317 | `useFilterURLSync`, `FilterURLParser`, `lib/utils/filter-url-writes.ts` | A newer filter edit wins over an older debounced URL write: a clear made while `?q=` loads is written, and the stale URL is not copied back into the search box. |
 | #1321 | `buildFilterSearch`, `useFilterURLSync`, `useFilterState`, `FilterURLParser`, `discover/[page]/page.tsx`, `/api/items/listing`, `categories/[category]/page.tsx`, `tags/[...tag]/page.tsx` | The site's `homepage.default_sort` is left out of every URL write (it was left out only when it was popularity), and the server sorts by it when `sort=` is absent. Category and tag pages use the shared `sortItems` of `lib/listing-server.ts` instead of their own copies, which ignored `date-desc` / `date-asc`. |
 | #1322 | `shared-card/index.tsx`, `lib/utils/listing-page-url.ts`, `/api/items/listing`, `globals-client.tsx`, `home-two-layout.tsx`, `shared-card/utils/sort-utils.ts` | Infinite scroll on `/categories/<id>` and `/tags/<id>/<n>` asks `/api/items/listing` for the path's category (`category=`) or tag (`tag=`), one id each, read whole. The request carried only the page's query string, so scrolling appended pages of the whole catalogue. `/tags/<id>`, which ships the whole catalogue and filters it in the browser, pages through the tag's items (`listingGridTotal`): it showed them all above a bar of the catalogue's 275 pages and fetched more in infinite mode. The grid's name and popularity sorts, which now run there, read a numeric name as text. |
+| #1324 | `tags/[tag]/page.tsx`, `tags/[tag]/cached/page.tsx`, `tags/[tag]/layout.tsx`, `lib/tag-listing-page.ts`, `(listing)/tags/[...tag]/page.tsx`, `next.config.ts`, `proxy.ts`, `useFilterURLSync`, `lib/utils/filter-url-writes.ts`, `FilterURLParser` | `/tags/<id>` ships page 1 of the tag instead of the whole catalogue (`/tags/gtd`: 610 KB of HTML instead of 3.1 MB). It reads `q`, `sort` and `categories`, a cached twin serves the plain URL, and a layout keeps the filter state across the switch. A filter edit on a tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) writes the URL without the path's tag, so the sort control, the search box and the category filter go through the server there; on `/tags/<id>/<n>` the sort control used to change its label only. A tag selection other than the path's tag opens the main listing with it (`/?tags=gtd,free`). |
 | #1326 | `lib/utils/listing-page-href.ts`, `usePaginationLogic`, `shared-card/index.tsx`, `categories/[category]/page.tsx`, `listing.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | The numbered bar of `/categories/<id>` opens `?page=<n>` (page 1: the plain URL), keeping `q` / `sort` / `tags`. It built `/categories/<id>/<n>`, which has no route: every page number answered 404, on HOME_ONE and HOME_TWO. The category route also hands the grid its canonical path (`/categories/<encoded id>`), not the spelling the request used. The bar navigates with the locale-aware router, so `/fr/...` listings (discover and tags too) page within French. |
 
 ## 5. Trade-offs and rejected options
@@ -230,9 +238,10 @@ Spec 020 inverts the model:
   `sortItems` as the category route; the tag route's `fetchByTag`
   matches tag ids the same way (case-insensitive) for items whose `tags`
   is a list.
-- [x] `/tags/<id>` (one segment) ships the whole catalogue and the
-  browser narrows it to the tag; the grid pages through what that filter
-  left. It was handed the catalogue's count, so it took the tag's items
+- [x] (Superseded by the next criterion: `/tags/<id>` no longer ships
+  the whole catalogue.) `/tags/<id>` (one segment) ships the whole
+  catalogue and the browser narrows it to the tag; the grid pages
+  through what that filter left. It was handed the catalogue's count, so it took the tag's items
   for page 1 of the catalogue: all of them (40 on `/tags/gtd`) above a
   275-page bar, and in infinite mode more pages fetched from
   `/api/items/listing` (catalogue items on develop, the tag's own again,
@@ -248,6 +257,107 @@ Spec 020 inverts the model:
   pagination back to page 1, as a search, tag or sort change does: on
   page 3, picking a category with 8 of the tag's items showed an empty
   grid with no controls to go back.
+- [x] On the HOME_TWO layout a listing the server slices pages by the
+  server's page size, whatever page size the visitor chose. HOME_TWO
+  hands the grid the visitor's `itemsPerPage` (kept in localStorage,
+  which the server and its cached pages never see), while discover,
+  `/categories/<id>`, `/tags/<id>/<n>` and `/api/items/listing` slice
+  pages of `PER_PAGE` (12). The grid counted the pages and asked for the
+  next one in the visitor's size: on a production build of develop
+  (2026-12-13) with 24 per page, the bar of
+  `/categories/project-management` (64 items) ended at page 3 of 6 and
+  `/` at page 138 of 275, and infinite scroll stopped after 36 of the
+  category's items and loaded nothing on `/tags/gtd/2`; with 6 per page
+  the bars ran on to pages 11, 549 and 7, past the server's last page,
+  onto empty pages. `listingGridPerPage` gives the grid `PER_PAGE` when
+  the server sliced the listing (its total is more than the items it
+  shipped), for the bar, the next-page requests and the header's range
+  alike, and the visitor's size only for a listing the browser holds
+  whole (a collection page, a listing of one page; `/tags/<id>` too until
+  the item below sliced it on the server). The server does not page
+  by the visitor's size: the size lives in the browser, and the cached
+  listing pages (Spec 061) are the same for everyone. HOME_ONE's listing
+  passes no size and is unchanged. A collection page ships every item
+  and the browser filters them, and both of its layouts handed the grid
+  the collection's count; with the grid now paging what it takes for a
+  server slice by `PER_PAGE`, 13 of 20 matches showed a 2-page bar at 24
+  per page and, in infinite mode, appended catalogue page 2 from
+  `/api/items/listing`. Both collection layouts now pass
+  `listingGridTotal`, so a filtered collection pages through its matches
+  in the visitor's size (review: CodeRabbit).
+- [x] `/tags/<id>` ships page 1 of the tag, not the catalogue. It shipped
+  every item (3,294 on the demo content) for the browser to narrow to
+  the tag: on a production build of develop (2026-12-13) `/tags/gtd`
+  was 3.1 MB of HTML (601 KB gzipped) for its 40 items, against
+  605 KB for `/tags/gtd/1`. It now filters, sorts and slices on the
+  server as `/tags/<id>/<n>` does (`tagListingPage`), so page 1 of
+  `/tags/<id>` is `/tags/<id>/1`: 610 KB (110 KB gzipped). Lighthouse
+  (median of 3, same machine) moved desktop TTI from 3.2 s to 2.6 s and
+  total blocking time from 1,243 ms to 481 ms; mobile TTI from 15.9 s
+  to 12.8 s and LCP from 4.5 s to 2.1 s. Its tag matches items as
+  `/api/items/listing`'s `tag=` does (`filterItems`), so infinite scroll
+  goes on with the tag's page 2 (`tag=<id>`) and shows each item once;
+  page links go to `/tags/<id>/<n>`. Title, description, canonical and
+  `x-nextjs-cache: HIT` of the plain URL are unchanged: the route now
+  reads `q`, `sort` and `categories`, so the plain URL is rewritten to
+  its cached twin `tags/[tag]/cached` (Spec 061; `proxy.ts` answers it
+  with 404 when requested directly), and `tags/[tag]/layout.tsx` holds
+  the filter state across the switch between the two, as discover's
+  layout does. The listing's search, sort and category filter used to
+  run in the browser over the catalogue and never touched the URL; on a
+  sliced page they have to reach the server, so a filter edit on a
+  tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) writes the URL as `/`
+  does, less the path's own tag (`filterEditTarget`: picking
+  Name Z-A writes `/tags/gtd?sort=name-desc`), and `FilterURLParser`
+  keeps the path's tag when the query names categories. A tag
+  selection other than the path's tag (a second tag picked in the
+  tag bar, the tag's own chip removed, Clear all) asks for items the
+  page does not ship, so it opens the main listing with that selection
+  (`/?tags=gtd,free`, the locale's `/` for none), as a tag card on
+  `/tags` does; on develop the browser narrowed the catalogue instead.
+  An edit on a later page (`/tags/gtd/3`) opens the tag's first page
+  with it (`/tags/gtd?q=…`): the server slices the page the path names,
+  so page 3 of a search with 8 matches would be empty. The edit does
+  not move when the URL already shows its filters by value
+  (`shownFilterSearch`: key order, other keys and the default sort do
+  not count, and the URL is read as `FilterURLParser` reads it, the
+  search trimmed, categories slugified and an unknown sort ignored), as
+  when the parser copies `/tags/gtd/2?sort=x&q=%20y%20` into the state. The move is a write
+  the tracker keeps behind newer edits, so a search cleared while its
+  first page loads stays cleared; moving between pages of one tag does
+  not count as leaving the listing (`sameTagListing`), which would drop
+  that clear. The push that opens the main listing is recorded the same
+  way (`claimLeave`), and an edit made while it loads skips its
+  debounce (`leaving()`), so deselecting the second tag then stays on
+  the tag's page even when the main listing would land within 300 ms. Page links encode the tag id on both routes
+  (`/tags/a%2Fb/2`), as `tagPath()` does. A path naming the tag by its
+  display name (`/tags/Open%20Source/2`) selects the id the route
+  resolved (`pathTag`), not the name, which matched none of the items
+  the page shipped. Infinite scroll drops a page that answers after the
+  filters changed (a generation counter), instead of appending the old
+  filter's items to the new list.
+  On HOME_TWO the grid now pages `/tags/<id>` by the server's
+  `PER_PAGE`, as on `/tags/<id>/<n>` (`listingGridPerPage`, above),
+  not by the visitor's size.
+  On
+  `/tags/<id>/<n>` the URL sync wrote nothing, so the sort control
+  changed its label and not the order (on develop too). Category pages
+  still write nothing (their sidebar would add a second category to the
+  query). The location filter still narrows the items the page shipped,
+  as on `/` and every sliced listing: the routes and the JSON peer do
+  not read location parameters. On `/tags/<id>` that is new (the page
+  shipped the catalogue before), so with location on, a tag's match
+  past its first page is reachable only by clearing the location;
+  a server-side location filter for every sliced listing is a
+  follow-up. A query key given twice counts with its
+  first value on both tag routes, as on `discover/[page]`:
+  `/tags/<id>/<n>?categories=a&categories=b` answered HTTP 500, and
+  `/tags/<id>` would have once it read its query. A tag id with a comma
+  does not survive the move to the main listing: `?tags=` is a comma
+  list on every listing (the tag bar on `/` writes it the same way), so
+  the destination reads it as two tags. The catalogue has none; a
+  lossless list format would change every filtered URL, so it waits for
+  a tag that needs it.
 - [x] The numbered pagination bar of a category page opens that
   category's pages. `/categories/<id>` reads its page from `?page=<n>`,
   as its canonical and its JSON-LD name it from page 2 on, and has no
@@ -295,9 +405,39 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   three sends `category=<id>` / `tag=<id>`, every item returned is in
   that category or has that tag, and the appended slugs equal the grid of
   `/categories/<id>?page=2` / `/tags/<id>/3`; scrolling `/tags/<id>` of a
-  tag with 13 to 60 items shows each of them once and sends no listing
-  request; in standard mode `/tags/<id>` shows 12 cards above a bar
-  whose last page is the tag's. All four failed on develop's build.
+  tag with 13 to 60 items shows its first 12, sends `tag=<id>` for the
+  next pages, appends the grid of `/tags/<id>/2` and ends with each item
+  once (it sent no request while `/tags/<id>` shipped the catalogue); in
+  standard mode `/tags/<id>` shows 12 cards above a bar whose last page
+  is the tag's, and its page 2 link opens `/tags/<id>/2`; picking Name
+  Z-A on `/tags/<id>` writes `/tags/<id>?sort=name-desc` and shows the
+  first page `/api/items/listing?tag=<id>&sort=name-desc` lists, and
+  its page 2 link opens `/tags/<id>/2?sort=name-desc` with the sorted
+  page 2 and stays there; typing a word of the tag's first item into
+  the search box keeps its focus across the switch from the cached twin
+  (`page.keyboard`), writes `/tags/<id>?q=<word>` and shows what
+  `tag=<id>&q=<word>` lists; picking a second tag in the tag bar opens
+  `/?tags=<id>,<other>` with that listing, and Clear All opens `/` with
+  catalogue page 1; `/tags/<id>/2?sort=name-desc&utm_source=e2e` stays
+  on page 2, and picking Name A-Z there opens `/tags/<id>` with the
+  sorted first page.
+  In CI they run on the e2e catalogue's `developer-tools` category (31
+  items) and `open-source` tag (30 items), written by
+  `apps/web-e2e/scripts/seed-ci-content.sh`; on the earlier three-item
+  catalogue no category or tag had a second page and they skipped.
+- `listing-home-two-per-page.spec.ts` — on HOME_TWO with 24 and with 6
+  items per page (`localStorage`), the standard bar of `/`, of a category
+  and of `/tags/<id>/1` ends at the server's last page, and the tag's
+  last page lists its last items; with 24 per page infinite scroll shows
+  every item of a category once (never asking past its last server page)
+  and appends the rest of a tag on `/tags/<id>/2`. All eight failed on
+  develop's build. A ninth test checks that `/tags/<id>`, sliced on the
+  server since #1324, pages by the server's 12 at 24 per page: 12
+  cards above a bar whose last page is the tag's (it checked the
+  visitor's 24 while `/tags/<id>` held the tag whole).
+  On the e2e catalogue (`seed-ci-content.sh`) eight of the nine run;
+  the category infinite-scroll test needs a category of 37 to 120
+  items and skips.
 - `listing-category-page-links.spec.ts` — on HOME_ONE and HOME_TWO in
   standard mode, clicking page numbers on a category with three pages
   opens `?page=2`, `?page=3` and back to the plain URL, and on
@@ -309,6 +449,8 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   `/fr/discover/2`, with the French API's slugs and `<html lang="fr">`;
   both failed on the first version of #1326 (`/categories/<id>?page=2`,
   `/discover/2`).
+  In CI they run on the e2e catalogue's `developer-tools` category (31
+  items, three pages; `seed-ci-content.sh`).
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
@@ -347,7 +489,27 @@ the filter state, the parser and both server sorts use that one default.
 `/api/items/listing` route over a fixture, checking each page against
 slugs worked out from the fixture's indexes. It also covers
 `listingGridTotal`, and wiring checks cover the grid and both listing
-layouts.
+layouts. `apps/web/lib/__tests__/listing-grid-per-page.spec.ts` covers
+`listingGridPerPage` and models the grid's bar and infinite scroll with
+the paging hooks' formulas over the real `/api/items/listing` route, for
+page sizes 1, 6, 12, 24 and 100: the bar ends at the last non-empty
+server page and scrolling from page 1 or 2 shows the rest of the
+listing once; wiring checks pin the grid and the hooks' formulas, and
+that both collection layouts hand the grid `listingGridTotal`.
+`apps/web/lib/__tests__/tag-route-server-slice.spec.ts` covers
+`tagListingPage` (pages, sort and default sort, search and categories),
+checks that page 1 of `/tags/<id>` followed by the pages the real
+`/api/items/listing` route returns for `tag=<id>` lists each of the
+tag's items once and in order (with and without `sort` / `categories`),
+covers `isTagListingPath`, `tagListingSegment`, `filterEditTarget`
+(stays on the tag's page for its own tag, by id, segment or case;
+sends an edit on a later page to the tag's first page; opens the
+locale's main listing for any other selection) and
+`filterEditWritesURL`, and wiring checks cover both tag routes, the
+twin, its layout, the rewrite, `proxy.ts`, the URL sync and the parser
+(which reads the path's tag on `/tags/<id>/<n>` too: it read only
+`/tags/<id>`, so the tag dropped out of the filter state on page 2,
+and with this change that sent `/tags/gtd/2?sort=x` to `/?sort=x`).
 `apps/web/lib/__tests__/category-page-links.spec.ts` covers
 `listingPageHref` in both styles (filters kept, `page` replaced or
 dropped for page 1), checks that every page of a 6-page bar opens the

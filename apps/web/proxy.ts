@@ -21,6 +21,7 @@ import { getToken } from 'next-auth/jwt';
 import { createSafeCallbackUrl } from '@/lib/auth/validate-callback-url';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/constants';
 import { isSupportedLocale } from '@/lib/i18n/locale-names';
+import { isCachedListingTwinPath } from '@/lib/utils/cached-listing-twin-path';
 
 const intl = createIntlMiddleware(routing);
 
@@ -391,11 +392,6 @@ async function supabaseGuard(req: NextRequest, baseRes: NextResponse): Promise<N
 
 /* ──────────────────────────────────── Main middleware ─────────────────────────────────── */
 
-/** `/discover/<n>/cached` and `/cached-category/...`: rewrite targets of next.config.ts (Spec 061). */
-function isCachedListingTwinPath(pathWithoutLocale: string): boolean {
-	return /^\/discover\/[^/]+\/cached\/?$/.test(pathWithoutLocale) || /^\/cached-category(\/|$)/.test(pathWithoutLocale);
-}
-
 export default async function proxy(req: NextRequest) {
 	const cfg = getAuthConfig();
 	const originalPathname = req.nextUrl.pathname;
@@ -680,6 +676,10 @@ export const config = {
 		// other agent-access URLs (`/data/*.json`, `/.well-known/*`) contain a
 		// dot and are already skipped.
 		'/((?!api|trpc|_next|_vercel|mcp$|a2a$|opengraph-image$|.*\\..*).*)',
+		// The cached tag twins, which the pattern above skips for a tag id with a dot
+		// (`/tags/node.js/cached`): the 404 below must still answer them (Spec 061).
+		'/tags/:tag/cached',
+		'/:locale/tags/:tag/cached',
 		// Edge guard for admin API surface — see `adminApiEdgeGuard`
 		'/api/admin/:path*'
 	]

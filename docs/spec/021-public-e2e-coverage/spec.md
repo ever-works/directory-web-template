@@ -105,6 +105,13 @@ The bar is: **a regression that breaks user-visible behaviour on
   / categories tests that run next.
 - `active-filters-and-clear.spec.ts` `beforeEach` wipes cookies +
   localStorage as a belt-and-braces measure.
+- The CI catalogue is written by
+  `apps/web-e2e/scripts/seed-ci-content.sh`, which the E2E workflow
+  calls, so a catalogue change needs no workflow edit. Besides the
+  sample items, blog posts and static pages, it holds 30 approved items
+  in one category and one tag (`developer-tools`, `open-source`) and
+  three items outside that tag: 35 approved items, three listing pages
+  of 12. The script's header lists which specs rely on which data.
 
 ## 4. Out of scope
 
@@ -133,7 +140,10 @@ The bar is: **a regression that breaks user-visible behaviour on
 1. **Skip-gracefully when data is absent.** Use `test.skip(condition,
    reason)` rather than failing when the deployment doesn't have the
    feature enabled (e.g. infinite scroll mode disabled, empty
-   catalogue). Keeps the suite green on demo + minimal forks.
+   catalogue). Keeps the suite green on demo + minimal forks. A skip
+   is not coverage, though: when a spec needs data the CI catalogue
+   lacks, add it to `apps/web-e2e/scripts/seed-ci-content.sh` so the
+   spec runs in CI.
 2. **Direct-URL tests are the source of truth for behaviour.** Widget
    interactions are tested separately and may soft-fail (debounce
    races, controlled-input blanks during URL sync). The contract is
