@@ -247,19 +247,20 @@ describe("a filter edit on a tag's listing writes its URL", () => {
 	it("stays on the tag's page without its tag while that tag is the selection", () => {
 		const at = (path: string, f = filters, sort = 'popularity', pathTag: string | null = 'gtd') =>
 			filterEditTarget(f, sort, path, pathTag);
-		assert.deepEqual(at('/tags/gtd'), { pathname: '/tags/gtd', search: 'sort=name-asc' });
-		assert.deepEqual(at('/fr/tags/gtd/2'), { pathname: '/fr/tags/gtd/2', search: 'sort=name-asc' });
+		assert.deepEqual(at('/tags/gtd'), { pathname: '/tags/gtd', search: 'sort=name-asc', leaves: false });
+		assert.deepEqual(at('/tags/gtd/'), { pathname: '/tags/gtd/', search: 'sort=name-asc', leaves: false });
 		assert.deepEqual(at('/tags/gtd', { ...filters, categories: ['pm'], q: 'x' }, 'name-asc'), {
 			pathname: '/tags/gtd',
-			search: 'categories=pm&q=x'
+			search: 'categories=pm&q=x',
+			leaves: false
 		});
 		// The site's default sort is left out as everywhere: a plain `/tags/<id>` is the cached twin.
-		assert.deepEqual(at('/tags/gtd', filters, 'name-asc'), { pathname: '/tags/gtd', search: '' });
+		assert.deepEqual(at('/tags/gtd', filters, 'name-asc'), { pathname: '/tags/gtd', search: '', leaves: false });
 		// Reached by display name or another case: the state holds the id (layout) or the segment (parser).
 		const openSource = { ...filters, tags: ['open-source'] };
 		assert.equal(
 			at('/tags/Open%20Source/2', openSource, 'popularity', 'open-source').pathname,
-			'/tags/Open%20Source/2'
+			'/tags/Open%20Source'
 		);
 		const bySegment = { ...filters, tags: ['Open Source'] };
 		assert.equal(at('/tags/Open%20Source', bySegment, 'popularity', 'open-source').pathname, '/tags/Open%20Source');
@@ -273,15 +274,37 @@ describe("a filter edit on a tag's listing writes its URL", () => {
 		assert.equal(at('/tags/%E0%A4%A', filters, 'popularity', null).pathname, '/');
 	});
 
+	it('goes from a later page of the tag to its first page: the server slices the page the path names', () => {
+		// On `/tags/gtd/3`, a search with 8 matches showed an empty page 3.
+		const at = (path: string) => filterEditTarget({ ...filters, q: 'x' }, 'popularity', path, 'gtd');
+		assert.deepEqual(at('/tags/gtd/3'), { pathname: '/tags/gtd', search: 'q=x&sort=name-asc', leaves: false });
+		assert.deepEqual(at('/fr/tags/gtd/2/'), {
+			pathname: '/fr/tags/gtd',
+			search: 'q=x&sort=name-asc',
+			leaves: false
+		});
+		// The segment stays as the address bar spells it.
+		assert.equal(at('/tags/Open%20Source/2').pathname, '/tags/Open%20Source');
+	});
+
 	it('opens the main listing for a selection that reaches outside the tag', () => {
 		const at = (path: string, tags: string[]) => filterEditTarget({ ...filters, tags }, 'popularity', path, 'gtd');
-		assert.deepEqual(at('/tags/gtd', ['gtd', 'free']), { pathname: '/', search: 'tags=gtd%2Cfree&sort=name-asc' });
-		assert.deepEqual(at('/tags/gtd/3', ['free']), { pathname: '/', search: 'tags=free&sort=name-asc' });
+		assert.deepEqual(at('/tags/gtd', ['gtd', 'free']), {
+			pathname: '/',
+			search: 'tags=gtd%2Cfree&sort=name-asc',
+			leaves: true
+		});
+		assert.deepEqual(at('/tags/gtd/3', ['free']), {
+			pathname: '/',
+			search: 'tags=free&sort=name-asc',
+			leaves: true
+		});
 		// The path's tag removed, or every filter cleared: the whole catalogue, in the page's locale.
-		assert.deepEqual(at('/fr/tags/gtd', []), { pathname: '/fr', search: 'sort=name-asc' });
+		assert.deepEqual(at('/fr/tags/gtd', []), { pathname: '/fr', search: 'sort=name-asc', leaves: true });
 		assert.deepEqual(filterEditTarget({ tags: [], categories: [] }, 'popularity', '/de/tags/gtd/2', 'gtd'), {
 			pathname: '/de',
-			search: ''
+			search: '',
+			leaves: true
 		});
 	});
 
@@ -289,7 +312,8 @@ describe("a filter edit on a tag's listing writes its URL", () => {
 		for (const path of ['/', '/discover/2', '/tags', '/fr/tags/paging/2', '/categories/pm']) {
 			assert.deepEqual(filterEditTarget(filters, 'popularity', path, 'gtd'), {
 				pathname: path,
-				search: buildFilterSearch(filters, 'popularity')
+				search: buildFilterSearch(filters, 'popularity'),
+				leaves: false
 			});
 		}
 		assert.equal(buildFilterSearch(filters, 'popularity'), 'tags=gtd&sort=name-asc');
@@ -319,7 +343,9 @@ describe('wiring', () => {
 		);
 		assert.ok(page.includes('items={pageItems} total={total} start={start} page={page}'));
 		assert.ok(
-			page.includes('basePath={`/tags/${matchedTag.id}`} initialTag={matchedTag.id} search={toSearchString(sp)}')
+			page.includes(
+				'basePath={`/tags/${encodeURIComponent(matchedTag.id)}`} initialTag={matchedTag.id} search={toSearchString(sp)}'
+			)
 		);
 		assert.ok(page.includes('filterScopeInLayout'));
 		assert.doesNotMatch(page, /items=\{items\}/);
@@ -360,10 +386,9 @@ describe('wiring', () => {
 	it('the URL sync writes on a tag listing without its tag, and the parser keeps the path tag', () => {
 		const sync = flat('components/filters/hooks/use-filter-url-sync.ts');
 		assert.ok(sync.includes('const target = filterEditTarget(filters, defaultSort, editPath, pathTag);'));
+		assert.ok(sync.includes('if (!target.leaves && search === shown) return;'));
 		assert.ok(
-			sync.includes(
-				'if (target.pathname !== currentPath) { router.push(search ? `${target.pathname}?${search}` : target.pathname); return; }'
-			)
+			sync.includes('if (target.leaves) router.push(url); else router.replace(url, { scroll: false }); return;')
 		);
 		assert.ok(sync.includes('[debounceMs, defaultSort, pathTag, router]'));
 		assert.ok(flat('components/filters/hooks/use-filter-state.ts').includes('pathTag: initialTag,'));

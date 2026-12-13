@@ -91,9 +91,16 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         if (!filterEditWritesURL(currentPath)) return;
 
         // A tag's listing ships only its own tag's items: a selection that reaches outside it
-        // opens the main listing, as a new page in the history (back returns to the tag).
+        // opens the main listing, as a new page in the history (back returns to the tag). An
+        // edit on a later page of the tag goes to its first page, as a write; not when the URL
+        // already shows these filters (`FilterURLParser` copying `/tags/gtd/2?sort=x` into the
+        // state calls this too, and page 2 must stay).
         if (target.pathname !== currentPath) {
-          router.push(search ? `${target.pathname}?${search}` : target.pathname);
+          const shown = new URLSearchParams(window.location.search).toString();
+          if (!target.leaves && search === shown) return;
+          const url = search ? `${target.pathname}?${search}` : target.pathname;
+          if (target.leaves) router.push(url);
+          else router.replace(url, { scroll: false });
           return;
         }
 

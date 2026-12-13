@@ -331,6 +331,37 @@ test.describe('Public: /tags/<id> in standard pagination', () => {
 		expect(new URL(page.url()).searchParams.get('sort')).toBe('name-desc');
 	});
 
+	test("a sort picked on /tags/<id>/2 opens the tag's first page in that sort", async ({ page, request }) => {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		const sorted = await listing(request, `tag=${encodeURIComponent(id)}&sort=name-desc&page=1`);
+
+		await page.goto(`/tags/${encodeURIComponent(id)}/2`, {
+			waitUntil: 'domcontentloaded',
+			timeout: PAGE_READY_TIMEOUT
+		});
+		await expect
+			.poll(async () => (await gridSlugs(page)).length, { timeout: PAGE_READY_TIMEOUT })
+			.toBeGreaterThan(0);
+		const trigger = page
+			.locator('button[aria-haspopup="menu"]:visible')
+			.filter({ hasText: /^(Popularity|Name A-Z|Name Z-A|Newest|Oldest)$/ })
+			.first();
+		await trigger.scrollIntoViewIfNeeded();
+		await trigger.click();
+		await page.getByRole('menuitem', { name: 'Name Z-A' }).click();
+
+		// The server slices the page the path names: staying on page 2 of a narrower listing could be empty.
+		await expect
+			.poll(() => decodeURIComponent(new URL(page.url()).pathname), { timeout: PAGE_READY_TIMEOUT })
+			.toBe(`/tags/${id}`);
+		expect(new URL(page.url()).searchParams.get('sort')).toBe('name-desc');
+		await expect
+			.poll(async () => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT })
+			.toEqual(sorted.items.map((item) => item.slug));
+	});
+
 	test("the search box writes /tags/<id>?q=… keeping its focus, and the tag's matches show", async ({
 		page,
 		request

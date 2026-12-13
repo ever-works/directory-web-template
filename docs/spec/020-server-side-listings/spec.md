@@ -279,6 +279,12 @@ Spec 020 inverts the model:
   page does not ship, so it opens the main listing with that selection
   (`/?tags=gtd,free`, the locale's `/` for none), as a tag card on
   `/tags` does; on develop the browser narrowed the catalogue instead.
+  An edit on a later page (`/tags/gtd/3`) opens the tag's first page
+  with it (`/tags/gtd?q=…`): the server slices the page the path names,
+  so page 3 of a search with 8 matches would be empty. The edit does
+  not move when the URL already shows its filters, as when
+  `FilterURLParser` copies `/tags/gtd/2?sort=x` into the state. Page
+  links encode the tag id (`/tags/a%2Fb/2`), as `tagPath()` does.
   On
   `/tags/<id>/<n>` the URL sync wrote nothing, so the sort control
   changed its label and not the order (on develop too). Category pages
@@ -325,7 +331,8 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   (`page.keyboard`), writes `/tags/<id>?q=<word>` and shows what
   `tag=<id>&q=<word>` lists; picking a second tag in the tag bar opens
   `/?tags=<id>,<other>` with that listing, and Clear All opens `/` with
-  catalogue page 1.
+  catalogue page 1; picking Name Z-A on `/tags/<id>/2` opens
+  `/tags/<id>?sort=name-desc` with the sorted first page.
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
@@ -371,7 +378,8 @@ checks that page 1 of `/tags/<id>` followed by the pages the real
 tag's items once and in order (with and without `sort` / `categories`),
 covers `isTagListingPath`, `tagListingSegment`, `filterEditTarget`
 (stays on the tag's page for its own tag, by id, segment or case;
-opens the locale's main listing for any other selection) and
+sends an edit on a later page to the tag's first page; opens the
+locale's main listing for any other selection) and
 `filterEditWritesURL`, and wiring checks cover both tag routes, the
 twin, its layout, the rewrite, `proxy.ts`, the URL sync and the parser
 (which reads the path's tag on `/tags/<id>/<n>` too: it read only

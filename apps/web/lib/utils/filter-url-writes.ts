@@ -51,7 +51,7 @@ export function buildFilterSearch(filters: FilterState, defaultSort: string = SO
  * without a locale prefix. Not the tag index (`/tags`, `/tags/paging/<n>`) or the alias route
  * `/tags/tag/...`.
  */
-const TAG_LISTING_PATH = /^(.*?)\/tags\/((?!(?:paging|tag)(?:\/|$))[^/]+)(?:\/[^/]+)?\/?$/;
+const TAG_LISTING_PATH = /^(.*?)\/tags\/((?!(?:paging|tag)(?:\/|$))[^/]+)(\/[^/]+)?\/?$/;
 
 export function isTagListingPath(pathname: string): boolean {
 	return TAG_LISTING_PATH.test(pathname);
@@ -62,10 +62,14 @@ export function tagListingSegment(pathname: string): string | null {
 	return TAG_LISTING_PATH.exec(pathname)?.[2] ?? null;
 }
 
-/** Where a filter edit sends the listing: the page path and its query string (without `?`). */
+/** Where a filter edit sends the listing. */
 export interface FilterEditTarget {
+	/** The page path: the edited page's own, a tag's first page, or the main listing. */
 	pathname: string;
+	/** Its query string, without `?`. */
 	search: string;
+	/** The edit leaves the tag's listing for the main listing: a new history entry, not a write. */
+	leaves: boolean;
 }
 
 function sameTag(a: string, b: string | null | undefined): boolean {
@@ -92,6 +96,9 @@ function decodedSegment(segment: string): string {
  * ship, so the edit opens the main listing with it (`/?tags=gtd,free`, `/fr` for none), as a
  * tag card on `/tags` does. `pathTag` is the id of the tag the page was opened with (the filter
  * state's initial tag); the path segment itself counts too, as `FilterURLParser` copies it.
+ *
+ * An edit on a later page of the tag (`/tags/gtd/3`) goes to its first page (`/tags/gtd?q=…`):
+ * the server slices the page the path names, so page 3 of a search with 8 matches was empty.
  */
 export function filterEditTarget(
 	filters: FilterState,
@@ -100,13 +107,17 @@ export function filterEditTarget(
 	pathTag?: string | null
 ): FilterEditTarget {
 	const tagListing = TAG_LISTING_PATH.exec(pathname);
-	if (!tagListing) return { pathname, search: buildFilterSearch(filters, defaultSort) };
-	const [, localePrefix, segment] = tagListing;
+	if (!tagListing) return { pathname, search: buildFilterSearch(filters, defaultSort), leaves: false };
+	const [, localePrefix, segment, laterPage] = tagListing;
 	const [only, ...more] = filters.tags;
 	if (only !== undefined && more.length === 0 && (sameTag(only, pathTag) || sameTag(only, decodedSegment(segment)))) {
-		return { pathname, search: buildFilterSearch({ ...filters, tags: [] }, defaultSort) };
+		return {
+			pathname: laterPage === undefined ? pathname : `${localePrefix}/tags/${segment}`,
+			search: buildFilterSearch({ ...filters, tags: [] }, defaultSort),
+			leaves: false
+		};
 	}
-	return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort) };
+	return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort), leaves: true };
 }
 
 /**

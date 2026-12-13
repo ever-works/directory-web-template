@@ -152,7 +152,7 @@ export default async function TagListing({
         start={start}
         page={page}
         // Page links and infinite scroll go on at `/tags/<id>/<n>`, as from `/tags/<id>/1`.
-        basePath={`/tags/${matchedTag.id}`}
+        basePath={`/tags/${encodeURIComponent(matchedTag.id)}`}
         initialTag={matchedTag.id}
         search={toSearchString(sp)}
       />
