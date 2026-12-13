@@ -98,18 +98,22 @@ export function usePaginationLogic(
 }
 
 /**
- * Hook to detect filter changes and reset pagination
+ * Hook to detect filter changes and reset pagination. The categories count too: a listing the
+ * browser pages itself (`/tags/<id>`) is narrowed by them, and page 3 of the old list can lie past
+ * the end of the new one, with no controls left to go back.
  */
 export function useFilterChangeDetection(
   searchTerm: string,
   selectedTags: string[],
   selectedTag: string | null,
   sortBy: string,
-  resetCallback: () => void
+  resetCallback: () => void,
+  selectedCategories: string[] = []
 ): void {
   const filterKey = useMemo(
-    () => `${searchTerm}-${selectedTags.join(',')}-${selectedTag || ''}-${sortBy}`,
-    [searchTerm, selectedTags, selectedTag, sortBy]
+    () =>
+      `${searchTerm}-${selectedTags.join(',')}-${selectedTag || ''}-${sortBy}-${selectedCategories.join(',')}`,
+    [searchTerm, selectedTags, selectedTag, sortBy, selectedCategories]
   );
 
   useEffect(() => {

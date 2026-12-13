@@ -8,6 +8,7 @@ import { ListingClient } from "../shared-card/listing-client";
 import { CardPresets } from "../shared-card";
 import { Container } from "../ui/container";
 import clsx from "clsx";
+import { listingGridTotal } from "@/lib/utils/listing-page-url";
 
 // Style constants for sticky header
 const STICKY_CONTAINER_BASE = clsx(
@@ -44,6 +45,11 @@ type Home2LayoutProps = {
   searchEnabled?: boolean;
   /** Query string (without `?`) of a filtered listing rendered per request. */
   search?: string;
+  /** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
+  initialCategory?: string | null;
+  initialTag?: string | null;
+  /** `false` while the items are in distance order (location filter), so the grid keeps that order. */
+  enableSorting?: boolean;
 };
 
 export function HomeTwoLayout(props: Home2LayoutProps) {
@@ -76,15 +82,19 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           />
         </div>
         <ListingClient
-          total={props.total}
+          // A listing shipped whole (`/tags/<id>`) pages through what the filter
+          // left, not the catalogue (listingGridTotal).
+          total={listingGridTotal(props.total, props.items.length, props.filteredAndSortedItems.length)}
           start={props.start}
           page={props.page}
           basePath={props.basePath}
           categories={categories}
           tags={props.tags}
           items={props.filteredAndSortedItems}
-          config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage }}
+          config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage, enableSorting: props.enableSorting ?? true }}
           search={props.search}
+          initialCategory={props.initialCategory}
+          initialTag={props.initialTag}
         />
       </Container>
     </div>

@@ -20,6 +20,7 @@ import { LocationDistanceProvider } from '@/components/filters/context/location-
 import DecorativeBg from '@/components/shared/decorative-bg';
 import { ExportButton } from '@/components/shared/export-button';
 import { SponsorAdsProvider } from '@/components/sponsor-ads';
+import { listingGridTotal } from '@/lib/utils/listing-page-url';
 
 type ListingProps = {
 	total: number;
@@ -33,6 +34,9 @@ type ListingProps = {
 	defaultView?: string;
 	/** Query string (without `?`) of a filtered listing rendered per request. */
 	search?: string;
+	/** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
+	initialCategory?: string | null;
+	initialTag?: string | null;
 };
 
 const LAYOUT_STYLES = {
@@ -168,6 +172,9 @@ export default function GlobalsClient(props: ListingProps) {
 								<div className="mb-6 sm:mb-8 md:mb-10">
 									<ListingClient
 										{...props}
+										// A listing shipped whole (`/tags/<id>`) pages through what the
+										// filter above left, not the catalogue (listingGridTotal).
+										total={listingGridTotal(props.total, props.items.length, filteredItems.length)}
 										items={filteredItems}
 										// Was: `props.items.length`. Since Spec 020 ships only the
 										// current-page slice, that length is now ~12, which made
@@ -197,6 +204,8 @@ export default function GlobalsClient(props: ListingProps) {
 					categories={sortedCategories}
 					tags={sortedTags}
 					filteredAndSortedItems={filteredItems}
+					// Off while the items are in distance order, as in the HOME_ONE grid above.
+					enableSorting={listingConfig.enableSorting}
 					searchEnabled={props.searchEnabled}
 				/>
 			</div>

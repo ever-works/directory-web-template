@@ -18,6 +18,7 @@ import { useItemFiltering } from "./hooks/use-item-filtering";
 import { useItemSorting } from "./hooks/use-item-sorting";
 import { usePaginationLogic, useFilterChangeDetection } from "./hooks/use-pagination-logic";
 import { useServerInfiniteLoading } from "./hooks/use-server-infinite-loading";
+import { buildListingPageUrl } from "@/lib/utils/listing-page-url";
 import { SharedCardHeader, EmptyState } from "./shared-card-header";
 import { SharedCardGrid } from "./shared-card-grid";
 import { SharedCardPagination } from "./shared-card-pagination";
@@ -35,6 +36,10 @@ export interface BaseCardProps {
   totalCount?: number;
   /** Query string (without `?`) the page was rendered for, on listings rendered per request. */
   search?: string;
+  /** The category `/categories/<id>` lists by its path; infinite scroll asks the API for it too. */
+  initialCategory?: string | null;
+  /** The tag `/tags/<id>/<n>` lists by its path; infinite scroll asks the API for it too. */
+  initialTag?: string | null;
 }
 
 export interface CardConfigOptions {
@@ -70,6 +75,7 @@ interface FilterState {
   setSortBy: (sort: SortOption) => void;
   selectedTag: TagId | null;
   setSelectedTag: (tag: TagId | null) => void;
+  selectedCategories: string[];
 }
 
 // ===================== Constants =====================
@@ -160,6 +166,8 @@ export function SharedCard(props: ExtendedCardProps) {
     page,
     total,
     basePath,
+    initialCategory,
+    initialTag,
   } = props;
 
   // Merge config with defaults
@@ -168,7 +176,7 @@ export function SharedCard(props: ExtendedCardProps) {
 
   // Get theme and filter state
   const { layoutKey, setLayoutKey, paginationType, isMapView, setIsMapView } = useLayoutTheme();
-  const { searchTerm, selectedTags, sortBy, selectedTag } = useFilters();
+  const { searchTerm, selectedTags, sortBy, selectedTag, selectedCategories } = useFilters();
   const t = useTranslations("listing");
   const locale = useLocale();
   // Not useSearchParams(): this grid renders on cached (ISR) listing pages, where that
@@ -243,22 +251,23 @@ export function SharedCard(props: ExtendedCardProps) {
     selectedTags,
     selectedTag,
     sortBy,
-    resetToFirstPage
+    resetToFirstPage,
+    selectedCategories
   );
 
   // Build the JSON-listing URL for the next page in server-paginated infinite
-  // mode. Filters / sort live in the current URL; we only swap the `page`.
+  // mode. Filters / sort live in the current URL, and a category or tag page's
+  // own category or tag in its path (`buildListingPageUrl`).
   const buildPageUrl = useCallback(
-    (nextPage: number) => {
-      // Read the query when the request is made: the context value is '' until the
-      // browser has reported it, and an early fetch would drop the filters.
-      const params = new URLSearchParams(
-        typeof window === 'undefined' ? searchParams?.toString() ?? '' : window.location.search
-      );
-      params.set('page', String(nextPage));
-      return `/api/items/listing?${params.toString()}`;
-    },
-    [searchParams]
+    (nextPage: number) =>
+      buildListingPageUrl(
+        // Read the query when the request is made: the context value is '' until the
+        // browser has reported it, and an early fetch would drop the filters.
+        typeof window === 'undefined' ? searchParams?.toString() ?? '' : window.location.search,
+        nextPage,
+        { category: initialCategory, tag: initialTag }
+      ),
+    [searchParams, initialCategory, initialTag]
   );
 
   // Client-side infinite loading (legacy path — full catalogue in memory).

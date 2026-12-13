@@ -36,11 +36,18 @@ export async function GET(request: NextRequest): Promise<NextResponse<ListingRes
 
   const { items: allItems } = await getCachedItems({ lang });
 
-  const filtered = filterItems(allItems, {
+  let filtered = filterItems(allItems, {
     searchTerm: sp.get('q') ?? undefined,
     selectedTags: parseCsv(sp.get('tags')),
     selectedCategories: parseCsv(sp.get('categories')),
   });
+  // The category of `/categories/<id>` or the tag of `/tags/<id>/<n>`, which those pages name in
+  // their path: one id each, read whole (an id can hold a comma), on top of the filters above.
+  // Infinite scroll on those pages sends them (`buildListingPageUrl`).
+  const category = sp.get('category');
+  if (category) filtered = filterItems(filtered, { selectedCategories: [category] });
+  const tag = sp.get('tag');
+  if (tag) filtered = filterItems(filtered, { selectedTags: [tag] });
   // Without `sort=`, the site's default sort, as on the SSR route.
   const sorted = sortItems(filtered, sp.get('sort') || getListingDefaultSort());
   const total = sorted.length;
