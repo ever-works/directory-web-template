@@ -3,12 +3,19 @@ import { filterItems } from '@/lib/utils';
 import { parseCsv, sortItems } from '@/lib/listing-server';
 import { paginateMeta, PER_PAGE } from '@/lib/paginate';
 
-/** The query parameters both tag listing routes read: `/tags/<id>` and `/tags/<id>/<n>`. */
+/**
+ * The query parameters both tag listing routes read: `/tags/<id>` and `/tags/<id>/<n>`. A key
+ * given twice (`?categories=a&categories=b`) arrives as a list; the first value counts.
+ */
 export type TagListingQuery = {
-	q?: string;
-	sort?: string;
-	categories?: string;
+	q?: string | string[];
+	sort?: string | string[];
+	categories?: string | string[];
 };
+
+function first(value: string | string[] | undefined): string | undefined {
+	return Array.isArray(value) ? value[0] : value;
+}
 
 export type TagListingPage = {
 	/** The items of the page, at most `PER_PAGE`. */
@@ -38,12 +45,14 @@ export function tagListingPage(
 	rawPage: number | string,
 	defaultSort: string
 ): TagListingPage {
+	// The first value of a repeated key, as `discover/[page]` reads them: a list made
+	// `?categories=a&categories=b` answer HTTP 500.
 	const filtered = filterItems(tagItems, {
-		searchTerm: query.q,
-		selectedCategories: parseCsv(query.categories)
+		searchTerm: first(query.q),
+		selectedCategories: parseCsv(first(query.categories))
 	});
 	// Without `sort=`, the site's default sort, as on `/` (URL writes leave the default out).
-	const sorted = sortItems(filtered, query.sort || defaultSort);
+	const sorted = sortItems(filtered, first(query.sort) || defaultSort);
 	const { page, start } = paginateMeta(rawPage);
 	return { items: sorted.slice(start, start + PER_PAGE), total: sorted.length, page, start };
 }

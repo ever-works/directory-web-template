@@ -482,7 +482,7 @@ describe('filter URL sync wiring', () => {
 		assert.ok(category.includes('sortItems(filtered, sp.sort || getListingDefaultSort())'));
 		assert.ok(!category.includes('function sortItems('));
 		// Both tag routes (`/tags/<id>`, `/tags/<id>/<n>`) build their pages with `tagListingPage`.
-		assert.ok(web('lib/tag-listing-page.ts').includes('sortItems(filtered, query.sort || defaultSort)'));
+		assert.ok(web('lib/tag-listing-page.ts').includes('sortItems(filtered, first(query.sort) || defaultSort)'));
 		for (const page of ['app/[locale]/tags/[tag]/page.tsx', 'app/[locale]/(listing)/tags/[...tag]/page.tsx']) {
 			const src = web(page);
 			assert.match(src, /tagListingPage\( ?\w+, sp, [\w.]+, getListingDefaultSort\(\) ?\)/, page);

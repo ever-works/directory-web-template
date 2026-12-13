@@ -285,7 +285,10 @@ Spec 020 inverts the model:
   still write nothing (their sidebar would add a second category to the
   query). The location filter still narrows the items the page shipped,
   as on `/` and every sliced listing: the routes and the JSON peer do
-  not read location parameters.
+  not read location parameters. A query key given twice counts with its
+  first value on both tag routes, as on `discover/[page]`:
+  `/tags/<id>/<n>?categories=a&categories=b` answered HTTP 500, and
+  `/tags/<id>` would have once it read its query.
 
 ## 7. Test plan
 

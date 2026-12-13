@@ -168,6 +168,23 @@ describe('tagListingPage: one page of a tag, as /tags/<id> and /tags/<id>/<n> sh
 		assert.deepEqual(none.items, []);
 		assert.equal(none.total, 0);
 	});
+
+	it('reads the first value of a key given twice, as discover does (a list answered HTTP 500)', () => {
+		const repeated = tagListingPage(
+			RED_ITEMS,
+			{ categories: ['beta', 'alpha'], sort: ['name-desc', 'name-asc'], q: ['searchme', 'x'] },
+			1,
+			'popularity'
+		);
+		assert.deepEqual(slugs(repeated.items), ['item-03']);
+		const byCategory = tagListingPage(
+			RED_ITEMS,
+			{ categories: ['beta', 'alpha'], sort: ['name-desc'] },
+			1,
+			'popularity'
+		);
+		assert.deepEqual(slugs(byCategory.items), expectedPage((i) => isRed(i) && !isAlpha(i), 1, 'name-desc').slugs);
+	});
 });
 
 describe('/tags/red: page 1 from the route, the next ones from /api/items/listing?tag=red', () => {
