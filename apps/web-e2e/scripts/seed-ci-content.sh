@@ -33,9 +33,19 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 content="${1:-$repo_root/apps/web/.content}"
 data_repository="${DATA_REPOSITORY:-https://github.com/ever-works/ci-fixture-empty}"
 
-if [ -e "$content" ] && [ -n "$(ls -A "$content" 2>/dev/null)" ]; then
-	echo "seed-ci-content: $content exists and is not empty; refusing to write over it." >&2
-	exit 1
+# Write only into an absent or empty directory; refuse a target we cannot read, since we cannot tell it is empty.
+if [ -e "$content" ]; then
+	if [ ! -d "$content" ] || [ ! -r "$content" ] || [ ! -x "$content" ]; then
+		echo "seed-ci-content: $content is not a directory this script can read; refusing to write into it." >&2
+		exit 1
+	fi
+	shopt -s nullglob dotglob
+	existing=("$content"/*)
+	shopt -u nullglob dotglob
+	if [ "${#existing[@]}" -gt 0 ]; then
+		echo "seed-ci-content: $content exists and is not empty; refusing to write over it." >&2
+		exit 1
+	fi
 fi
 
 mkdir -p "$content/.works" "$content/data" "$content/posts/authors" "$content/pages"
