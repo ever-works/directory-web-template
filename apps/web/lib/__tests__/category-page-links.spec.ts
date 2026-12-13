@@ -106,17 +106,17 @@ describe('listingPageHref: /categories/<id> pages by ?page=<n>', () => {
 		// categories/[category]/page.tsx: `/categories/<id>` plus `?page=<n>` from page 2 on.
 		const canonical = (n: number) => `${base}${n > 1 ? `?page=${n}` : ''}`;
 		for (let n = 1; n <= 6; n++) assert.equal(listingPageHref(base, '', n, 'query'), canonical(n));
-		const page = code('app/[locale]/categories/[category]/page.tsx');
-		assert.ok(page.includes('canonicalQuery: page > 1 ? `page=${page}` : undefined'));
-		assert.ok(page.includes('path={`/categories/${encodeURIComponent(matchedCategory.id)}${page > 1 ? `?page=${page}` : ""}`}'));
+		const route = code('app/[locale]/categories/[category]/page.tsx');
+		assert.ok(route.includes('canonicalQuery: page > 1 ? `page=${page}` : undefined'));
+		assert.ok(route.includes('path={`/categories/${encodeURIComponent(matchedCategory.id)}${page > 1 ? `?page=${page}` : ""}`}'));
 	});
 });
 
 describe('wiring: the category route pages its grid by ?page=<n>', () => {
 	it('/categories/<id> has no page segment, so it passes pageStyle="query" and its canonical path', () => {
 		assert.equal(existsSync(join(APP, 'app/[locale]/categories/[category]/[page]')), false);
-		const page = code('app/[locale]/categories/[category]/page.tsx');
-		assert.ok(page.includes('basePath={`/categories/${encodeURIComponent(matchedCategory.id)}`} pageStyle="query"'));
+		const route = code('app/[locale]/categories/[category]/page.tsx');
+		assert.ok(route.includes('basePath={`/categories/${encodeURIComponent(matchedCategory.id)}`} pageStyle="query"'));
 	});
 
 	it('the paged routes with a page segment keep the default path style', () => {
