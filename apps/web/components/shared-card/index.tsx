@@ -19,6 +19,7 @@ import { useItemSorting } from "./hooks/use-item-sorting";
 import { usePaginationLogic, useFilterChangeDetection } from "./hooks/use-pagination-logic";
 import { useServerInfiniteLoading } from "./hooks/use-server-infinite-loading";
 import { buildListingPageUrl, listingGridPerPage } from "@/lib/utils/listing-page-url";
+import type { ListingPageStyle } from "@/lib/utils/listing-page-href";
 import { SharedCardHeader, EmptyState } from "./shared-card-header";
 import { SharedCardGrid } from "./shared-card-grid";
 import { SharedCardPagination } from "./shared-card-pagination";
@@ -40,6 +41,8 @@ export interface BaseCardProps {
   initialCategory?: string | null;
   /** The tag `/tags/<id>/<n>` lists by its path; infinite scroll asks the API for it too. */
   initialTag?: string | null;
+  /** Where a server-sliced listing's route reads its page number (default: a path segment). */
+  pageStyle?: ListingPageStyle;
 }
 
 export interface CardConfigOptions {
@@ -168,6 +171,7 @@ export function SharedCard(props: ExtendedCardProps) {
     basePath,
     initialCategory,
     initialTag,
+    pageStyle,
   } = props;
 
   // Merge config with defaults
@@ -233,8 +237,9 @@ export function SharedCard(props: ExtendedCardProps) {
       page,
       basePath,
       search: sp ? `?${sp}` : '',
+      pageStyle,
     };
-  }, [isServerSliced, total, page, basePath, searchParams]);
+  }, [isServerSliced, total, page, basePath, searchParams, pageStyle]);
 
   // Handle pagination
   const {

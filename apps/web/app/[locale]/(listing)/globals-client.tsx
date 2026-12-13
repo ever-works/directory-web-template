@@ -21,6 +21,7 @@ import DecorativeBg from '@/components/shared/decorative-bg';
 import { ExportButton } from '@/components/shared/export-button';
 import { SponsorAdsProvider } from '@/components/sponsor-ads';
 import { listingGridTotal } from '@/lib/utils/listing-page-url';
+import type { ListingPageStyle } from '@/lib/utils/listing-page-href';
 
 type ListingProps = {
 	total: number;
@@ -37,6 +38,8 @@ type ListingProps = {
 	/** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
 	initialCategory?: string | null;
 	initialTag?: string | null;
+	/** Where the route reads its page number (`'query'`: `/categories/<id>?page=<n>`). */
+	pageStyle?: ListingPageStyle;
 };
 
 const LAYOUT_STYLES = {

@@ -9,6 +9,7 @@ import { CardPresets } from "../shared-card";
 import { Container } from "../ui/container";
 import clsx from "clsx";
 import { listingGridTotal } from "@/lib/utils/listing-page-url";
+import type { ListingPageStyle } from "@/lib/utils/listing-page-href";
 
 // Style constants for sticky header
 const STICKY_CONTAINER_BASE = clsx(
@@ -50,6 +51,8 @@ type Home2LayoutProps = {
   initialTag?: string | null;
   /** `false` while the items are in distance order (location filter), so the grid keeps that order. */
   enableSorting?: boolean;
+  /** Where the route reads its page number (`'query'`: `/categories/<id>?page=<n>`). */
+  pageStyle?: ListingPageStyle;
 };
 
 export function HomeTwoLayout(props: Home2LayoutProps) {
@@ -97,6 +100,7 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           search={props.search}
           initialCategory={props.initialCategory}
           initialTag={props.initialTag}
+          pageStyle={props.pageStyle}
         />
       </Container>
     </div>

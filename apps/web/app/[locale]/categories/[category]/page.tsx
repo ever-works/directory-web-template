@@ -175,7 +175,11 @@ export default async function CategoryListing({
         total={total}
         start={start}
         page={page}
-        basePath={`/categories/${category}`}
+        // The category's own URL (as its canonical and JSON-LD name it), whatever spelling the
+        // request used. Its pages are `?page=<n>`: this route has no page segment, and
+        // `/categories/<id>/<n>` answers 404.
+        basePath={`/categories/${encodeURIComponent(matchedCategory.id)}`}
+        pageStyle="query"
         initialCategory={resolvedCategory}
         search={toSearchString(sp)}
       />
