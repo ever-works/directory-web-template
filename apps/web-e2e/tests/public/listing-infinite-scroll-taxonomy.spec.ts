@@ -82,17 +82,18 @@ async function findListing(
 	return null;
 }
 
-/** Item slugs of the listing grid, in order, each once (a card can link to its item twice). */
+/**
+ * Item slugs of the listing grid, one per card, in order. A card can link to its item twice, so each
+ * card gives its first item link; a card shown twice gives its slug twice, so a page appended twice
+ * fails the count and order checks.
+ */
 async function gridSlugs(page: Page): Promise<string[]> {
-	return page.evaluate(() => [
-		...new Set(
-			[
-				...document.querySelectorAll<HTMLAnchorElement>(
-					'.listing-client [data-testid="listing-card"] a[href*="/items/"]'
-				)
-			].map((link) => new URL(link.href).pathname.split('/items/')[1])
-		)
-	]);
+	return page.evaluate(() =>
+		[...document.querySelectorAll('.listing-client [data-testid="listing-card"]')]
+			.map((card) => card.querySelector<HTMLAnchorElement>('a[href*="/items/"]'))
+			.filter((link): link is HTMLAnchorElement => link !== null)
+			.map((link) => new URL(link.href).pathname.split('/items/')[1])
+	);
 }
 
 /** Cards in the listing grid, one per item shown (duplicates included). */
