@@ -38,7 +38,7 @@ function categoryRoutePage(href: string): number {
 }
 
 /**
- * Whether `next.config.ts` sends the URL to the cached twin `cached-category/<id>/<n>`: none of
+ * Whether `next.config.ts` sends the URL to the cached twin `categories/<id>/cached/<n>`: none of
  * `q`, `sort`, `tags`, and no `page` or a canonical one (1 to 6 digits, no leading zero).
  */
 function servedByCachedTwin(href: string): boolean {

@@ -5,7 +5,7 @@ import { usePathname } from '@/i18n/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useFilters } from '@/hooks/use-filters';
 import { slugify } from '@/lib/utils';
-import { tagListingSegment } from '@/lib/utils/filter-url-writes';
+import { categoryListingSegment, nearMeRadius, tagListingSegment } from '@/lib/utils/filter-url-writes';
 import { SORT_OPTIONS } from './constants';
 import type { SortOption } from './types';
 
@@ -34,6 +34,7 @@ function FilterURLParserContent() {
     setSortBy, sortBy, restoreDefaultSort,
     acceptURLChange,
     pathTag,
+    pathCategory,
   } = useFilters();
   const lastUrlRef = useRef('');
   const isUpdatingRef = useRef(false);
@@ -119,7 +120,7 @@ function FilterURLParserContent() {
     // it there too, or the tag drops out of the filter state on page 2, and with it the page
     // (`filterEditTarget` opens the main listing for a selection without the path's tag).
     const tagSegment = tagListingSegment(pathname);
-    const categoryMatch = pathname.match(/\/categories\/([^/]+)$/);
+    const categorySegment = categoryListingSegment(pathname);
 
     // CRITICAL FIX: When on root path (/) with no query params during navigation,
     // it's likely a timing issue. Don't clear filters unless we're intentionally going to root.
@@ -131,7 +132,7 @@ function FilterURLParserContent() {
     const countryParam = searchParams.get('country');
     const hasLocationParams = !!(nearLatParam || cityParam || countryParam);
 
-    if (pathname === '/' && !tagsParam && !categoriesParam && tagSegment === null && !categoryMatch && !hasLocationParams && !queryParam) {
+    if (pathname === '/' && !tagsParam && !categoriesParam && tagSegment === null && categorySegment === null && !hasLocationParams && !queryParam) {
       // Check if the previous URL had filters (indicates we're transitioning)
       const wasOnFilteredPage = prevUrl.includes('categories=') ||
                                  prevUrl.includes('tags=') ||
@@ -188,10 +189,13 @@ function FilterURLParserContent() {
       } catch (error) {
         console.error('Error parsing tag from path:', error);
       }
-    } else if (!categoriesParam && categoryMatch) {
+    } else if (categorySegment !== null) {
+      // A category's listing names its category by the path on every page (`?page=<n>`), and its
+      // route reads no `categories=` (filter edits there write the query without it): the path's
+      // category is the selection, whatever `categories=` says. It is the id the route resolved
+      // the path to (`pathCategory`), as the filter scope starts with it.
       try {
-        const category = slugify(decodeURIComponent(categoryMatch[1]));
-        urlCategories = [category];
+        urlCategories = [pathCategory ?? slugify(decodeURIComponent(categorySegment))];
       } catch (error) {
         console.error('Error parsing category from path:', error);
       }
@@ -231,8 +235,7 @@ function FilterURLParserContent() {
       const lat = parseFloat(nearLatParam);
       const lng = parseFloat(nearLngParam);
       if (!isNaN(lat) && !isNaN(lng)) {
-        const parsedRadius = radiusParam ? parseInt(radiusParam, 10) : 50;
-        const radius = Number.isFinite(parsedRadius) ? parsedRadius : 50;
+        const radius = nearMeRadius(radiusParam);
         const currentNearMe = locationFilter.nearMe;
         if (!currentNearMe || currentNearMe.latitude !== lat || currentNearMe.longitude !== lng || currentNearMe.radius !== radius) {
           setNearMe({ latitude: lat, longitude: lng, radius });
@@ -306,7 +309,7 @@ function FilterURLParserContent() {
     // Update lastUrlRef at the very end, after all logic has completed
     lastUrlRef.current = currentUrl;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state (`pathTag` is fixed: each tag's listing keys its filter scope by the tag)
+  }, [pathname, searchParams, replayTick]); // Only depend on URL changes (and replays), not filter state (`pathTag` and `pathCategory` are fixed: each tag's or category's listing keys its filter scope by it)
 
   // A filter edit while a skipped URL waits: replay that URL now, leaving the
   // edited filter alone. Otherwise the edit's own URL write, built from the

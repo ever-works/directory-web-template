@@ -362,7 +362,8 @@ describe("a filter edit on a tag's listing writes its URL", () => {
 	});
 
 	it('every other listing keeps its path and the full query', () => {
-		for (const path of ['/', '/discover/2', '/tags', '/fr/tags/paging/2', '/categories/pm']) {
+		// (A category's listing, `/categories/pm`, leaves its own category out: category-filter-url-writes.spec.ts.)
+		for (const path of ['/', '/discover/2', '/tags', '/fr/tags/paging/2', '/categories/category/pm']) {
 			assert.deepEqual(filterEditTarget(filters, 'popularity', path, 'gtd'), {
 				pathname: path,
 				search: buildFilterSearch(filters, 'popularity'),
@@ -372,11 +373,11 @@ describe("a filter edit on a tag's listing writes its URL", () => {
 		assert.equal(buildFilterSearch(filters, 'popularity'), 'tags=gtd&sort=name-asc');
 	});
 
-	it('writes on a tag listing, not on a category page', () => {
-		for (const path of ['/', '/discover/2', '/tags', '/tags/gtd', '/tags/gtd/3', '/de/tags/gtd']) {
+	it("writes on a tag listing (and a category's), not on the alias routes below them", () => {
+		for (const path of ['/', '/discover/2', '/tags', '/tags/gtd', '/tags/gtd/3', '/de/tags/gtd', '/categories/pm']) {
 			assert.equal(filterEditWritesURL(path), true, path);
 		}
-		for (const path of ['/categories/pm', '/fr/categories/pm', '/categories/category/a/b', '/tags/paging/2']) {
+		for (const path of ['/categories/category/a/b', '/categories/category/a', '/tags/tag/a', '/tags/paging/2']) {
 			assert.equal(filterEditWritesURL(path), false, path);
 		}
 	});
@@ -471,7 +472,7 @@ describe('wiring', () => {
 			assert.equal(isCachedListingTwinPath(path), true, path);
 		}
 		assert.equal(isCachedListingTwinPath('/discover/1/cached'), true);
-		assert.equal(isCachedListingTwinPath('/cached-category/pm'), true);
+		assert.equal(isCachedListingTwinPath('/categories/pm/cached/1'), true);
 		// `tags/tag/[...tags]` serves `/tags/tag/cached` as page 1 of the tag `cached`.
 		for (const path of ['/tags/tag/cached', '/tags/gtd', '/tags/gtd/2', '/tags/cached', '/tags/gtd/cached/2']) {
 			assert.equal(isCachedListingTwinPath(path), false, path);
@@ -487,7 +488,7 @@ describe('wiring', () => {
 		const parser = flat('components/filters/filter-url-parser.tsx');
 		assert.ok(parser.includes('const tag = pathTag ?? decodeURIComponent(tagSegment);'));
 		const state = flat('components/filters/hooks/use-filter-state.ts');
-		assert.ok(state.includes('acceptURLChange, pathTag: initialTag ?? null, }), ['));
+		assert.ok(state.includes('acceptURLChange, pathTag: initialTag ?? null, pathCategory: initialCategory ?? null, }), ['));
 		// Both tag routes give their scope the resolved id.
 		assert.ok(flat('app/[locale]/tags/[tag]/layout.tsx').includes('initialTag={matchedTag?.id ?? null}'));
 		assert.ok(
@@ -511,7 +512,9 @@ describe('wiring', () => {
 
 	it('the URL sync writes on a tag listing without its tag, and the parser keeps the path tag', () => {
 		const sync = flat('components/filters/hooks/use-filter-url-sync.ts');
-		assert.ok(sync.includes('const target = filterEditTarget(filters, defaultSort, editPath, pathTag);'));
+		assert.ok(
+			sync.includes('const target = filterEditTarget(filters, defaultSort, editPath, pathTag, pathCategory);')
+		);
 		assert.ok(
 			sync.includes(
 				'if (!tracker.claimWrite(search, shownFilterSearch(window.location.search, defaultSort))) return; router.replace(url, { scroll: false });'
@@ -523,7 +526,7 @@ describe('wiring', () => {
 		assert.ok(
 			sync.includes('if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;')
 		);
-		assert.ok(sync.includes('[debounceMs, defaultSort, pathTag, router]'));
+		assert.ok(sync.includes('[debounceMs, defaultSort, pathTag, pathCategory, router]'));
 		assert.ok(flat('components/filters/hooks/use-filter-state.ts').includes('pathTag: initialTag,'));
 		assert.ok(sync.includes('if (!filterEditWritesURL(currentPath)) return;'));
 		assert.doesNotMatch(sync, /\/\\\/\(categories\|tags\)\\\/\[\^\/\]\+\/\.test\(currentPath\)/);
@@ -531,6 +534,6 @@ describe('wiring', () => {
 		assert.ok(parser.includes('const tagSegment = tagListingSegment(pathname);'), 'on /tags/<id>/<n> too');
 		assert.ok(parser.includes('if (!tagsParam && tagSegment !== null) {'));
 		assert.ok(parser.includes('const tag = pathTag ?? decodeURIComponent(tagSegment);'));
-		assert.ok(parser.includes('} else if (!categoriesParam && categoryMatch) {'));
+		assert.ok(parser.includes('} else if (categorySegment !== null) {'));
 	});
 });

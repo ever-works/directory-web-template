@@ -528,13 +528,15 @@ describe('filter URL sync wiring', () => {
 		const state = read('hooks/use-filter-state.ts');
 		const web = (path: string) => readFileSync(join(__dirname, '../../..', path), 'utf8').replace(/\s+/g, ' ');
 		// The hook builds every write with the listing's default, which the filter state passes in.
-		// (`filterEditTarget` builds it with `buildFilterSearch`, less a tag page's own tag.)
-		assert.ok(hook.includes('const target = filterEditTarget(filters, defaultSort, editPath, pathTag);'));
-		assert.ok(hook.includes('[debounceMs, defaultSort, pathTag, router]'));
+		// (`filterEditTarget` builds it with `buildFilterSearch`, less a tag or category page's own one.)
+		assert.ok(
+			hook.includes('const target = filterEditTarget(filters, defaultSort, editPath, pathTag, pathCategory);')
+		);
+		assert.ok(hook.includes('[debounceMs, defaultSort, pathTag, pathCategory, router]'));
 		assert.ok(state.includes('const defaultSortBy: SortOption = listingDefaultSort(initialSortBy);'));
 		assert.ok(
 			state.includes(
-				"useFilterURLSync({ basePath: '/', locale, defaultSort: defaultSortBy, pathTag: initialTag, })"
+				"useFilterURLSync({ basePath: '/', locale, defaultSort: defaultSortBy, pathTag: initialTag, pathCategory: initialCategory, })"
 			)
 		);
 		// A URL that loses `sort=` means the configured default, popularity or not.
@@ -562,11 +564,12 @@ describe('filter URL sync wiring', () => {
 			)
 		);
 		// Category and tag pages (and the cached category twin, which renders the category page)
-		// use the shared sort, so a search there without `sort=` keeps the default order.
+		// use the shared sort, so a search there without `sort=` keeps the default order. The
+		// category route builds its page with `categoryListingPage`.
 		const category = web('app/[locale]/categories/[category]/page.tsx');
-		assert.ok(category.includes('import { sortItems } from "@/lib/listing-server";'));
-		assert.ok(category.includes('sortItems(filtered, sp.sort || getListingDefaultSort())'));
+		assert.ok(category.includes('categoryListingPage( allItems, resolvedCategory, sp, getListingDefaultSort() );'));
 		assert.ok(!category.includes('function sortItems('));
+		assert.ok(web('lib/category-listing-page.ts').includes('sortItems(filtered, first(query.sort) || defaultSort)'));
 		// Both tag routes (`/tags/<id>`, `/tags/<id>/<n>`) build their pages with `tagListingPage`.
 		assert.ok(web('lib/tag-listing-page.ts').includes('sortItems(filtered, first(query.sort) || defaultSort)'));
 		for (const page of ['app/[locale]/tags/[tag]/page.tsx', 'app/[locale]/(listing)/tags/[...tag]/page.tsx']) {

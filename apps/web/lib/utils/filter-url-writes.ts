@@ -1,6 +1,7 @@
 import { SORT_OPTIONS } from '@/components/filters/constants';
 import type { SortOption } from '@/components/filters/types';
 import { slugify } from '@/lib/utils';
+import { LOCALES } from '@/lib/i18n/locales';
 import { parseFilterFromSearchParams, type FilterState } from './url-filter-sync';
 
 const LISTING_SORTS: ReadonlySet<string> = new Set(Object.values(SORT_OPTIONS));
@@ -47,12 +48,16 @@ export function buildFilterSearch(filters: FilterState, defaultSort: string = SO
 	return params.toString();
 }
 
+/** An optional locale segment (`/fr`), the only thing a listing path may start with before its route. */
+const LOCALE_PREFIX = `((?:/(?:${LOCALES.join('|')}))?)`;
+
 /**
  * A tag's listing, which names its tag by the path: `/tags/<id>` or `/tags/<id>/<n>`, with or
- * without a locale prefix. Not the tag index (`/tags`, `/tags/paging/<n>`) or the alias route
- * `/tags/tag/...`.
+ * without a locale prefix. Not the tag index (`/tags`, `/tags/paging/<n>`), the alias route
+ * `/tags/tag/...`, or a path that only ends in `tags/<x>`: `/categories/category/tags/2` is the
+ * category alias route for the category `tags`.
  */
-const TAG_LISTING_PATH = /^(.*?)\/tags\/((?!(?:paging|tag)(?:\/|$))[^/]+)(\/[^/]+)?\/?$/;
+const TAG_LISTING_PATH = new RegExp(`^${LOCALE_PREFIX}/tags/((?!(?:paging|tag)(?:/|$))[^/]+)(/[^/]+)?/?$`);
 
 export function isTagListingPath(pathname: string): boolean {
 	return TAG_LISTING_PATH.test(pathname);
@@ -75,18 +80,44 @@ export function sameTagListing(a: string, b: string): boolean {
 	return one !== null && other !== null && one[1] === other[1] && one[2] === other[2];
 }
 
+/**
+ * A category's listing, which names its category by the path: `/categories/<id>`, with or without a
+ * locale prefix. Its pages are `?page=<n>` (the route has no page segment). Not the category index
+ * (`/categories`), the alias route `/categories/category/<id>/...`, which hands the whole category
+ * to the browser, or a path that only ends in `categories/<x>`: `/tags/categories/2` is page 2 of
+ * the tag `categories`, so nothing but a locale may come before `/categories`.
+ */
+const CATEGORY_LISTING_PATH = new RegExp(`^${LOCALE_PREFIX}/categories/([^/]+)/?$`);
+
+export function isCategoryListingPath(pathname: string): boolean {
+	return CATEGORY_LISTING_PATH.test(pathname);
+}
+
+/** The category segment of a category's listing path, still percent-encoded (`pm`, `Time%20Tracking`), or null. */
+export function categoryListingSegment(pathname: string): string | null {
+	return CATEGORY_LISTING_PATH.exec(pathname)?.[2] ?? null;
+}
+
 /** Where a filter edit sends the listing. */
 export interface FilterEditTarget {
 	/** The page path: the edited page's own, a tag's first page, or the main listing. */
 	pathname: string;
 	/** Its query string, without `?`. */
 	search: string;
-	/** The edit leaves the tag's listing for the main listing: a new history entry, not a write. */
+	/**
+	 * The edit leaves the tag's or category's listing for the main listing: a new history entry,
+	 * not a write.
+	 */
 	leaves: boolean;
 }
 
 function sameTag(a: string, b: string | null | undefined): boolean {
 	return typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+}
+
+/** Category ids compare as slugs, as the listing filter and the category controls compare them. */
+function sameCategory(a: string, b: string | null | undefined): boolean {
+	return typeof b === 'string' && slugify(a) === slugify(b);
 }
 
 function decodedSegment(segment: string): string {
@@ -112,13 +143,35 @@ function decodedSegment(segment: string): string {
  *
  * An edit on a later page of the tag (`/tags/gtd/3`) goes to its first page (`/tags/gtd?q=…`):
  * the server slices the page the path names, so page 3 of a search with 8 matches was empty.
+ *
+ * A category's listing (`isCategoryListingPath`) works the same way with its category: it names
+ * it by the path and reads no `categories=` (`categories/[category]/page.tsx`), so while the
+ * category selection is that category alone the edit stays on the page without `categories`
+ * (`/categories/pm?tags=free`), and any other selection opens the main listing with it
+ * (`/?categories=pm,design`). `pathCategory` is the id of the category the page was opened with.
+ * Its pages are `?page=<n>`, which the search built here never carries: an edit made on
+ * `/categories/pm?page=3` opens page 1 with the new filters.
  */
 export function filterEditTarget(
 	filters: FilterState,
 	defaultSort: string = SORT_OPTIONS.POPULARITY,
 	pathname: string,
-	pathTag?: string | null
+	pathTag?: string | null,
+	pathCategory?: string | null
 ): FilterEditTarget {
+	const categoryListing = CATEGORY_LISTING_PATH.exec(pathname);
+	if (categoryListing) {
+		const [, localePrefix, segment] = categoryListing;
+		const [only, ...more] = filters.categories;
+		// The id the route resolved the path to when there is one: `/categories/Project%20Management`
+		// may name `pm` while another category's id is `project-management`. The path segment
+		// only stands in for it when the page was opened without one.
+		const ownCategory = pathCategory ? pathCategory : decodedSegment(segment);
+		if (only !== undefined && more.length === 0 && sameCategory(only, ownCategory)) {
+			return { pathname, search: buildFilterSearch({ ...filters, categories: [] }, defaultSort), leaves: false };
+		}
+		return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort), leaves: true };
+	}
 	const tagListing = TAG_LISTING_PATH.exec(pathname);
 	if (!tagListing) return { pathname, search: buildFilterSearch(filters, defaultSort), leaves: false };
 	const [, localePrefix, segment, laterPage] = tagListing;
@@ -133,41 +186,70 @@ export function filterEditTarget(
 	return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort), leaves: true };
 }
 
+/** The near-me radius (km) `FilterURLParser` gives a `near_lat` / `near_lng` URL without a usable `radius=`. */
+export const DEFAULT_NEAR_ME_RADIUS = 50;
+
+/** The near-me radius `FilterURLParser` reads from `radius=`: the number it starts with, else the default. */
+export function nearMeRadius(param: string | null): number {
+	const parsed = param ? parseInt(param, 10) : Number.NaN;
+	return Number.isFinite(parsed) ? parsed : DEFAULT_NEAR_ME_RADIUS;
+}
+
 /**
  * The filters the query string `urlSearch` shows, written as `buildFilterSearch` writes them and
- * without tags: what a filter edit on a later page of a tag's listing compares with before it
- * opens the tag's first page. Read as `FilterURLParser` reads them (the search trimmed,
- * categories slugified, an unknown sort ignored), so key order, other keys (`utm_source`), the
- * default sort spelled out and such spellings do not count: opening
- * `/tags/gtd/2?sort=name-desc&q=%20task%20` stays on page 2 while the parser copies it into
- * the filter state.
+ * without the filter the page's path names (`pathNames`: the tag on a tag's listing, the category
+ * on a category's listing): what a filter edit on a later page of a tag's listing, or on any page
+ * of a category's listing, compares with. Read as `FilterURLParser` reads them (the search
+ * trimmed, tags trimmed, categories slugified, an unknown sort ignored, a near-me search without a
+ * usable `radius=` at `DEFAULT_NEAR_ME_RADIUS`), so key order, other keys
+ * (`utm_source`, a category's `page`), the default sort spelled out and such spellings do not
+ * count: opening `/tags/gtd/2?sort=name-desc&q=%20task%20` stays on page 2 while the parser
+ * copies it into the filter state, and so does `/categories/pm?page=2&tags=free`.
  */
-export function shownFilterSearch(urlSearch: string, defaultSort: string = SORT_OPTIONS.POPULARITY): string {
+export function shownFilterSearch(
+	urlSearch: string,
+	defaultSort: string = SORT_OPTIONS.POPULARITY,
+	pathNames: 'tag' | 'category' = 'tag'
+): string {
 	const params = new URLSearchParams(urlSearch);
 	const shown = parseFilterFromSearchParams(params);
 	const sort = params.get('sort');
+	// The tags as `FilterURLParser` reads them: each trimmed, then decoded.
+	const tags =
+		params
+			.get('tags')
+			?.split(',')
+			.map((tag) => decodedSegment(tag.trim()))
+			.filter(Boolean) ?? [];
 	return buildFilterSearch(
 		{
 			...shown,
-			tags: [],
-			categories: shown.categories.map((category) => slugify(category.trim())).filter(Boolean),
+			tags: pathNames === 'tag' ? [] : tags,
+			categories:
+				pathNames === 'category'
+					? []
+					: shown.categories.map((category) => slugify(category.trim())).filter(Boolean),
 			q: params.get('q')?.trim() || undefined,
-			sort: sort && LISTING_SORTS.has(sort) ? sort : undefined
+			sort: sort && LISTING_SORTS.has(sort) ? sort : undefined,
+			// The parser's radius, default included: `?near_lat=1&near_lng=2` shows `radius=50`.
+			radius: shown.nearLat != null && shown.nearLng != null ? nearMeRadius(params.get('radius')) : undefined
 		},
 		defaultSort
 	);
 }
 
 /**
- * Whether a filter edit may write the URL of the page at `pathname`. Not on a category page
- * (`/categories/<id>` and below): its own category is in the path, and the sidebar's category
- * filter would write a second one into the query (`/categories/a?categories=b`). Every other
- * listing writes, a tag's listing included: its route filters, sorts and slices by `q`, `sort`
- * and `categories` on the server (Spec 020), so an edit that wrote nothing there changed the sort
- * control's label and nothing else.
+ * Whether a filter edit may write the URL of the page at `pathname`. Every listing writes, a
+ * tag's and a category's listing included: their routes filter, sort and slice by the query
+ * (`q`, `sort` and `categories` on `/tags/<id>`; `q`, `sort` and `tags` on `/categories/<id>`) on
+ * the server (Spec 020), and `filterEditTarget` leaves the path's own tag or category out of it.
+ * An edit that wrote nothing there narrowed the 12 items the page shipped, under a page bar and
+ * an infinite scroll of the unfiltered listing. Not the alias routes below them
+ * (`/categories/category/<id>`, `/tags/tag/<id>`, `/tags/paging/<n>`), which ship their whole
+ * listing and filter it in the browser.
  */
 export function filterEditWritesURL(pathname: string): boolean {
-	if (isTagListingPath(pathname)) return true;
+	if (isTagListingPath(pathname) || isCategoryListingPath(pathname)) return true;
 	return !/\/(categories|tags)\/[^/]+/.test(pathname);
 }
 

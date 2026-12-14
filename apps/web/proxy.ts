@@ -676,10 +676,13 @@ export const config = {
 		// other agent-access URLs (`/data/*.json`, `/.well-known/*`) contain a
 		// dot and are already skipped.
 		'/((?!api|trpc|_next|_vercel|mcp$|a2a$|opengraph-image$|.*\\..*).*)',
-		// The cached tag twins, which the pattern above skips for a tag id with a dot
-		// (`/tags/node.js/cached`): the 404 below must still answer them (Spec 061).
+		// The cached tag and category twins, which the pattern above skips for an id with a dot
+		// (`/tags/node.js/cached`, `/categories/node.js/cached/1`): the 404 below must still
+		// answer them (Spec 061).
 		'/tags/:tag/cached',
 		'/:locale/tags/:tag/cached',
+		'/categories/:category/cached/:page',
+		'/:locale/categories/:category/cached/:page',
 		// Edge guard for admin API surface — see `adminApiEdgeGuard`
 		'/api/admin/:path*'
 	]

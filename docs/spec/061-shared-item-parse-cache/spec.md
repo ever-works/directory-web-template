@@ -65,7 +65,12 @@ Found on a local production build with that data repo:
   matcher skips a tag id with a dot such as `node.js`, and `/tags/tag/cached` stays with
   the alias route `tags/tag/[...tags]`, which is also why a tag whose id is `tag` is not
   rewritten: its twin path would reach the alias), and the listing twins 404 on anything but
-  a page number.
+  a page number. The category twin is `categories/[category]/cached/[page]` (it was
+  `cached-category/[category]/[page]` until Spec 020's category filter writes, #1327), so the
+  filter scope in `categories/[category]/layout.tsx` wraps it and the dynamic route; the
+  `proxy.ts` matcher names `/categories/:category/cached/:page` as it does the tag twin, and a
+  category whose id is `category` is not rewritten, since `categories/category/...` is the
+  alias route.
 - **R3.** Nothing in a cached page reads the request: the document shell
   (`<html lang dir>`, fonts, providers) moves from the root layout into `[locale]/layout.tsx`
   (`components/layout/document-shell.tsx`), with `[locale]/not-found.tsx` so localized 404s
@@ -202,10 +207,11 @@ Found on a local production build with that data repo:
   element (the sidebar that holds it shows the filtered total, which only the page has): while it
   unmounts it records its caret in the scope, and the visible box that mounts in the same React
   commit takes the focus and caret back (`lib/utils/search-focus-handoff.ts`, layout effects, so
-  no keystroke falls in between; a record nobody takes in that commit is dropped). Category pages
-  write no filter URL (`useFilterURLSync` skips `/categories/<slug>`), so they never switch.
-  A tag's page does (#1324): its scope lives in `tags/[tag]/layout.tsx`, above the twin and
-  the dynamic route, as discover's does.
+  no keystroke falls in between; a record nobody takes in that commit is dropped). A tag's
+  page (#1324) and a category's page (#1327) switch too: their scope lives in
+  `tags/[tag]/layout.tsx` and `categories/[category]/layout.tsx`, above the twin and the
+  dynamic route, as discover's does. The category alias routes (`/categories/category/<id>`)
+  write no filter URL, so they never switch.
   A new page number is a new `[page]` segment and a new filter scope, as before.
   Because the scope now outlives the switch, its state has to follow every URL that lands, as
   a fresh scope did: the filter setters compute the new value before the URL write reads it

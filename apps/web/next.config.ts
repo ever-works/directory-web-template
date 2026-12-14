@@ -152,6 +152,7 @@ const nextConfig: NextConfig = {
 		// Must come before the generic `/:path` rule below.
 		const query = (key: string) => ({ type: 'query' as const, key });
 		const discoverFilters = ['q', 'sort', 'tags', 'categories'].map(query);
+		// What `categories/[category]/page.tsx` reads from the query string besides `page` (Spec 020).
 		const categoryFilters = ['q', 'sort', 'tags'].map(query);
 		// What `tags/[tag]/page.tsx` reads from the query string (Spec 020); `/tags/<tag>/<n>` is not
 		// matched (one segment only) and keeps reaching `(listing)/tags/[...tag]`.
@@ -164,16 +165,20 @@ const nextConfig: NextConfig = {
 				missing: discoverFilters,
 				destination: '/:locale/discover/:page/cached'
 			},
+			// The category twin lives below `categories/[category]`, whose layout keeps the filter state
+			// across the switch to the dynamic route. Not a category whose id is `category`:
+			// `/categories/category/cached/<n>` belongs to the alias route `categories/category/[...categorie]`
+			// (a static segment wins), which would look up a category `cached`.
 			{
-				source: `/:locale(${localeGroup})/categories/:category`,
+				source: `/:locale(${localeGroup})/categories/:category((?!category$)[^/]+)`,
 				missing: [...categoryFilters, query('page')],
-				destination: '/:locale/cached-category/:category/1'
+				destination: '/:locale/categories/:category/cached/1'
 			},
 			{
-				source: `/:locale(${localeGroup})/categories/:category`,
+				source: `/:locale(${localeGroup})/categories/:category((?!category$)[^/]+)`,
 				has: [{ type: 'query' as const, key: 'page', value: '(?<page>[1-9]\\d{0,5})' }],
 				missing: categoryFilters,
-				destination: '/:locale/cached-category/:category/:page'
+				destination: '/:locale/categories/:category/cached/:page'
 			},
 			{
 				// Not a tag whose id is `tag`: `/tags/tag/cached` belongs to the alias route
