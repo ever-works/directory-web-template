@@ -57,6 +57,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     locale,
     defaultSort: defaultSortBy,
     pathTag: initialTag,
+    pathCategory: initialCategory,
   });
 
   /**
@@ -418,6 +419,7 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     // URL sync
     acceptURLChange,
     pathTag: initialTag ?? null,
+    pathCategory: initialCategory ?? null,
   }), [
     searchTerm,
     selectedTags,
@@ -449,5 +451,6 @@ export function useFilterState(initialTag?: string | null, initialCategory?: str
     clearLocationFilter,
     acceptURLChange,
     initialTag,
+    initialCategory,
   ]);
 } 

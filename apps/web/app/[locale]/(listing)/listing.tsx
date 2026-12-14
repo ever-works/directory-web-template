@@ -31,8 +31,9 @@ type ListingProps = {
 	 */
 	emitBreadcrumbJsonLd?: boolean;
 	/**
-	 * A layout above the page already renders the `ListingFilterScope` (`discover/[page]/layout.tsx`),
-	 * so the filter state survives the switch between a cached twin and its dynamic route (Spec 061).
+	 * A layout above the page already renders the `ListingFilterScope` (`discover/[page]/layout.tsx`,
+	 * `tags/[tag]/layout.tsx`, `categories/[category]/layout.tsx`), so the filter state survives the
+	 * switch between a cached twin and its dynamic route (Spec 061).
 	 */
 	filterScopeInLayout?: boolean;
 };

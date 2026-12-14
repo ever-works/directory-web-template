@@ -4,6 +4,7 @@ import { type FilterState } from '@/lib/utils/url-filter-sync';
 import {
   filterEditTarget,
   filterEditWritesURL,
+  isCategoryListingPath,
   leaveListing,
   shownFilterSearch,
   windowFilterURLWriteTracker,
@@ -20,6 +21,11 @@ interface UseFilterURLSyncOptions {
    * it is the only tag selected, edits stay on that page (`filterEditTarget`).
    */
   pathTag?: string | null;
+  /**
+   * The id of the category a category's listing (`/categories/<id>`) was opened with: while it is
+   * the only category selected, edits stay on that page (`filterEditTarget`).
+   */
+  pathCategory?: string | null;
 }
 
 /** The write waiting for its debounce, one per window like the URL it changes. */
@@ -55,7 +61,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
  * Initial state should be passed via initialTag/initialCategory props instead.
  */
 export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
-  const { debounceMs = 300, defaultSort, pathTag } = options;
+  const { debounceMs = 300, defaultSort, pathTag, pathCategory } = options;
   const router = useRouter();
 
   /**
@@ -71,8 +77,9 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
       // Without `sort=` when the sort is the listing's default (which may be other than
       // popularity): `/?sort=<default>` shows the same listing as `/` but skips its cache.
       // Without `tags=` on a tag's listing, which names its tag by the path; a tag selection
-      // other than that tag opens the main listing instead (`filterEditTarget`).
-      const target = filterEditTarget(filters, defaultSort, editPath, pathTag);
+      // other than that tag opens the main listing instead (`filterEditTarget`). The same for
+      // `categories=` on a category's listing.
+      const target = filterEditTarget(filters, defaultSort, editPath, pathTag, pathCategory);
       const search = target.search;
       const tracker = windowFilterURLWriteTracker(window);
       // Record the newest edit now, not when the debounce fires: a URL that
@@ -87,15 +94,13 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         const currentPath = window.location.pathname;
         if (currentPath !== editPath && (target.leaves || currentPath !== target.pathname)) return;
 
-        // On /categories/[slug] pages, the URL already reflects the initial filter from
-        // the server route. Don't append query params that would conflict with the path
-        // (e.g. /categories/collaboration?categories=communication). A tag's listing
-        // (`/tags/<id>`, `/tags/<id>/<n>`) is written: its route reads `q`, `sort` and
-        // `categories` (Spec 020), and the write leaves out the path's own tag.
+        // A tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) and a category's (`/categories/<id>`)
+        // are written: their routes read the query (Spec 020), and the write leaves out the
+        // path's own tag or category. Not the alias routes below them, which filter in the browser.
         if (!filterEditWritesURL(currentPath)) return;
 
-        // A tag's listing ships only its own tag's items: a selection that reaches outside it
-        // opens the main listing, as a new page in the history (back returns to the tag).
+        // A tag's or category's listing ships only its own items: a selection that reaches outside
+        // it opens the main listing, as a new page in the history (back returns to the listing).
         if (target.pathname !== currentPath) {
           const url = search ? `${target.pathname}?${search}` : target.pathname;
           if (target.leaves) {
@@ -116,8 +121,14 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
 
         // Compare with what the address bar shows AND with the writes still
         // loading: while `?q=test` loads the bar still shows `/`, and a clear
-        // that wrote nothing would let `?q=test` land and stay.
-        const current = new URLSearchParams(window.location.search).toString();
+        // that wrote nothing would let `?q=test` land and stay. A category's
+        // listing compares the filters the URL shows (`shownFilterSearch`): its
+        // `?page=<n>` is not a filter, so `FilterURLParser` copying
+        // `/categories/pm?page=2&tags=x` into the state leaves page 2 alone, while
+        // an edit there writes the new filters without the page (page 1).
+        const current = isCategoryListingPath(currentPath)
+          ? shownFilterSearch(window.location.search, defaultSort, 'category')
+          : new URLSearchParams(window.location.search).toString();
         if (!tracker.claimWrite(search, current)) return;
 
         // `replace` (not `push`) — filter changes shouldn't grow the back
@@ -145,7 +156,7 @@ export function useFilterURLSync(options: UseFilterURLSyncOptions = {}) {
         }, debounceMs);
       }
     },
-    [debounceMs, defaultSort, pathTag, router]
+    [debounceMs, defaultSort, pathTag, pathCategory, router]
   );
 
   /**

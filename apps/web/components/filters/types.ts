@@ -77,6 +77,12 @@ export interface FilterContextType {
    * name (`/tags/Open%20Source/2`) selects this id, the one the items carry.
    */
   pathTag: string | null;
+  /**
+   * The id of the category a category's listing (`/categories/<id>`) resolved its path to, as its
+   * route passes it to the filter scope; null elsewhere. A path naming the category by its display
+   * name (`/categories/Time%20Tracking`) selects this id.
+   */
+  pathCategory: string | null;
 }
 
 /**

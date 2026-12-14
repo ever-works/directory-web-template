@@ -138,6 +138,7 @@ Spec 020 inverts the model:
 | #1322 | `shared-card/index.tsx`, `lib/utils/listing-page-url.ts`, `/api/items/listing`, `globals-client.tsx`, `home-two-layout.tsx`, `shared-card/utils/sort-utils.ts` | Infinite scroll on `/categories/<id>` and `/tags/<id>/<n>` asks `/api/items/listing` for the path's category (`category=`) or tag (`tag=`), one id each, read whole. The request carried only the page's query string, so scrolling appended pages of the whole catalogue. `/tags/<id>`, which ships the whole catalogue and filters it in the browser, pages through the tag's items (`listingGridTotal`): it showed them all above a bar of the catalogue's 275 pages and fetched more in infinite mode. The grid's name and popularity sorts, which now run there, read a numeric name as text. |
 | #1324 | `tags/[tag]/page.tsx`, `tags/[tag]/cached/page.tsx`, `tags/[tag]/layout.tsx`, `lib/tag-listing-page.ts`, `(listing)/tags/[...tag]/page.tsx`, `next.config.ts`, `proxy.ts`, `useFilterURLSync`, `lib/utils/filter-url-writes.ts`, `FilterURLParser` | `/tags/<id>` ships page 1 of the tag instead of the whole catalogue (`/tags/gtd`: 610 KB of HTML instead of 3.1 MB). It reads `q`, `sort` and `categories`, a cached twin serves the plain URL, and a layout keeps the filter state across the switch. A filter edit on a tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) writes the URL without the path's tag, so the sort control, the search box and the category filter go through the server there; on `/tags/<id>/<n>` the sort control used to change its label only. A tag selection other than the path's tag opens the main listing with it (`/?tags=gtd,free`). |
 | #1326 | `lib/utils/listing-page-href.ts`, `usePaginationLogic`, `shared-card/index.tsx`, `categories/[category]/page.tsx`, `listing.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | The numbered bar of `/categories/<id>` opens `?page=<n>` (page 1: the plain URL), keeping `q` / `sort` / `tags`. It built `/categories/<id>/<n>`, which has no route: every page number answered 404, on HOME_ONE and HOME_TWO. The category route also hands the grid its canonical path (`/categories/<encoded id>`), not the spelling the request used. The bar navigates with the locale-aware router, so `/fr/...` listings (discover and tags too) page within French. |
+| #PRNUM | `categories/[category]/page.tsx`, `categories/[category]/layout.tsx`, `categories/[category]/cached/[page]/page.tsx`, `lib/category-listing-page.ts`, `next.config.ts`, `proxy.ts`, `useFilterURLSync`, `useFilterState`, `lib/utils/filter-url-writes.ts`, `FilterURLParser` | A filter edit on `/categories/<id>` (search, sort, tags) writes the URL without the path's category (`/categories/<id>?tags=open-source`), so the server filters, the numbered bar counts the filtered pages and infinite scroll appends them; the browser narrowed only the 12 items the page shipped. Another category selection opens the main listing with it, and an edit on `?page=<n>` opens page 1. The cached twin moves to `categories/[category]/cached/[page]`, under a layout that keeps the filter state across the switch to the dynamic route, and a query key given twice no longer answers HTTP 500. |
 
 ## 5. Trade-offs and rejected options
 
@@ -342,8 +343,7 @@ Spec 020 inverts the model:
   On
   `/tags/<id>/<n>` the URL sync wrote nothing, so the sort control
   changed its label and not the order (on develop too). Category pages
-  still write nothing (their sidebar would add a second category to the
-  query). The location filter still narrows the items the page shipped,
+  wrote nothing until #PRNUM (the item after next). The location filter still narrows the items the page shipped,
   as on `/` and every sliced listing: the routes and the JSON peer do
   not read location parameters. On `/tags/<id>` that is new (the page
   shipped the catalogue before), so with location on, a tag's match
@@ -382,6 +382,44 @@ Spec 020 inverts the model:
   `/discover/2` (every server-sliced listing). It now uses the
   locale-aware `useRouter` of `@/i18n/navigation`, which prefixes the
   current locale as the routing's `localePrefix` asks (review: Greptile).
+- [x] A filter edit on a category page goes through the server.
+  `/categories/<id>` reads `q`, `sort`, `tags` and `page` and slices on
+  the server, but the URL sync wrote nothing there
+  (`filterEditWritesURL`), so a search, sort or tag picked in the
+  browser narrowed only the 12 items the page shipped: the numbered bar
+  (#1326) kept the category's unfiltered page count, infinite scroll
+  appended its unfiltered pages, and each page showed only the matches
+  in its own slice (review: CodeRabbit on #1326). A filter edit on
+  `/categories/<id>` now writes the URL as one on a tag's listing does,
+  less the path's own category (`filterEditTarget`: picking the tag
+  `open-source` on `/categories/developer-tools` writes
+  `/categories/developer-tools?tags=open-source`, never `categories=`),
+  and `FilterURLParser` keeps the path's category whatever
+  `categories=` the query names. A category selection other than the
+  path's own (another category picked in the sidebar's filter mode, a
+  second one Ctrl-clicked, the category's chip removed, Clear all) asks
+  for items the page does not ship, so it opens the main listing with
+  that selection (`/?categories=a,b`, the locale's `/` for none). An
+  edit made on `?page=<n>` opens page 1 with the new filters: the
+  search the sync writes never carries `page`. The edit does not move
+  when the URL already shows its filters by value
+  (`shownFilterSearch(…, 'category')`, which ignores `page` and the
+  path's dimension), so the parser copying `?tags=x&page=2` into the
+  state stays on page 2. A path naming the category by its display name
+  selects the id the route resolved (`pathCategory`). The route and its
+  cached twin slice through one function (`categoryListingPage`,
+  `lib/category-listing-page.ts`) that reads the first value of a
+  repeated key: `?tags=a&tags=b` answered HTTP 500. The plain URL and
+  `?page=<n>` without `q` / `sort` / `tags` still go to the cached twin,
+  which moves from `cached-category/[category]/[page]` to
+  `categories/[category]/cached/[page]`, so that
+  `categories/[category]/layout.tsx` holds the filter state across the
+  switch to the dynamic route, as the tag's layout does: without it the
+  first write remounted the listing and the search box lost its focus.
+  The rewrite skips a category whose id is `category`, since
+  `categories/category/...` is the alias route (the tag rewrite skips
+  `tag` the same way), and `proxy.ts` answers the twin's path with 404.
+  The alias routes still write nothing.
 
 ## 7. Test plan
 
@@ -451,6 +489,22 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   `/discover/2`).
   In CI they run on the e2e catalogue's `developer-tools` category (31
   items, three pages; `seed-ci-content.sh`).
+- `listing-category-filter-url-writes.spec.ts` — on HOME_ONE in standard
+  mode, on a category with three pages: picking a tag in the tag bar
+  writes `/categories/<id>?tags=<tag>` (no `categories=`) and shows page
+  1 of `/api/items/listing?category=<id>&tags=<tag>` above a bar whose
+  last page is that listing's, and its page 2 shows the API's page 2;
+  typing a word of the category's item slugs into the search box keeps
+  its focus across the switch from the cached twin (`page.keyboard`),
+  writes `/categories/<id>?q=<word>` and shows what
+  `category=<id>&q=<word>` lists, its last page included;
+  `/categories/<id>?tags=<tag>&page=2` stays on page 2, and picking
+  Name Z-A there opens `/categories/<id>?tags=<tag>&sort=name-desc` with
+  the API's sorted page 1. In infinite mode, scrolling after a tag is
+  picked sends `category=<id>&tags=<tag>` and appends the API's page 2.
+  All four failed on develop's build: the URL never took `tags=`, `q=`
+  or `sort=`. In CI they run on the e2e catalogue's `developer-tools`
+  category (31 items, three pages; `seed-ci-content.sh`).
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
 - `sort-url-sync.spec.ts` — direct URL, refresh, page-2 + sort combo,
@@ -519,6 +573,23 @@ checks that the category route passes `pageStyle="query"` and its
 canonical path, that `pageStyle` reaches the grid in both layouts, and
 that the hook builds its URL with `listingPageHref` and navigates with
 the router of `@/i18n/navigation`.
+`apps/web/lib/__tests__/category-filter-url-writes.spec.ts` covers
+`categoryListingPage` (pages, search, tags, sort and default sort, the
+first value of a repeated key), checks over a 90-item fixture that for
+several searches, tags and sorts every page of the bar
+(`listingPageHref(…, 'query')`) and every page infinite scroll asks for
+(`buildListingPageUrl`, sent to the real `/api/items/listing` route)
+list the same items, and the bar's last page is the filtered total's;
+covers `isCategoryListingPath`, `categoryListingSegment`,
+`filterEditTarget` (stays on the category's page for its own category,
+by id, segment, display name or a malformed segment; drops `page`;
+opens the locale's main listing for any other selection),
+`shownFilterSearch(…, 'category')`, the write tracker on a category
+path and `filterEditWritesURL` (alias routes still write nothing); and
+wiring checks cover the layout, the twin, the rewrites (matched with
+`path-to-regexp` as Next does: the plain URL and `?page=2` reach the
+twin, a filtered URL and a category whose id is `category` do not),
+`proxy.ts`, the URL sync, the filter state and the parser.
 
 Validated end-to-end against `demo.ever.works` after the final
 cascade — see [`log.md`](../../log.md) entries for 2026-05-10 and

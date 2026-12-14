@@ -215,7 +215,8 @@ describe('wiring', () => {
 		for (const file of [
 			'app/api/items/listing/route.ts',
 			'app/[locale]/(listing)/discover/[page]/page.tsx',
-			'app/[locale]/categories/[category]/page.tsx',
+			// `/categories/<id>` slices through `categoryListingPage`.
+			'lib/category-listing-page.ts',
 			// Both tag routes, `/tags/<id>` and `/tags/<id>/<n>`, slice through `tagListingPage`.
 			'lib/tag-listing-page.ts'
 		]) {
@@ -224,5 +225,6 @@ describe('wiring', () => {
 		for (const file of ['app/[locale]/(listing)/tags/[...tag]/page.tsx', 'app/[locale]/tags/[tag]/page.tsx']) {
 			assert.ok(web(file).includes('tagListingPage('), file);
 		}
+		assert.ok(web('app/[locale]/categories/[category]/page.tsx').includes('categoryListingPage('));
 	});
 });

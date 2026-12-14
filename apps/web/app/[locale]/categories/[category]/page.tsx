@@ -1,11 +1,11 @@
 import { Metadata } from "next";
-import { getCachedConfig, getCachedItems, type Category } from "@/lib/content";
+import { getCachedConfig, getCachedItems } from "@/lib/content";
 import Listing from "../../(listing)/listing";
 import { notFound } from "next/navigation";
 import { getCategoriesEnabled, getListingDefaultSort } from "@/lib/utils/settings";
-import { sortItems } from "@/lib/listing-server";
-import { slugify, toTitleCase, filterItems } from "@/lib/utils";
-import { paginateMeta, PER_PAGE } from "@/lib/paginate";
+import { categoryListingPage, type CategoryListingQuery } from "@/lib/category-listing-page";
+import { toTitleCase, filterItems } from "@/lib/utils";
+import { paginateMeta } from "@/lib/paginate";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
 import { taxonomyDescription, taxonomyTitle } from "@/lib/seo/meta-text";
 import { getSiteName } from "@/lib/seo/site-identity";
@@ -14,37 +14,23 @@ import { BreadcrumbJsonLd } from "@/components/seo/breadcrumb-json-ld";
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { DEFAULT_LOCALE } from "@/lib/constants";
 import { toSearchString } from '@/lib/utils/search-string';
+import { resolveCategoryId } from "./resolve-category";
 
 // Enable ISR with 10 minutes revalidation
 export const revalidate = 600;
 
 // Search / sort / extra tag-filter variants live at `?q=…&sort=…&tags=…&page=…`,
-// served on demand from the server with a cacheable URL per combination.
-// Spec 020.
+// served on demand from the server with a cacheable URL per combination. The
+// listing's filter edits write them (`useFilterURLSync`, without the path's own
+// category), and `layout.tsx` keeps the filter state across the switch between
+// this route and its cached twin `cached/[page]` (Spec 020, Spec 061).
 export const dynamicParams = true;
 
-type SearchParams = {
-  q?: string;
-  sort?: string;
-  tags?: string;
-  page?: string;
-};
+type SearchParams = CategoryListingQuery;
 
-function parseCsv(value: string | undefined): string[] {
-  if (!value) return [];
-  return value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function resolveCategoryId(categories: Category[], rawCategory: string): { id: string; matched?: Category } {
-  const decoded = decodeURIComponent(rawCategory);
-  const slug = slugify(decoded);
-  const matched = categories.find(
-    (c) => c.id === decoded || c.id === slug || c.name.toLowerCase() === decoded.toLowerCase()
-  );
-  return { id: matched?.id ?? slug, matched };
+/** A key given twice (`?page=2&page=3`) arrives as a list; the first value counts. */
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
 }
 
 export async function generateMetadata({
@@ -72,7 +58,7 @@ export async function generateMetadata({
   const path = matched ? `/categories/${encodeURIComponent(matched.id)}` : `/categories/${category}`;
   // A filtered variant (?q / ?sort / ?tags) canonicalises to the plain
   // listing; a page number is part of the canonical (each page is its own).
-  const { page } = paginateMeta(sp.page ?? 1);
+  const { page } = paginateMeta(first(sp.page) ?? 1);
   const pageSuffix = page > 1 ? ` – Page ${page}` : "";
 
   // "<Category> <Items> (N) | <Site>" and the category's own description,
@@ -130,19 +116,17 @@ export default async function CategoryListing({
   }
 
   // Server-side: filter by the path-encoded category PLUS any URL filters
-  // (search, additional tags), sort, then slice for the current page. See
-  // Spec 020 for why this is a hard requirement — previously this route
-  // shipped the full ~992-item catalogue (~3.7 MB) on every request.
-  const filtered = filterItems(allItems, {
-    selectedCategories: [resolvedCategory],
-    searchTerm: sp.q,
-    selectedTags: parseCsv(sp.tags),
-  });
-  // Without `sort=`, the site's default sort, as on `/` (URL writes leave the default out).
-  const sorted = sortItems(filtered, sp.sort || getListingDefaultSort());
-  const total = sorted.length;
-  const { page, start } = paginateMeta(sp.page ?? 1);
-  const pageItems = sorted.slice(start, start + PER_PAGE);
+  // (search, additional tags), sort, then slice for the current page
+  // (`categoryListingPage`, which `/api/items/listing?category=<id>` matches
+  // for the next pages). See Spec 020 for why this is a hard requirement —
+  // previously this route shipped the full ~992-item catalogue (~3.7 MB) on
+  // every request.
+  const { items: pageItems, total, page, start } = categoryListingPage(
+    allItems,
+    resolvedCategory,
+    sp,
+    getListingDefaultSort()
+  );
 
   const tCommon = await getTranslations({ locale, namespace: "common" });
   const localePrefix = locale === DEFAULT_LOCALE ? "" : `/${locale}`;
@@ -169,6 +153,8 @@ export default async function CategoryListing({
       />
       <Listing
         emitBreadcrumbJsonLd={false}
+        // `layout.tsx` renders the filter scope, shared with the cached twin.
+        filterScopeInLayout
         categories={categories}
         tags={tags}
         items={pageItems}

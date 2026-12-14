@@ -61,7 +61,8 @@ describe('cacheable public pages (spec 061)', () => {
 		const config = flat('next.config.ts');
 		assert.ok(config.includes("destination: '/:locale/discover/1/cached'"));
 		assert.ok(config.includes("destination: '/:locale/discover/:page/cached'"));
-		assert.ok(config.includes("destination: '/:locale/cached-category/:category/1'"));
+		assert.ok(config.includes("destination: '/:locale/categories/:category/cached/1'"));
+		assert.ok(config.includes("destination: '/:locale/categories/:category/cached/:page'"));
 		assert.ok(config.includes("const discoverFilters = ['q', 'sort', 'tags', 'categories'].map(query);"));
 		assert.ok(config.includes("const categoryFilters = ['q', 'sort', 'tags'].map(query);"));
 		assert.ok(config.includes("destination: '/:locale/tags/:tag/cached'"));
