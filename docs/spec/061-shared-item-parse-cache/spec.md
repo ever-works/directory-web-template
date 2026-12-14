@@ -66,7 +66,7 @@ Found on a local production build with that data repo:
   the alias route `tags/tag/[...tags]`, which is also why a tag whose id is `tag` is not
   rewritten: its twin path would reach the alias), and the listing twins 404 on anything but
   a page number. The category twin is `categories/[category]/cached/[page]` (it was
-  `cached-category/[category]/[page]` until Spec 020's category filter writes, #PRNUM), so the
+  `cached-category/[category]/[page]` until Spec 020's category filter writes, #1327), so the
   filter scope in `categories/[category]/layout.tsx` wraps it and the dynamic route; the
   `proxy.ts` matcher names `/categories/:category/cached/:page` as it does the tag twin, and a
   category whose id is `category` is not rewritten, since `categories/category/...` is the
@@ -208,7 +208,7 @@ Found on a local production build with that data repo:
   unmounts it records its caret in the scope, and the visible box that mounts in the same React
   commit takes the focus and caret back (`lib/utils/search-focus-handoff.ts`, layout effects, so
   no keystroke falls in between; a record nobody takes in that commit is dropped). A tag's
-  page (#1324) and a category's page (#PRNUM) switch too: their scope lives in
+  page (#1324) and a category's page (#1327) switch too: their scope lives in
   `tags/[tag]/layout.tsx` and `categories/[category]/layout.tsx`, above the twin and the
   dynamic route, as discover's does. The category alias routes (`/categories/category/<id>`)
   write no filter URL, so they never switch.

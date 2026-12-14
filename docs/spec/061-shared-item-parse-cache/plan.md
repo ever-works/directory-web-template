@@ -28,7 +28,7 @@ zero (others keep the dynamic routes' coercion). A rewrite that does not match l
 on the dynamic route, so a mistake costs speed, not correctness. The category twin
 sat outside `categories/` (`cached-category/[category]/[page]`) so that a category named
 `category` could not resolve to `categories/category/[...categorie]`. Since Spec 020's
-category filter writes (#PRNUM) it lives at `categories/[category]/cached/[page]`, under the
+category filter writes (#1327) it lives at `categories/[category]/cached/[page]`, under the
 layout that keeps the filter state when a filter edit moves the page to the dynamic route, and
 the rewrite skips a category whose id is `category` instead.
 
