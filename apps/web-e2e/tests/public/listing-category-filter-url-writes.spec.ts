@@ -425,9 +425,14 @@ test.describe('Public: filter edits on /categories/<id> go through the server (H
 			await expect(opener).toHaveAttribute('aria-controls', /.+/, { timeout: 5_000 });
 		}).toPass({ timeout: PAGE_READY_TIMEOUT });
 		const panel = page.locator(`[id="${await opener.getAttribute('aria-controls')}"]`);
-		const label = (tag.name ?? tag.id.replace(/-/g, ' ')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		const option = panel.getByRole('button', { name: new RegExp(`^\\s*${label}\\b`, 'i') }).first();
-		test.skip(!(await option.isVisible()), `The tag selector shows no button for ${tagId}`);
+		// `HomeTwoTagsSelector` lists every tag and shows a name over 20 characters as its first 20
+		// and `...`; the button's name ends with the tag's item count.
+		const name = tag.name ?? tag.id.replace(/-/g, ' ');
+		const shown = name.length > 20 ? name.slice(0, 20) : name;
+		const label = shown.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		const ending = name.length > 20 ? '\\.\\.\\.' : '(?=\\s|\\d|$)';
+		const option = panel.getByRole('button', { name: new RegExp(`^\\s*${label}${ending}`, 'i') }).first();
+		await expect(option, `The tag selector shows a button for ${tagId}`).toBeVisible({ timeout: PAGE_READY_TIMEOUT });
 		await option.click();
 
 		await expect.poll(() => address(page).params.get('tags'), { timeout: PAGE_READY_TIMEOUT }).toBe(tagId);
