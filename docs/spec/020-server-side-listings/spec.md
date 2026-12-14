@@ -419,7 +419,15 @@ Spec 020 inverts the model:
   The rewrite skips a category whose id is `category`, since
   `categories/category/...` is the alias route (the tag rewrite skips
   `tag` the same way), and `proxy.ts` answers the twin's path with 404.
-  The alias routes still write nothing.
+  The alias routes still write nothing. A path is a category's listing
+  only with nothing but a locale before `/categories`: `/tags/categories/2`
+  is page 2 of the tag `categories`, whose edits stay on that tag. The id
+  the route resolved wins over the path's spelling, so on
+  `/categories/Project%20Management` (the category `pm`) a category whose
+  id is `project-management` is another category. `shownFilterSearch`
+  reads a near-me search's radius as the parser does (50 km without a
+  usable `radius=`), so `?page=2&near_lat=<lat>&near_lng=<lng>` stays on
+  page 2 (review: CodeRabbit).
 
 ## 7. Test plan
 
