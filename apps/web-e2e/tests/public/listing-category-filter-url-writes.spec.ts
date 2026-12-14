@@ -379,3 +379,71 @@ test.describe('Public: filter edits on /categories/<id> go through the server (i
 		await expect.poll(() => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT }).toEqual([...first, ...second]);
 	});
 });
+
+test.describe('Public: filter edits on /categories/<id> go through the server (HOME_TWO)', () => {
+	test.beforeEach(async ({ page }) => {
+		await page.addInitScript(() => {
+			try {
+				localStorage.setItem('layoutHome', 'Home_Two');
+				localStorage.setItem('paginationType', 'standard');
+			} catch {
+				/* storage disabled: the layout check below fails */
+			}
+		});
+	});
+
+	test("HOME_TWO's tag and sort selectors write /categories/<id>?tags=…&sort=…; the grid and bar are the API's", async ({
+		page,
+		request
+	}) => {
+		test.setTimeout(120_000);
+		const category = await findCategory(request, 3);
+		test.skip(category === null, 'No category of the first catalogue items has three pages');
+		const id = category as string;
+		const tags = await categoryTags(request, id);
+		const narrowing = await findNarrowing(
+			request,
+			id,
+			tags.map((tag) => tag.id),
+			(tag) => `tags=${encodeURIComponent(tag)}`
+		);
+		test.skip(narrowing === null, 'No tag narrows the category to more than one page');
+		const { value: tagId, total, perPage } = narrowing as { value: string; total: number; perPage: number };
+		const tag = tags.find((entry) => entry.id === tagId) as { id: string; name?: string };
+		const filters = `tags=${encodeURIComponent(tagId)}`;
+		const path = `/categories/${id}`;
+
+		await openHydrated(page, `/categories/${encodeURIComponent(id)}`);
+		// HOME_TWO's sticky filter bar replaces the HOME_ONE grid after mount.
+		await expect(page.locator('.sticky.top-16').first()).toBeVisible({ timeout: PAGE_READY_TIMEOUT });
+
+		// The tag selector is a popover of tag buttons, each labelled with the tag's name.
+		// Small screens get a second, hidden copy of the bar: the visible one.
+		const opener = page.locator('button[aria-label="Select tags"]').filter({ visible: true }).first();
+		await expect(async () => {
+			if ((await opener.getAttribute('aria-expanded')) !== 'true') await opener.click({ timeout: 5_000 });
+			await expect(opener).toHaveAttribute('aria-controls', /.+/, { timeout: 5_000 });
+		}).toPass({ timeout: PAGE_READY_TIMEOUT });
+		const panel = page.locator(`[id="${await opener.getAttribute('aria-controls')}"]`);
+		const label = (tag.name ?? tag.id.replace(/-/g, ' ')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		const option = panel.getByRole('button', { name: new RegExp(`^\\s*${label}\\b`, 'i') }).first();
+		test.skip(!(await option.isVisible()), `The tag selector shows no button for ${tagId}`);
+		await option.click();
+
+		await expect.poll(() => address(page).params.get('tags'), { timeout: PAGE_READY_TIMEOUT }).toBe(tagId);
+		expect(address(page).path).toBe(path);
+		expect(address(page).params.get('categories')).toBeNull();
+		await expect.poll(() => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT }).toEqual(await apiPage(request, id, filters, 1));
+		await expect.poll(() => lastPageNumber(page), { timeout: PAGE_READY_TIMEOUT }).toBe(Math.ceil(total / perPage));
+		await page.keyboard.press('Escape');
+
+		await page.getByRole('button', { name: 'Sort By' }).first().click();
+		await page.getByRole('menuitemradio', { name: 'Name Z-A' }).click();
+		await expect.poll(() => address(page).params.get('sort'), { timeout: PAGE_READY_TIMEOUT }).toBe('name-desc');
+		expect(address(page).path).toBe(path);
+		expect(address(page).params.get('tags')).toBe(tagId);
+		await expect
+			.poll(() => gridSlugs(page), { timeout: PAGE_READY_TIMEOUT })
+			.toEqual(await apiPage(request, id, `${filters}&sort=name-desc`, 1));
+	});
+});

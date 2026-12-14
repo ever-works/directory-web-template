@@ -502,8 +502,11 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   Name Z-A there opens `/categories/<id>?tags=<tag>&sort=name-desc` with
   the API's sorted page 1. In infinite mode, scrolling after a tag is
   picked sends `category=<id>&tags=<tag>` and appends the API's page 2.
-  All four failed on develop's build: the URL never took `tags=`, `q=`
-  or `sort=`. In CI they run on the e2e catalogue's `developer-tools`
+  On HOME_TWO, its own tag selector and sort selector write
+  `/categories/<id>?tags=<tag>` and then `&sort=name-desc`, with the
+  API's first page and the tag's last page in the bar. The four HOME_ONE
+  tests failed on develop's build: the URL never took `tags=`, `q=` or
+  `sort=`. In CI they run on the e2e catalogue's `developer-tools`
   category (31 items, three pages; `seed-ci-content.sh`).
 - `categories-modifier-select.spec.ts` — plain click vs Ctrl/Shift
   multi-select UX contract.
