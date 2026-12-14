@@ -48,12 +48,16 @@ export function buildFilterSearch(filters: FilterState, defaultSort: string = SO
 	return params.toString();
 }
 
+/** An optional locale segment (`/fr`), the only thing a listing path may start with before its route. */
+const LOCALE_PREFIX = `((?:/(?:${LOCALES.join('|')}))?)`;
+
 /**
  * A tag's listing, which names its tag by the path: `/tags/<id>` or `/tags/<id>/<n>`, with or
- * without a locale prefix. Not the tag index (`/tags`, `/tags/paging/<n>`) or the alias route
- * `/tags/tag/...`.
+ * without a locale prefix. Not the tag index (`/tags`, `/tags/paging/<n>`), the alias route
+ * `/tags/tag/...`, or a path that only ends in `tags/<x>`: `/categories/category/tags/2` is the
+ * category alias route for the category `tags`.
  */
-const TAG_LISTING_PATH = /^(.*?)\/tags\/((?!(?:paging|tag)(?:\/|$))[^/]+)(\/[^/]+)?\/?$/;
+const TAG_LISTING_PATH = new RegExp(`^${LOCALE_PREFIX}/tags/((?!(?:paging|tag)(?:/|$))[^/]+)(/[^/]+)?/?$`);
 
 export function isTagListingPath(pathname: string): boolean {
 	return TAG_LISTING_PATH.test(pathname);
@@ -83,7 +87,7 @@ export function sameTagListing(a: string, b: string): boolean {
  * to the browser, or a path that only ends in `categories/<x>`: `/tags/categories/2` is page 2 of
  * the tag `categories`, so nothing but a locale may come before `/categories`.
  */
-const CATEGORY_LISTING_PATH = new RegExp(`^((?:/(?:${LOCALES.join('|')}))?)/categories/([^/]+)/?$`);
+const CATEGORY_LISTING_PATH = new RegExp(`^${LOCALE_PREFIX}/categories/([^/]+)/?$`);
 
 export function isCategoryListingPath(pathname: string): boolean {
 	return CATEGORY_LISTING_PATH.test(pathname);

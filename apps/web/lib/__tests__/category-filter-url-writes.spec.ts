@@ -356,6 +356,12 @@ describe("a filter edit on a category's listing writes its URL", () => {
 		for (const path of ['/categories/category/alpha', '/categories/category/alpha/2', '/de/categories/category/alpha']) {
 			assert.equal(filterEditWritesURL(path), false, path);
 		}
+		// Nor on the alias route of a category whose id is `tags`: only a locale may come before a
+		// tag's listing either.
+		for (const path of ['/categories/category/tags/2', '/fr/categories/category/tags/2', '/categories/category/tags']) {
+			assert.equal(isTagListingPath(path), false, path);
+			assert.equal(filterEditWritesURL(path), false, path);
+		}
 	});
 });
 

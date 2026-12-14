@@ -421,7 +421,9 @@ Spec 020 inverts the model:
   `tag` the same way), and `proxy.ts` answers the twin's path with 404.
   The alias routes still write nothing. A path is a category's listing
   only with nothing but a locale before `/categories`: `/tags/categories/2`
-  is page 2 of the tag `categories`, whose edits stay on that tag. The id
+  is page 2 of the tag `categories`, whose edits stay on that tag (and a
+  tag's listing likewise, so the alias route `/categories/category/tags/2`
+  writes nothing). The id
   the route resolved wins over the path's spelling, so on
   `/categories/Project%20Management` (the category `pm`) a category whose
   id is `project-management` is another category. `shownFilterSearch`
