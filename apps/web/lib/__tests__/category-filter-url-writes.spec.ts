@@ -16,6 +16,7 @@ import {
 	filterEditWritesURL,
 	isCategoryListingPath,
 	isTagListingPath,
+	nearMeRadius,
 	shownFilterSearch
 } from '../utils/filter-url-writes';
 import { listingPageHref } from '../utils/listing-page-href';
@@ -215,6 +216,18 @@ describe("a filter edit on a category's listing writes its URL", () => {
 			assert.equal(isCategoryListingPath(path), false, path);
 			assert.equal(categoryListingSegment(path), null, path);
 		}
+		// Only a locale may come before `/categories`: `/tags/categories/2` is page 2 of the tag
+		// `categories` (review: CodeRabbit), and its edits stay on that tag's listing.
+		for (const path of ['/tags/categories/2', '/fr/tags/categories/2', '/xx/categories/alpha', '/items/categories/alpha']) {
+			assert.equal(isCategoryListingPath(path), false, path);
+			assert.equal(categoryListingSegment(path), null, path);
+		}
+		assert.equal(isTagListingPath('/tags/categories/2'), true);
+		assert.deepEqual(filterEditTarget({ tags: ['categories'], categories: [], q: 'x' }, 'popularity', '/tags/categories/2', 'categories'), {
+			pathname: '/tags/categories',
+			search: 'q=x',
+			leaves: false
+		});
 	});
 
 	it("stays on the category's page without its category while that category is the selection", () => {
@@ -239,6 +252,12 @@ describe("a filter edit on a category's listing writes its URL", () => {
 		assert.equal(at('/categories/Time%20Tracking', { categories: ['time-tracking'] }, 'popularity', null).leaves, false);
 		assert.equal(at('/categories/Practices', { categories: ['practices'] }, 'popularity', 'Practices').leaves, false);
 		assert.equal(at('/categories/alpha', {}, 'popularity', null).leaves, false, 'the path segment alone');
+		// The id the route resolved wins over the path's spelling: `/categories/Project%20Management`
+		// names `pm`, so another category whose id is `project-management` is another category
+		// (review: CodeRabbit). The segment stands in only without a resolved id.
+		assert.equal(at('/categories/Project%20Management', { categories: ['project-management'] }, 'popularity', 'pm').leaves, true);
+		assert.equal(at('/categories/Project%20Management', { categories: ['pm'] }, 'popularity', 'pm').leaves, false);
+		assert.equal(at('/categories/Project%20Management', { categories: ['project-management'] }, 'popularity', null).leaves, false);
 		// A malformed segment does not throw.
 		assert.equal(at('/categories/%E0%A4%A', {}, 'popularity', null).leaves, true);
 	});
@@ -294,6 +313,23 @@ describe("a filter edit on a category's listing writes its URL", () => {
 			shownFilterSearch('tags=Open%2520Source', 'popularity', 'category'),
 			buildFilterSearch({ tags: ['Open Source'], categories: [] }, 'popularity')
 		);
+		// A near-me search reads its radius as the parser does, 50 km without a usable one
+		// (review: CodeRabbit): `?page=2&tags=x&near_lat=1&near_lng=2` stays on page 2.
+		const nearMe = buildFilterSearch({ tags: ['x'], categories: [], nearLat: 1, nearLng: 2, radius: 50 }, 'popularity');
+		for (const shown of [
+			'page=2&tags=x&near_lat=1&near_lng=2',
+			'page=2&tags=x&near_lat=1&near_lng=2&radius=50',
+			'tags=x&radius=abc&near_lng=2&near_lat=1'
+		]) {
+			assert.equal(shownFilterSearch(shown, 'popularity', 'category'), nearMe, shown);
+			assert.equal(shownFilterSearch(`${shown}&tags=y`, 'popularity', 'tag'), nearMe.replace('tags=x&', ''), shown);
+		}
+		assert.equal(
+			shownFilterSearch('near_lat=1&near_lng=2&radius=25', 'popularity', 'category'),
+			buildFilterSearch({ tags: [], categories: [], nearLat: 1, nearLng: 2, radius: 25 }, 'popularity')
+		);
+		assert.equal(shownFilterSearch('radius=25&city=Paris', 'popularity', 'category'), 'city=Paris');
+		assert.deepEqual([nearMeRadius(null), nearMeRadius(''), nearMeRadius('abc'), nearMeRadius('25'), nearMeRadius('10km')], [50, 50, 50, 25, 10]);
 		// A tag's listing still leaves its tags out and keeps `categories=`.
 		assert.equal(shownFilterSearch('tags=red&categories=Beta', 'popularity'), 'categories=beta');
 	});

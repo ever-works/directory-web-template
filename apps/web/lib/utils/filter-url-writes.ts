@@ -1,6 +1,7 @@
 import { SORT_OPTIONS } from '@/components/filters/constants';
 import type { SortOption } from '@/components/filters/types';
 import { slugify } from '@/lib/utils';
+import { LOCALES } from '@/lib/i18n/locales';
 import { parseFilterFromSearchParams, type FilterState } from './url-filter-sync';
 
 const LISTING_SORTS: ReadonlySet<string> = new Set(Object.values(SORT_OPTIONS));
@@ -78,10 +79,11 @@ export function sameTagListing(a: string, b: string): boolean {
 /**
  * A category's listing, which names its category by the path: `/categories/<id>`, with or without a
  * locale prefix. Its pages are `?page=<n>` (the route has no page segment). Not the category index
- * (`/categories`) or the alias route `/categories/category/<id>/...`, which hands the whole category
- * to the browser.
+ * (`/categories`), the alias route `/categories/category/<id>/...`, which hands the whole category
+ * to the browser, or a path that only ends in `categories/<x>`: `/tags/categories/2` is page 2 of
+ * the tag `categories`, so nothing but a locale may come before `/categories`.
  */
-const CATEGORY_LISTING_PATH = /^(.*?)\/categories\/([^/]+)\/?$/;
+const CATEGORY_LISTING_PATH = new RegExp(`^((?:/(?:${LOCALES.join('|')}))?)/categories/([^/]+)/?$`);
 
 export function isCategoryListingPath(pathname: string): boolean {
 	return CATEGORY_LISTING_PATH.test(pathname);
@@ -157,11 +159,11 @@ export function filterEditTarget(
 	if (categoryListing) {
 		const [, localePrefix, segment] = categoryListing;
 		const [only, ...more] = filters.categories;
-		if (
-			only !== undefined &&
-			more.length === 0 &&
-			(sameCategory(only, pathCategory) || sameCategory(only, decodedSegment(segment)))
-		) {
+		// The id the route resolved the path to when there is one: `/categories/Project%20Management`
+		// may name `pm` while another category's id is `project-management`. The path segment
+		// only stands in for it when the page was opened without one.
+		const ownCategory = pathCategory ? pathCategory : decodedSegment(segment);
+		if (only !== undefined && more.length === 0 && sameCategory(only, ownCategory)) {
 			return { pathname, search: buildFilterSearch({ ...filters, categories: [] }, defaultSort), leaves: false };
 		}
 		return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort), leaves: true };
@@ -180,12 +182,22 @@ export function filterEditTarget(
 	return { pathname: localePrefix || '/', search: buildFilterSearch(filters, defaultSort), leaves: true };
 }
 
+/** The near-me radius (km) `FilterURLParser` gives a `near_lat` / `near_lng` URL without a usable `radius=`. */
+export const DEFAULT_NEAR_ME_RADIUS = 50;
+
+/** The near-me radius `FilterURLParser` reads from `radius=`: the number it starts with, else the default. */
+export function nearMeRadius(param: string | null): number {
+	const parsed = param ? parseInt(param, 10) : Number.NaN;
+	return Number.isFinite(parsed) ? parsed : DEFAULT_NEAR_ME_RADIUS;
+}
+
 /**
  * The filters the query string `urlSearch` shows, written as `buildFilterSearch` writes them and
  * without the filter the page's path names (`pathNames`: the tag on a tag's listing, the category
  * on a category's listing): what a filter edit on a later page of a tag's listing, or on any page
  * of a category's listing, compares with. Read as `FilterURLParser` reads them (the search
- * trimmed, tags trimmed, categories slugified, an unknown sort ignored), so key order, other keys
+ * trimmed, tags trimmed, categories slugified, an unknown sort ignored, a near-me search without a
+ * usable `radius=` at `DEFAULT_NEAR_ME_RADIUS`), so key order, other keys
  * (`utm_source`, a category's `page`), the default sort spelled out and such spellings do not
  * count: opening `/tags/gtd/2?sort=name-desc&q=%20task%20` stays on page 2 while the parser
  * copies it into the filter state, and so does `/categories/pm?page=2&tags=free`.
@@ -214,7 +226,9 @@ export function shownFilterSearch(
 					? []
 					: shown.categories.map((category) => slugify(category.trim())).filter(Boolean),
 			q: params.get('q')?.trim() || undefined,
-			sort: sort && LISTING_SORTS.has(sort) ? sort : undefined
+			sort: sort && LISTING_SORTS.has(sort) ? sort : undefined,
+			// The parser's radius, default included: `?near_lat=1&near_lng=2` shows `radius=50`.
+			radius: shown.nearLat != null && shown.nearLng != null ? nearMeRadius(params.get('radius')) : undefined
 		},
 		defaultSort
 	);

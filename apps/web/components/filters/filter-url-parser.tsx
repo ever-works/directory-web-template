@@ -5,7 +5,7 @@ import { usePathname } from '@/i18n/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useFilters } from '@/hooks/use-filters';
 import { slugify } from '@/lib/utils';
-import { categoryListingSegment, tagListingSegment } from '@/lib/utils/filter-url-writes';
+import { categoryListingSegment, nearMeRadius, tagListingSegment } from '@/lib/utils/filter-url-writes';
 import { SORT_OPTIONS } from './constants';
 import type { SortOption } from './types';
 
@@ -235,8 +235,7 @@ function FilterURLParserContent() {
       const lat = parseFloat(nearLatParam);
       const lng = parseFloat(nearLngParam);
       if (!isNaN(lat) && !isNaN(lng)) {
-        const parsedRadius = radiusParam ? parseInt(radiusParam, 10) : 50;
-        const radius = Number.isFinite(parsedRadius) ? parsedRadius : 50;
+        const radius = nearMeRadius(radiusParam);
         const currentNearMe = locationFilter.nearMe;
         if (!currentNearMe || currentNearMe.latitude !== lat || currentNearMe.longitude !== lng || currentNearMe.radius !== radius) {
           setNearMe({ latitude: lat, longitude: lng, radius });
