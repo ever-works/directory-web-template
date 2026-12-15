@@ -1,4 +1,20 @@
-// The shell supplies the canvas. A nested directory page can occupy its preview pane.
-export default function CanvasPage() {
-	return null;
+import { getCachedItems } from '@/lib/content';
+import { isDirectoryHit } from '@/lib/chat-canvas';
+import { CanvasItems } from '@/components/ai/CanvasItems';
+import { getChatPosition } from '@/components/ai/AiChatMount';
+
+// Give the empty workspace useful starting points without sending a chat request.
+export default async function CanvasPage({ params }: { params: Promise<{ locale: string }> }) {
+	if (!(await getChatPosition())) return null;
+	const { locale } = await params;
+	const { items } = await getCachedItems({ lang: locale });
+	const suggestions = items
+		.filter(isDirectoryHit)
+		.slice(0, 5)
+		.map(({ slug, name, description }) => ({
+			slug,
+			name,
+			tagline: description?.slice(0, 360)
+		}));
+	return <CanvasItems items={suggestions} />;
 }

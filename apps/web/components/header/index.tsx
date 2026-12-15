@@ -15,7 +15,7 @@ import {
 } from '@heroui/react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link, usePathname } from '@/i18n/navigation';
-import { useMemo, useCallback, useState, useRef } from 'react';
+import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import { useCurrentUser } from '@/hooks/use-current-user';
 import { LayoutSwitcher } from '../layout-switcher';
 import { NavigationControls } from '../navigation-controls';
@@ -203,6 +203,9 @@ interface HeaderProps {
 
 export default function Header({ onChat, showChatButton }: HeaderProps) {
 	const [searchOpen, setSearchOpen] = useState(false);
+	// The HTML is usable before hydration. Avoid accepting clicks until the handlers are attached.
+	const [interactive, setInteractive] = useState(false);
+	useEffect(() => setInteractive(true), []);
 	const tChat = useTranslations('ai_chat');
 	useHotkeys('mod+k', () => setSearchOpen(true), { preventDefault: true, enableOnFormTags: true });
 	const searchButtons = (
@@ -212,13 +215,15 @@ export default function Header({ onChat, showChatButton }: HeaderProps) {
 					type="button"
 					onClick={() => setSearchOpen(true)}
 					aria-label={tChat('SEARCH')}
+					disabled={!interactive}
+					aria-expanded={searchOpen}
 					aria-haspopup="dialog"
 					aria-keyshortcuts="Control+k Meta+k"
 					data-testid="directory-search"
 					className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-lg border border-default-200 bg-default-50 px-2 text-sm text-default-600 hover:bg-default-100 focus-visible:ring-2 focus-visible:ring-primary"
 				>
 					<Search size={17} aria-hidden />
-					<span className="hidden 2xl:inline">{tChat('SEARCH')}</span>
+					<span className="hidden xl:inline">{tChat('SEARCH')}</span>
 					<kbd aria-hidden className="hidden text-xs text-default-500 2xl:inline">
 						Ctrl / ⌘ K
 					</kbd>
@@ -231,6 +236,7 @@ export default function Header({ onChat, showChatButton }: HeaderProps) {
 						className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-primary"
 						onClick={() => onChat()}
 						aria-label={tChat('LAUNCHER_LABEL')}
+						disabled={!interactive}
 						data-testid="directory-open-chat"
 					>
 						<MessageCircle size={18} aria-hidden />

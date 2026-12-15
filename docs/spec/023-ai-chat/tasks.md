@@ -60,7 +60,7 @@ typecheck` clean; `apps/web` still typechecks; lockfile delta
            (`CHAT_POSITIONS`, `ANONYMOUS_SCENARIOS`,
            `AUTHENTICATED_EXTRA_SCENARIOS`, `AUTHENTICATED_SCENARIOS`,
            `SHIPPED_LOCALES`) for downstream code (tools, prompts).
-    2. [x] Defaults: `enabled=false`, `position='floating'`,
+    2. [x] Defaults: `enabled=true` with a configured key, `position='floating'`,
            `provider='openrouter'`, `model='openai/gpt-4o-mini'`,
            `defaultLocale='en'`, `persist=false`, anonymous = full
            anonymous set, authenticated = anonymous + extra. The
@@ -276,9 +276,7 @@ index.ts}`, `apps/web/messages/en.json`,
           `parsed.config.enabled === false`,
         - resolves the session via `auth()` to set
           `isAuthenticated`,
-        - renders `<ChatLauncher>` for the floating position
-          (other positions fall back to floating for now — T-005d
-          owns the hero-takeover / sidebar surface).
+        - renders the configured placement through the locale shell.
     2. [x] `<ChatLauncher>` is loaded via `next/dynamic` inside
            `AiChatMount`, so:
         - when `aiChat.enabled=false`, **no chat-related JS, CSS,
@@ -629,10 +627,7 @@ its own task before / after T-013 depending on user value:
 - **T-005c — `<ChatToolbar>`** (provider/model selector + new chat
     - history) — only needed when we expose user-facing chat
       history; gated on T-008 being shipped.
-- **T-005d — `<ChatHeroTakeover>`** and `<ChatSidebar>`. Required
-  before T-006 supports the `hero-takeover` and `sidebar`
-  positions. Both are off the default path; AC-1 still passes with
-  `floating` only.
+- **T-005d — Home hero takeover.** The `hero-takeover` name retains its existing corner launcher. Both standalone sidebar placements have shipped independently of this optional layout.
 
 ## T-010 follow-up
 
@@ -711,7 +706,7 @@ export AI_CHAT_BASE_URL=http://localhost:3000/api/__test__/openai-mock
 
 ## Directory placements and command search (2026-12-15)
 
-- [ ] Extend the validated placement enum and share the server eligibility check.
-- [ ] Add both rails, both floating sides, chat page and chat with canvas. Preserve existing layout choices.
-- [ ] Expose searchable directory results and commands in the sticky header.
+- [x] Extend the validated placement enum and share the server eligibility check.
+- [x] Add both rails, both floating sides, chat page and chat with canvas. Preserve existing layout choices.
+- [x] Expose searchable directory results and commands in the sticky header.
 - [ ] Verify desktop, mobile, keyboard, disabled mode and safe page previews. Update operator documentation.

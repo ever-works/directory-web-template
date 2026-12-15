@@ -1,4 +1,4 @@
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { aiChatOverrideAvailable, enableAiChatOverride } from '../../helpers/ai-chat';
 
 async function configure(context: BrowserContext, value: string) {
@@ -10,6 +10,20 @@ async function configure(context: BrowserContext, value: string) {
 			url: process.env.BASE_URL ?? 'http://localhost:3000'
 		}
 	]);
+}
+
+async function replyWithTool(route: Route, toolName: string, input: object, output: unknown) {
+	const chunks = [
+		{ type: 'start', messageId: 'reply' },
+		{ type: 'tool-input-available', toolCallId: 'call', toolName, input },
+		{ type: 'tool-output-available', toolCallId: 'call', output },
+		{ type: 'finish' }
+	];
+	await route.fulfill({
+		contentType: 'text/event-stream',
+		headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+		body: chunks.map((chunk) => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n'
+	});
 }
 
 async function openSearch(page: Page) {
@@ -25,6 +39,7 @@ test('header searches directory items and supports keyboard navigation without a
 	);
 	await page.goto('/', { waitUntil: 'domcontentloaded' });
 	const search = await openSearch(page);
+	await expect(search).toBeVisible();
 	await search.fill('clock');
 	await expect(page.getByRole('option', { name: 'Clockify' })).toBeVisible();
 	await search.press('Escape');
@@ -76,6 +91,8 @@ test.describe('chat placement overrides on the development fixture', () => {
 			const bounds = await launcher.boundingBox();
 			const width = page.viewportSize()!.width;
 			expect(side === 'left' ? bounds!.x : width - bounds!.x - bounds!.width).toBeLessThan(50);
+			// Development overlays occupy both lower corners. Keep the actual button hit test.
+			await page.addStyleTag({ content: 'nextjs-portal, .tsqd-parent-container { display: none !important }' });
 			await launcher.click();
 			await expect(page.getByRole('dialog')).toBeVisible();
 			await page.keyboard.press('Escape');
@@ -90,13 +107,13 @@ test.describe('chat placement overrides on the development fixture', () => {
 			await page.locator('[data-testid="directory-open-chat"]:visible').click();
 			await expect(page.getByTestId('chat-' + mode)).toBeVisible();
 			await expect(page.getByTestId('ai-chat-launcher')).toHaveCount(0);
-			await page.locator('#main-content textarea').fill('Compare two tools');
+			await page.locator('#main-content textarea:visible').fill('Compare two tools');
 			await page
 				.locator('#main-content a[href$="' + (mode === 'page' ? '/chat/canvas' : '/chat') + '"]')
 				.first()
 				.click();
 			await expect(page.getByTestId(mode === 'page' ? 'chat-canvas' : 'chat-page')).toBeVisible();
-			await expect(page.locator('#main-content textarea')).toHaveValue('Compare two tools');
+			await expect(page.locator('#main-content textarea:visible')).toHaveValue('Compare two tools');
 		});
 	}
 
@@ -108,28 +125,13 @@ test.describe('chat placement overrides on the development fixture', () => {
 		let calls = 0;
 		await page.route('**/api/chat', async (route) => {
 			calls++;
-			const chunks = [
-				{ type: 'start', messageId: 'reply' },
-				{
-					type: 'tool-input-available',
-					toolCallId: 'call',
-					toolName: 'searchItems',
-					input: { query: 'Clockify' }
-				},
-				{ type: 'tool-output-available', toolCallId: 'call', output: [{ name: 'Clockify', slug: 'clockify' }] },
-				{ type: 'finish' }
-			];
-			await route.fulfill({
-				contentType: 'text/event-stream',
-				headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
-				body: chunks.map((chunk) => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n'
-			});
+			await replyWithTool(route, 'searchItems', { query: 'Clockify' }, [{ name: 'Clockify', slug: 'clockify' }]);
 		});
 		await page.goto('/', { waitUntil: 'domcontentloaded' });
 		const input = await openSearch(page);
 		await input.fill('Find time trackers');
 		await page.getByRole('option', { name: /Ask.*Find time trackers/ }).click();
-		const composer = page.locator('#main-content textarea');
+		const composer = page.locator('#main-content textarea:visible');
 		await expect(composer).toHaveValue('Find time trackers');
 		expect(calls).toBe(0);
 		await composer.press('Enter');
@@ -138,5 +140,23 @@ test.describe('chat placement overrides on the development fixture', () => {
 			/\/chat\/canvas\/items\/clockify$/
 		);
 		expect(calls).toBe(1);
+	});
+
+	test('a detail tool opens the real item page and mobile visitors can return to chat', async ({ context, page }) => {
+		await configure(context, 'canvas');
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto('/chat/canvas', { waitUntil: 'domcontentloaded' });
+		const data = await (await page.request.get('/api/items/listing?lang=en')).json();
+		test.skip(!data.items?.length, 'This directory needs one public item for page previews.');
+		const { slug, name } = data.items[0];
+		await page.route('**/api/chat', (route) => replyWithTool(route, 'getItemDetails', { slug }, { slug, name }));
+		const composer = page.locator('#main-content textarea:visible');
+		await composer.fill('Open the first item');
+		await composer.press('Enter');
+		await expect(page.getByRole('link', { name: 'Open item page' })).toHaveAttribute('href', '/items/' + slug);
+		await expect(page.getByRole('heading', { name, exact: true }).first()).toBeVisible();
+		await page.getByRole('button', { name: 'Ask anything', exact: true }).click();
+		await expect(composer).toBeVisible();
+		await expect(page.getByText('Open the first item', { exact: true })).toBeVisible();
 	});
 });

@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ArrowLeft, ArrowUpRight, ChevronRight, PanelsTopLeft } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
 import { canvasResult } from '@/lib/chat-canvas';
+import { CanvasItems } from './CanvasItems';
 import { useAiChat } from './ChatProvider';
 
 export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPreview: (open: boolean) => void }) {
@@ -44,35 +45,17 @@ export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPre
 
 	return (
 		<div className="mx-auto flex min-h-full max-w-3xl flex-col p-5 md:p-8">
-			{result?.items.length ? (
-				<>
-					<h2 className="mb-4 text-lg font-semibold">{t('RESULTS')}</h2>
-					<ul className="divide-y divide-divider rounded-xl border border-divider bg-content1">
-						{result.items.map((item) => (
-							<li key={item.slug}>
-								<Link
-									href={'/chat/canvas/items/' + item.slug}
-									className="flex items-center justify-between gap-4 p-4 hover:bg-default-100"
-								>
-									<div>
-										<h3 className="font-medium">{item.name}</h3>
-										{typeof item.tagline === 'string' && (
-											<p className="mt-1 text-sm text-default-600">{item.tagline}</p>
-										)}
-									</div>
-									<ChevronRight size={18} aria-hidden className="shrink-0" />
-								</Link>
-							</li>
-						))}
-					</ul>
-				</>
-			) : (
-				<div className="m-auto max-w-xs text-center">
-					<PanelsTopLeft size={32} className="mx-auto mb-4 text-default-500" aria-hidden />
-					<h2 className="text-lg font-semibold">{t('CANVAS')}</h2>
-					<p className="mt-2 text-sm text-default-600">{result ? t('NO_RESULTS') : t('CANVAS_HINT')}</p>
-				</div>
-			)}
+			<h2 className="text-xl font-semibold">{result ? t('RESULTS') : t('WELCOME_CHIP_BROWSE')}</h2>
+			{!result && <p className="mt-2 text-sm text-default-600">{t('CANVAS_HINT')}</p>}
+			<div className="mt-5">
+				{!result ? (
+					children
+				) : result.items.length ? (
+					<CanvasItems items={result.items} />
+				) : (
+					<p role="status">{t('NO_RESULTS')}</p>
+				)}
+			</div>
 		</div>
 	);
 }

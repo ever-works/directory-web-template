@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Modal, ModalContent } from '@heroui/react';
 import { Columns2, Maximize2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { AuthenticatedScenario } from '@ever-works/plugin-ai-chat';
-import { Link } from '@/i18n/navigation';
+import { Link, usePathname } from '@/i18n/navigation';
 import { cn } from '@/lib/utils';
 import { AiChatProvider } from './ChatProvider';
 import { ChatInput } from './ChatInput';
@@ -42,7 +42,11 @@ export function ChatPanel({
 	children
 }: ChatPanelProps) {
 	const t = useTranslations('ai_chat');
-	const [preview, setPreview] = useState(false);
+	const pathname = usePathname();
+	const [preview, setPreview] = useState(pathname.startsWith('/chat/canvas/items/'));
+	useEffect(() => {
+		if (request) setPreview(false);
+	}, [request]);
 	const canvas = mode === 'canvas';
 	const page = mode === 'page' || canvas;
 
@@ -94,7 +98,10 @@ export function ChatPanel({
 			{isOpen && mode === 'dialog' && (
 				<Modal
 					isOpen
-					onClose={onClose}
+					disableAnimation
+					onOpenChange={(open) => {
+						if (!open) onClose();
+					}}
 					hideCloseButton
 					size="md"
 					placement="bottom-center"
@@ -107,7 +114,16 @@ export function ChatPanel({
 						)
 					}}
 				>
-					<ModalContent>{chat}</ModalContent>
+					<ModalContent
+						onKeyDownCapture={(event) => {
+							if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+								event.stopPropagation();
+								onClose();
+							}
+						}}
+					>
+						{chat}
+					</ModalContent>
 				</Modal>
 			)}
 			{isOpen && mode === 'rail' && (

@@ -1,6 +1,6 @@
 'use client';
 
-import { Chip } from '@heroui/react';
+import { ArrowUpRight, MessageCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAiChat } from './ChatProvider';
 
@@ -27,8 +27,7 @@ const AUTH_CHIPS: SuggestionChip[] = [
 
 /**
  * First-run state shown when the conversation is empty. Surfaces a
- * short prompt and a row of clickable suggestion chips that pre-fill
- * the input with a starter message.
+ * short prompt and shortcuts that send a starter message.
  */
 export function ChatWelcome() {
 	const t = useTranslations('ai_chat');
@@ -41,22 +40,25 @@ export function ChatWelcome() {
 
 	return (
 		<div className="flex min-h-full flex-col items-center justify-center gap-4 px-5 py-6 text-center">
-			<h3 className="text-lg font-semibold text-foreground">{t('EMPTY_STATE_TITLE')}</h3>
-			<p className="max-w-prose text-sm text-default-500">{t('EMPTY_STATE_BODY')}</p>
-			<div className="flex flex-wrap justify-center gap-2" role="list">
-				{chips.map((chip) => (
-					<Chip
-						key={chip.labelKey}
-						as="button"
-						role="listitem"
-						className="cursor-pointer"
-						variant="flat"
-						onClick={() => sendStarter(chip.prompt)}
-					>
-						{t(chip.labelKey)}
-					</Chip>
-				))}
+			<MessageCircle className="size-7 text-primary" aria-hidden />
+			<div className="max-w-md space-y-2">
+				<h2 className="text-xl font-semibold text-foreground">{t('EMPTY_STATE_TITLE')}</h2>
+				<p className="text-sm leading-relaxed text-default-600">{t('EMPTY_STATE_BODY')}</p>
 			</div>
+			<ul className="grid w-full max-w-md grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+				{chips.map((chip) => (
+					<li key={chip.labelKey}>
+						<button
+							type="button"
+							className="flex h-full w-full items-center justify-between gap-2 rounded-lg border border-divider px-3 py-2.5 text-start text-sm hover:bg-default-100 focus-visible:ring-2 focus-visible:ring-primary"
+							onClick={() => sendStarter(chip.prompt)}
+						>
+							{t(chip.labelKey)}
+							<ArrowUpRight size={15} className="shrink-0 text-default-500" aria-hidden />
+						</button>
+					</li>
+				))}
+			</ul>
 		</div>
 	);
 }

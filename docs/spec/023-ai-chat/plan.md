@@ -81,7 +81,7 @@ flowchart LR
 | `packages/plugin-ai-chat/src/prompts/<locale>.ts`        | new           | System-prompt scaffolding (locale-aware); strings sourced via `next-intl`                                                                                                                                                                                                                                                                                                                                                                      |
 | `apps/web/app/api/chat/route.ts`                         | new           | Thin POST handler: session, rate-limit, validate, dispatch to plugin                                                                                                                                                                                                                                                                                                                                                                           |
 | `apps/web/app/[locale]/layout.tsx`                       | modify        | Mount `<ChatLauncher>` when `aiChat.enabled=true`; gated by config                                                                                                                                                                                                                                                                                                                                                                             |
-| `apps/web/app/[locale]/chat/page.tsx`                    | new (gated)   | Full-page chat surface — rendered only when `position` is `hero-takeover\|sidebar`                                                                                                                                                                                                                                                                                                                                                             |
+| `apps/web/app/[locale]/chat/page.tsx`                    | new (gated)   | Full-page chat and canvas, gated by the same server configuration as the launcher                                                                                                                                                                                                                                                                                                                                                             |
 | `apps/web/lib/config-manager.ts`                         | **no change** | Withdrawn. Originally proposed extending `AppConfig` with `aiChat?: AiChatConfig`, but importing the plugin's type into core violates Article I (core must not import from plugin packages). The chat config block is absorbed by `AppConfig.[key: string]: any`; the future layout-mount seam (T-006) calls `parseAiChatConfig(appConfig.aiChat)` from `@ever-works/plugin-ai-chat/config` and gets fully-typed config from there.            |
 | `apps/web/lib/db/schema.ts`                              | modify        | `chat_conversations`, `chat_messages` tables (opt-in)                                                                                                                                                                                                                                                                                                                                                                                          |
 | `apps/web/lib/repositories/chat.repository.ts`           | new           | Read / write conversation history; gated by `aiChat.persist`. Follows existing `*.repository.ts` naming.                                                                                                                                                                                                                                                                                                                                       |
@@ -180,15 +180,10 @@ keeps `db:migrate` deterministic).
 ## 6. UX & A11y Plan
 
 - **Components and slot locations.**
-    - `<ChatLauncher>` mounts in `layout.global.overlay` (rendered once
-      per public locale layout).
-    - `<ChatHeroTakeover>` is opt-in via slot in
-      `app/[locale]/(listing)/listing.tsx` and replaces the default hero.
-    - `<ChatSidebar>` mounts as a tab in `LayoutClassic`'s sidebar.
-- **Keyboard map.** Launcher: `Enter`/`Space` opens. Panel:
-  `Esc` closes and returns focus to launcher; `Tab` cycles
-  _input → send → messages → close_; `Shift+Enter` newline;
-  `Enter` sends. Hero-takeover: focus starts in the single-line input.
+    - The locale layout resolves the operator setting on the server. One client-side `ChatLauncher` owns the rail, dialog and dedicated views.
+    - The canvas uses the existing public item page and the chat tool result list. It keeps page content out of the conversation payload.
+    - `hero-takeover` keeps its previous floating fallback.
+- **Keyboard map.** Ctrl+K or Cmd+K opens header search. Arrows select a result or command. Enter runs it. Escape dismisses the active dialog. Enter submits a chat message and Shift+Enter adds a line break.
 - **Localisation.** New keys (one line each) under `AI_CHAT_*` in
   `apps/web/messages/<locale>.json`:
     - `AI_CHAT_LAUNCHER_LABEL`, `AI_CHAT_TITLE`, `AI_CHAT_PLACEHOLDER`,

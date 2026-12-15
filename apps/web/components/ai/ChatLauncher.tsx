@@ -59,7 +59,9 @@ export function ChatLauncher({
 	const rail = desktop && (position === 'sidebar' || position.startsWith('sidebar-'));
 	const left =
 		position.endsWith('-left') ||
-		((position === 'floating' || position === 'hero-takeover') && document.documentElement.dir === 'rtl');
+		((position === 'floating' || position === 'hero-takeover') &&
+			typeof document !== 'undefined' &&
+			document.documentElement.dir === 'rtl');
 	const dedicated = position === 'page' || position === 'canvas';
 	const [expanded, setExpanded] = useState<boolean>();
 	const [mounted, setMounted] = useState(false);

@@ -162,8 +162,7 @@ own provider account without forking the UI.
 - [ ] AC-1: When `aiChat.enabled=true` in `works.yml`, a chat surface
       is mounted on every public page according to `aiChat.position`
       (see the placement extension below). When
-      `aiChat.enabled=false` (default), no chat-related JS, CSS, or DOM is
-      emitted on any public route.
+      `aiChat.enabled=false`, the launcher, dedicated views and chat commands are absent. The default is enabled with a configured provider key. A missing key hides the same UI.
 - [ ] AC-2: The chat is **fully configurable from `works.yml`** —
       `enabled`, `position`, `provider`, `model`, `defaultLocale`,
       `anonymous.{enabled, scenarios[]}`,
@@ -415,3 +414,7 @@ scenario gating, and the 404-when-disabled contract.
 Operators can disable chat or choose either sidebar, either bottom corner, a dedicated page, or a split canvas. Existing position names and the default remain valid. Mobile rails become launchers and the split view uses tabs. The existing category navigation stays with the listing. Every public directory header offers keyboard and pointer access to search, even without an AI provider. Commands open chat only when available. Search text reaches the assistant only after the visitor sends it.
 
 The canvas displays trusted directory tool results, can open public item pages, and never executes model-provided markup or navigates to arbitrary URLs. The chat routes must be unavailable when the feature is off. Preserve one live conversation across in-app layout switches.
+
+### Browser examples
+
+These local captures use public time-tracking directory entries and no live model. See the [right sidebar](screenshots/rail.png), [header search](screenshots/search.png), [split canvas](screenshots/canvas.png) and [mobile item preview](screenshots/mobile.png).
