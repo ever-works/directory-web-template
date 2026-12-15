@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 interface ScrollToTopButtonProps {
   showAfter?: number;
   className?: string;
+  positionClassName?: string;
   size?: "sm" | "md" | "lg";
   variant?: "default" | "elegant" | "minimal" | "gradient";
   easing?: 'linear' | 'easeInOut' | 'easeOut' | 'easeIn' | 'bounceOut';
@@ -17,6 +18,7 @@ interface ScrollToTopButtonProps {
 export function ScrollToTopButton({ 
   showAfter = 300, 
   className,
+  positionClassName,
   size = "md",
   variant = "elegant",
   easing = "easeInOut"
@@ -90,7 +92,7 @@ export function ScrollToTopButton({
   if (!isVisible) return null;
 
   return (
-    <div className="group fixed bottom-8 right-8 z-50">
+    <div className={cn("group fixed bottom-8 right-8 z-40", positionClassName)}>
       {/* Progress ring for elegant variant */}
       {variant === "elegant" && (
         <div className="absolute inset-0 rounded-full">

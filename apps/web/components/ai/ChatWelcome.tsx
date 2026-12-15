@@ -40,7 +40,7 @@ export function ChatWelcome() {
 	};
 
 	return (
-		<div className="flex h-full flex-col items-center justify-center gap-4 px-6 py-8 text-center">
+		<div className="flex min-h-full flex-col items-center justify-center gap-4 px-5 py-6 text-center">
 			<h3 className="text-lg font-semibold text-foreground">{t('EMPTY_STATE_TITLE')}</h3>
 			<p className="max-w-prose text-sm text-default-500">{t('EMPTY_STATE_BODY')}</p>
 			<div className="flex flex-wrap justify-center gap-2" role="list">

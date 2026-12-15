@@ -22,8 +22,7 @@ their profile.
 
 ## What it does
 
-When enabled, a floating chat launcher appears on every public page
-of your directory. Visitors can:
+When enabled, chat is available from every public directory header and in the layout you select. Visitors can
 
 - **Browse and search** items conversationally ("show me popular
   open-source tools tagged with billing").
@@ -50,7 +49,7 @@ Groq, Together, or any other OpenAI-shaped endpoint.
 | App (route)              | `apps/web/app/api/chat/route.ts`                | Session, rate-limit, provider, dispatch          |
 | App (DI seam)            | `apps/web/lib/services/chat-context.service.ts` | Wires `AiChatToolContext` to repos + Git-CMS     |
 | App (persistence)        | `apps/web/lib/repositories/chat.repository.ts`  | Opt-in conversation history (Drizzle)            |
-| App (UI)                 | `apps/web/components/ai/`                       | 7 React components for the floating layout       |
+| App (UI)                 | `apps/web/components/ai/`                       | Shared launcher, conversation and canvas       |
 | App (mount)              | `apps/web/components/ai/AiChatMount.tsx`        | Server-gates by `aiChat.enabled`                 |
 
 ## Enabling it
@@ -65,7 +64,7 @@ set `AI_CHAT_API_KEY` (step 2 below).
 ```yaml
 aiChat:
     enabled: true # default; set false to hide the launcher entirely
-    position: floating # floating | hero-takeover | sidebar
+    position: floating # See the placement table below
     provider: openrouter
     model: meta-llama/llama-3.3-70b-instruct:free
     defaultLocale: en
@@ -129,11 +128,26 @@ question, and you should see a streaming reply.
 Master switch. When `false`, **no chat JS, CSS, or DOM ships** on
 public routes — the launcher import is gated server-side.
 
-### `aiChat.position` (`'floating'` | `'hero-takeover'` | `'sidebar'`)
+### `aiChat.position`
 
-Where the chat surface lives. Only `floating` is fully implemented
-in v1; the other two fall back to `floating` until their dedicated
-layouts ship (tracked under T-005d in the spec).
+Choose one default in the top-level `aiChat` block in `.works/works.yml`. Set `enabled: false` to disable every chat surface and the chat API. Keep provider credentials in server environment variables.
+
+| Value | What visitors see |
+| --- | --- |
+| `sidebar-left` | Chat, then the existing listing with its optional categories, then the page content. |
+| `sidebar-right` | The existing listing and its optional categories, then chat on the right. |
+| `floating-left` or `floating-right` | A button in the selected lower corner opens a dismissible dialog. |
+| `page` | A header button opens the full conversation at `/chat`. |
+| `canvas` | A header button opens `/chat/canvas` with chat on the left and a workspace on the right. |
+| `floating` (default) | The original corner button follows the language direction. |
+| `sidebar` | Alias for `sidebar-right`. |
+| `hero-takeover` | Preserves its existing floating fallback. |
+
+On screens narrower than 1280 px, a sidebar becomes a corner button. Below 768 px the canvas uses separate chat and preview controls. Existing listing layouts still decide whether the category list appears.
+
+Open **Search** from the sticky header or press **Ctrl+K** or **Cmd+K**. Type an item name, use the arrow keys and Enter, or choose a navigation command. Escape closes the palette. Search stays available when chat is disabled or the provider key is missing. When chat is available, choose **Open chat**, **Full-page chat** or **Chat with canvas** from any public directory page. Choosing **Ask** copies the query to the composer for review. Only sending it starts a chat request.
+
+The canvas turns public `searchItems` results into links. Asking to open a specific item lets `getItemDetails` display its actual directory page in the right pane. The app builds the route from the returned item slug. It accepts no model-provided URLs or HTML. The provider must support tool calls for automatic previews. The conversation and draft stay in memory while switching views within a locale. A reload starts a fresh UI session.
 
 ### `aiChat.provider`, `aiChat.model`
 

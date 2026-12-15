@@ -4211,6 +4211,16 @@
 		"NEXT_POST": "Article suivant"
 	},
 	"ai_chat": {
+		"SEARCH": "Rechercher",
+		"SEARCH_COMMANDS": "Rechercher dans l’annuaire ou lancer une commande…",
+		"ASK": "Demander « {query} »",
+		"FULL_PAGE": "Chat en pleine page",
+		"CANVAS": "Chat avec canevas",
+		"SEARCHING": "Recherche…",
+		"NO_RESULTS": "Aucun résultat",
+		"OPEN_ITEM": "Ouvrir la fiche",
+		"RESULTS": "Résultats de l’annuaire",
+		"CANVAS_HINT": "Demandez une liste ou l’ouverture d’une fiche ici.",
 		"LAUNCHER_LABEL": "Ouvrir la discussion",
 		"LAUNCHER_CLOSE_LABEL": "Fermer la discussion",
 		"TITLE": "Posez votre question",

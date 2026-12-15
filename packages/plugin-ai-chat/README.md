@@ -27,7 +27,7 @@ Add an `aiChat` block to your directory's `works.yml`:
 ```yaml
 aiChat:
     enabled: true
-    position: floating          # floating | hero-takeover | sidebar
+    position: floating          # See directory placements below
     provider: openrouter
     model: openai/gpt-4o-mini
     defaultLocale: en
@@ -62,3 +62,7 @@ This plugin is governed by the
 [Directory Web Template Constitution](../../.specify/memory/constitution.md);
 its design rationale lives in
 [`docs/spec/023-ai-chat/`](../../docs/spec/023-ai-chat/spec.md).
+
+## Directory placements
+
+Set `aiChat.enabled` and choose `aiChat.position` in `.works/works.yml`. Supported values include `sidebar-left`, `sidebar-right`, `floating-left`, `floating-right`, `page` and `canvas`. The existing `floating`, `sidebar` and `hero-takeover` values remain valid. See the [operator guide](../../docs/features/ai-chat.md) for responsive behavior, header commands and public tool results.

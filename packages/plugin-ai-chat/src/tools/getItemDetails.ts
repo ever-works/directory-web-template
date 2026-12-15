@@ -16,7 +16,7 @@ export const getItemDetailsTool: ChatTool<GetItemDetailsInput, ItemDetail | null
 	name: 'getItemDetails',
 	description:
 		'Fetch full details for a single item by slug — description, website, price model, category, and tags. ' +
-		'Call this after `searchItems` when the visitor wants more information about a specific item.',
+		'Call this after `searchItems` when the visitor wants more information about a specific item or asks to open its directory page. The canvas opens that page from this result.',
 	inputSchema,
 	requiresAuth: false,
 	scenarios: ['browse', 'search', 'support', 'navigate'],

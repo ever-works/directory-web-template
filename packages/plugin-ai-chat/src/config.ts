@@ -12,7 +12,17 @@ import { z } from 'zod';
  * broken launcher.
  */
 
-export const CHAT_POSITIONS = ['floating', 'hero-takeover', 'sidebar'] as const;
+export const CHAT_POSITIONS = [
+	'floating',
+	'hero-takeover',
+	'sidebar',
+	'floating-left',
+	'floating-right',
+	'sidebar-left',
+	'sidebar-right',
+	'page',
+	'canvas'
+] as const;
 export type ChatPosition = (typeof CHAT_POSITIONS)[number];
 
 /**

@@ -161,7 +161,7 @@ own provider account without forking the UI.
 
 - [ ] AC-1: When `aiChat.enabled=true` in `works.yml`, a chat surface
       is mounted on every public page according to `aiChat.position`
-      (`floating` | `hero-takeover` | `sidebar`). When
+      (see the placement extension below). When
       `aiChat.enabled=false` (default), no chat-related JS, CSS, or DOM is
       emitted on any public route.
 - [ ] AC-2: The chat is **fully configurable from `works.yml`** —
@@ -218,11 +218,7 @@ own provider account without forking the UI.
       seeded item they submitted in fixtures;
     - **i18n:** the launcher label is translated when the locale
       cookie is set to `fr`.
-- [ ] AC-10: The chat surface is also reachable from a future
-      `/chat` route (locale-prefixed) for full-page sessions, but **only
-      when** `aiChat.position` is `hero-takeover` or `sidebar` — if
-      `floating`, `/chat` returns 404 so we do not advertise a route that
-      the operator did not enable.
+- [ ] AC-10: The chat surface is reachable at locale-aware `/chat` and `/chat/canvas` routes for every enabled placement. Both routes require server-side eligibility.
 
 ## 7. Out-of-Scope Considerations
 
@@ -249,18 +245,9 @@ own provider account without forking the UI.
   colour, opens an overlay panel ~420 px wide on desktop and full
   screen on mobile. Mirrors the visual language of Intercom /
   Crisp / HubSpot so visitors immediately recognise it.
-- **Hero-takeover layout.** The standard hero block on the home page
-  is replaced by a single-line input that says, in the visitor's
-  locale, _"Ask me anything about this directory…"_. Once the
-  visitor types a character, the layout splits into chat-left /
-  results-canvas-right (≥ 1024 px) or chat-top / canvas-below
-  (< 1024 px). On every other route the floating launcher is used so
-  the chat stays reachable.
-- **Sidebar layout.** On directories that already have a sidebar
-  (`LayoutClassic`), the chat slots in as a tab in the existing
-  sidebar shell. Picking this on a directory with no sidebar layout
-  falls back to floating with a one-line warning in the operator
-  build log.
+- **Hero-takeover compatibility.** Retain the existing floating fallback. A separate home-page takeover remains a future option.
+- **Sidebars.** The selected side reserves space alongside the current listing layout on wide screens. The legacy `sidebar` value selects the right side. Narrow screens use a corner launcher.
+- **Dedicated views.** Chat and canvas use the same provider as the launcher and sidebars. The canvas can open a public item page from a validated tool result.
 - **Anonymous vs. authenticated welcome.** The empty-state welcome
   message shows different chips for each persona — anonymous chips
   are `browse · search · submit · pricing · sign in`, authenticated
@@ -306,7 +293,7 @@ tool_results, created_at)` — FK to `chat_conversations.id`,
     ```yaml
     aiChat:
         enabled: true
-        position: floating # floating | hero-takeover | sidebar
+        position: floating # See the placement extension below
         provider: openrouter # any @ai-sdk/openai-compatible target
         model: meta-llama/llama-3.3-70b-instruct:free # OpenRouter free-tier default
         defaultLocale: en

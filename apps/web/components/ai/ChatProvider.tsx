@@ -1,9 +1,10 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useChat, type UseChatHelpers } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { AuthenticatedScenario } from '@ever-works/plugin-ai-chat';
+import type { ChatRequest } from './ChatLauncher';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { AnalyticsEvent } from '@/lib/analytics/types';
 
@@ -23,7 +24,7 @@ export interface AiChatProviderProps {
 	locale: string;
 	isAuthenticated: boolean;
 	conversationId?: string;
-	currentPageUrl?: string | null;
+	request?: ChatRequest;
 	children: ReactNode;
 }
 
@@ -32,6 +33,9 @@ export interface AiChatContextValue {
 	locale: string;
 	isAuthenticated: boolean;
 	chat: UseChatHelpers<UIMessage>;
+	draft: string;
+	setDraft: (value: string) => void;
+	request?: ChatRequest;
 }
 
 const AiChatContext = createContext<AiChatContextValue | null>(null);
@@ -41,10 +45,14 @@ export function AiChatProvider({
 	locale,
 	isAuthenticated,
 	conversationId,
-	currentPageUrl,
+	request,
 	children
 }: AiChatProviderProps) {
 	const { track } = useAnalytics();
+	const [draft, setDraft] = useState('');
+	useEffect(() => {
+		if (request?.draft) setDraft(request.draft);
+	}, [request]);
 
 	// `DefaultChatTransport` is stable across renders; building it inside
 	// `useMemo` avoids reconfiguring the underlying fetcher when the parent
@@ -53,14 +61,14 @@ export function AiChatProvider({
 		() =>
 			new DefaultChatTransport({
 				api: '/api/chat',
-				body: {
+				body: () => ({
 					scenario,
 					locale,
 					conversationId,
-					currentPageUrl: currentPageUrl ?? null
-				}
+					currentPageUrl: window.location.origin + window.location.pathname
+				})
 			}),
-		[scenario, locale, conversationId, currentPageUrl]
+		[scenario, locale, conversationId]
 	);
 
 	const onToolCall = useCallback(
@@ -73,8 +81,8 @@ export function AiChatProvider({
 	const chat = useChat<UIMessage>({ transport, onToolCall });
 
 	const value = useMemo<AiChatContextValue>(
-		() => ({ scenario, locale, isAuthenticated, chat }),
-		[scenario, locale, isAuthenticated, chat]
+		() => ({ scenario, locale, isAuthenticated, chat, draft, setDraft, request }),
+		[scenario, locale, isAuthenticated, chat, draft, request]
 	);
 
 	return <AiChatContext.Provider value={value}>{children}</AiChatContext.Provider>;

@@ -1,0 +1,142 @@
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { aiChatOverrideAvailable, enableAiChatOverride } from '../../helpers/ai-chat';
+
+async function configure(context: BrowserContext, value: string) {
+	await enableAiChatOverride(context);
+	await context.addCookies([
+		{
+			name: 'ai-chat-test-position',
+			value,
+			url: process.env.BASE_URL ?? 'http://localhost:3000'
+		}
+	]);
+}
+
+async function openSearch(page: Page) {
+	await page.locator('[data-testid="directory-search"]:visible').click();
+	return page.getByRole('combobox', { name: 'Search', exact: true });
+}
+
+test('header searches directory items and supports keyboard navigation without a provider', async ({ page }) => {
+	await page.route('**/api/items/listing?**', (route) =>
+		route.fulfill({
+			json: { items: [{ slug: 'clockify', name: 'Clockify' }], total: 1, page: 1, perPage: 12 }
+		})
+	);
+	await page.goto('/', { waitUntil: 'domcontentloaded' });
+	const search = await openSearch(page);
+	await search.fill('clock');
+	await expect(page.getByRole('option', { name: 'Clockify' })).toBeVisible();
+	await search.press('Escape');
+	await expect(search).toBeHidden();
+	await page.keyboard.press('ControlOrMeta+k');
+	await expect(search).toBeFocused();
+	await search.press('ArrowDown');
+	await expect(search).toHaveAttribute('aria-activedescendant', /-\d+$/);
+});
+
+test.describe('chat placement overrides on the development fixture', () => {
+	test.beforeEach(() => {
+		test.skip(!aiChatOverrideAvailable(), 'Requires the local chat mock and test overrides.');
+	});
+
+	test('disabled chat leaves search and directory commands available', async ({ context, page }) => {
+		await configure(context, 'disabled');
+		await page.goto('/', { waitUntil: 'domcontentloaded' });
+		const input = await openSearch(page);
+		await expect(input).toBeVisible();
+		await expect(page.getByRole('option', { name: /chat|canvas/i })).toHaveCount(0);
+		await expect(page.getByTestId('ai-chat-launcher')).toHaveCount(0);
+		await page.goto('/chat/canvas', { waitUntil: 'domcontentloaded' });
+		await expect(page.getByTestId('chat-canvas')).toHaveCount(0);
+	});
+
+	for (const side of ['left', 'right']) {
+		test('sidebar-' + side + ' reserves space and collapses on phones', async ({ page, context }) => {
+			await configure(context, 'sidebar-' + side);
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await page.goto('/', { waitUntil: 'domcontentloaded' });
+			const rail = page.getByTestId('chat-rail');
+			await expect(rail).toBeVisible();
+			const rect = await rail.boundingBox();
+			expect(side === 'left' ? rect!.x : 1440 - rect!.x - rect!.width).toBeLessThan(20);
+			const content = await page.locator('#main-content > div').first().boundingBox();
+			expect(content!.width + rect!.width).toBeLessThanOrEqual(1440);
+			await page.setViewportSize({ width: 390, height: 844 });
+			await expect(rail).toBeHidden();
+			await expect(page.getByTestId('ai-chat-launcher')).toBeVisible();
+			await expect(page.locator('[data-testid="directory-search"]:visible')).toBeVisible();
+		});
+
+		test('floating-' + side + ' opens a dismissible dialog on the chosen side', async ({ page, context }) => {
+			await configure(context, 'floating-' + side);
+			await page.goto('/', { waitUntil: 'domcontentloaded' });
+			const launcher = page.getByTestId('ai-chat-launcher');
+			await expect(launcher).toBeVisible();
+			const bounds = await launcher.boundingBox();
+			const width = page.viewportSize()!.width;
+			expect(side === 'left' ? bounds!.x : width - bounds!.x - bounds!.width).toBeLessThan(50);
+			await launcher.click();
+			await expect(page.getByRole('dialog')).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(page.getByRole('dialog')).toBeHidden();
+		});
+	}
+
+	for (const mode of ['page', 'canvas']) {
+		test(mode + ' opens from the header and retains a draft across views', async ({ context, page }) => {
+			await configure(context, mode);
+			await page.goto('/', { waitUntil: 'domcontentloaded' });
+			await page.locator('[data-testid="directory-open-chat"]:visible').click();
+			await expect(page.getByTestId('chat-' + mode)).toBeVisible();
+			await expect(page.getByTestId('ai-chat-launcher')).toHaveCount(0);
+			await page.locator('#main-content textarea').fill('Compare two tools');
+			await page
+				.locator('#main-content a[href$="' + (mode === 'page' ? '/chat/canvas' : '/chat') + '"]')
+				.first()
+				.click();
+			await expect(page.getByTestId(mode === 'page' ? 'chat-canvas' : 'chat-page')).toBeVisible();
+			await expect(page.locator('#main-content textarea')).toHaveValue('Compare two tools');
+		});
+	}
+
+	test('Ask transfers a draft without sending, then renders a tool result in the canvas', async ({
+		page,
+		context
+	}) => {
+		await configure(context, 'canvas');
+		let calls = 0;
+		await page.route('**/api/chat', async (route) => {
+			calls++;
+			const chunks = [
+				{ type: 'start', messageId: 'reply' },
+				{
+					type: 'tool-input-available',
+					toolCallId: 'call',
+					toolName: 'searchItems',
+					input: { query: 'Clockify' }
+				},
+				{ type: 'tool-output-available', toolCallId: 'call', output: [{ name: 'Clockify', slug: 'clockify' }] },
+				{ type: 'finish' }
+			];
+			await route.fulfill({
+				contentType: 'text/event-stream',
+				headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+				body: chunks.map((chunk) => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n'
+			});
+		});
+		await page.goto('/', { waitUntil: 'domcontentloaded' });
+		const input = await openSearch(page);
+		await input.fill('Find time trackers');
+		await page.getByRole('option', { name: /Ask.*Find time trackers/ }).click();
+		const composer = page.locator('#main-content textarea');
+		await expect(composer).toHaveValue('Find time trackers');
+		expect(calls).toBe(0);
+		await composer.press('Enter');
+		await expect(page.getByRole('link', { name: 'Clockify', exact: true })).toHaveAttribute(
+			'href',
+			/\/chat\/canvas\/items\/clockify$/
+		);
+		expect(calls).toBe(1);
+	});
+});
