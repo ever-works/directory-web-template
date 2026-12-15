@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale } from 'next-intl';
+import type { PublicPins } from '@ever-works/plugin-ai-chat/release';
 import type { ChatPosition } from '@ever-works/plugin-ai-chat';
 import { usePathname, useRouter } from '@/i18n/navigation';
 import Header from '@/components/header';
@@ -17,7 +18,7 @@ const ChatLauncher = dynamic(() => import('@/components/ai/ChatLauncher').then((
 
 interface ConditionalLayoutProps {
 	children: React.ReactNode;
-	chatSurface?: { position: ChatPosition; endpoint?: string } | null;
+	chatSurface?: { position: ChatPosition; endpoint?: string; pins?: PublicPins } | null;
 }
 
 export function ConditionalLayout({ children, chatSurface }: ConditionalLayoutProps) {
@@ -48,6 +49,7 @@ export function ConditionalLayout({ children, chatSurface }: ConditionalLayoutPr
 						locale={locale}
 						position={chatPosition}
 						endpoint={chatSurface?.endpoint}
+						pins={chatSurface?.pins}
 						view={page ? (canvas ? 'canvas' : 'page') : 'directory'}
 						request={request}
 					>

@@ -1,6 +1,8 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { PublicPins } from '@ever-works/plugin-ai-chat/release';
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useChat, type UseChatHelpers } from '@ai-sdk/react';
 import { createVisitorTransport } from '@ever-works/plugin-ai-chat/visitor';
 import { DefaultChatTransport, type UIMessage } from 'ai';
@@ -24,6 +26,7 @@ export interface AiChatProviderProps {
 	scenario: AuthenticatedScenario;
 	locale: string;
 	endpoint?: string;
+	pins?: PublicPins;
 	isAuthenticated: boolean;
 	conversationId?: string;
 	request?: ChatRequest;
@@ -35,6 +38,7 @@ export interface AiChatContextValue {
 	locale: string;
 	isAuthenticated: boolean;
 	chat: UseChatHelpers<UIMessage>;
+	hosted: boolean;
 	draft: string;
 	setDraft: (value: string) => void;
 	request?: ChatRequest;
@@ -46,6 +50,7 @@ export function AiChatProvider({
 	scenario,
 	locale,
 	endpoint,
+	pins,
 	isAuthenticated,
 	conversationId,
 	request,
@@ -60,10 +65,11 @@ export function AiChatProvider({
 	// `DefaultChatTransport` is stable across renders; building it inside
 	// `useMemo` avoids reconfiguring the underlying fetcher when the parent
 	// re-renders with the same scenario/locale.
+	const clearHistory = useRef<() => void>(() => undefined);
 	const transport = useMemo(
 		() =>
 			endpoint
-				? createVisitorTransport(endpoint, locale)
+				? createVisitorTransport(endpoint, locale, pins, () => clearHistory.current())
 				: new DefaultChatTransport({
 						api: '/api/chat',
 						body: () => ({
@@ -73,7 +79,7 @@ export function AiChatProvider({
 							currentPageUrl: window.location.origin + window.location.pathname
 						})
 					}),
-		[scenario, locale, conversationId, endpoint]
+		[scenario, locale, conversationId, endpoint, pins]
 	);
 
 	const onToolCall = useCallback(
@@ -84,10 +90,15 @@ export function AiChatProvider({
 	);
 
 	const chat = useChat<UIMessage>({ transport, onToolCall });
+	const { setMessages } = chat;
+	useEffect(() => {
+		clearHistory.current = () =>
+			setMessages((messages) => messages.slice(-1).filter((message) => message.role === 'user'));
+	}, [setMessages]);
 
 	const value = useMemo<AiChatContextValue>(
-		() => ({ scenario, locale, isAuthenticated, chat, draft, setDraft, request }),
-		[scenario, locale, isAuthenticated, chat, draft, request]
+		() => ({ scenario, locale, isAuthenticated, chat, draft, setDraft, request, hosted: !!pins }),
+		[scenario, locale, isAuthenticated, chat, draft, request, pins]
 	);
 
 	return <AiChatContext.Provider value={value}>{children}</AiChatContext.Provider>;

@@ -1,5 +1,7 @@
 'use client';
 
+import type { PublicPins } from '@ever-works/plugin-ai-chat/release';
+
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from '@heroui/react';
 import { MessageCircle, X } from 'lucide-react';
@@ -24,6 +26,7 @@ export interface ChatLauncherProps {
 	scenario: AuthenticatedScenario;
 	locale: string;
 	endpoint?: string;
+	pins?: PublicPins;
 	isAuthenticated?: boolean;
 	conversationId?: string;
 	className?: string;
@@ -45,6 +48,7 @@ export function ChatLauncher({
 	scenario,
 	locale,
 	endpoint,
+	pins,
 	isAuthenticated,
 	conversationId,
 	className,
@@ -102,7 +106,7 @@ export function ChatLauncher({
 			)}
 			{(open || mounted) && (
 				<ChatPanel
-					key={endpoint ? JSON.stringify([endpoint, locale]) : (user?.id ?? 'visitor')}
+					key={endpoint ? JSON.stringify([endpoint, locale, pins]) : (user?.id ?? 'visitor')}
 					isOpen={open}
 					mode={mode}
 					left={left}
@@ -111,6 +115,7 @@ export function ChatLauncher({
 					scenario={scenario}
 					locale={locale}
 					endpoint={endpoint}
+					pins={pins}
 					isAuthenticated={!endpoint && (isAuthenticated ?? Boolean(user?.id))}
 					conversationId={conversationId}
 				>

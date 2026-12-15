@@ -5,7 +5,8 @@ import { getChatSurface } from '@/components/ai/AiChatMount';
 
 // Give the empty workspace useful starting points without sending a chat request.
 export default async function CanvasPage({ params }: { params: Promise<{ locale: string }> }) {
-	if (!(await getChatSurface())) return null;
+	const surface = await getChatSurface();
+	if (!surface || surface.pins) return null;
 	const { locale } = await params;
 	const { items } = await getCachedItems({ lang: locale });
 	const suggestions = items

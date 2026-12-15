@@ -344,3 +344,7 @@ Reuse the plugin schema, server gate, existing public listing endpoint, locale r
 ## Public connections and Constitution Check (2026-12-15)
 
 Extend the chat plugin configuration and implement the existing AI SDK transport interface. Pass only the validated public endpoint and placement to the browser. Preserve the lazy panel, existing locale routing, anonymous visitor experience and memory-only conversation. Public requests run only in the browser with credentials omitted, redirects blocked and no referrer. The native API refuses external mode before account lookup or provider dispatch. Only validated directory item slugs enter the existing canvas router. Exercise the contract with fixture responses and browser interception. No new runtime dependencies, persistence, infrastructure or secrets are required.
+
+## Hosted release plan and Constitution Check
+
+Keep release validation in the chat plugin and use the existing read-only agent protocol. Server requests use only two deployment-pinned HTTPS origins and a fixed manifest path. No URL from site content, request headers, messages or model output chooses a server destination. Require a fresh release before and after each question. Verify claims against current source digests, reconstruct links from slugs, and populate previews from the same public entries. No new runtime package, database, account, provider key, telemetry or paid request is needed. Keep local site and custom service behavior when hosting is off. Never embed a hosted record in a static build that cannot observe withdrawal.

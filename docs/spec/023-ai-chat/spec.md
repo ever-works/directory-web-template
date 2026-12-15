@@ -424,3 +424,9 @@ These local captures use public time-tracking directory entries and no live mode
 Operators can select a public Work SI or custom endpoint independently of placement. Existing installations keep their template provider. External modes require a valid public destination and never fall back to a native provider. The visitor explicitly sends one question and the page locale. An opaque cursor can continue the conversation. Account details, private messages, browser credentials and the current page URL stay out of these requests. A valid reply can show a list of cards or a real directory item on the canvas.
 
 [View a browser example with both linked and text-only cards](screenshots/visitor.png). The reply comes from a local test fixture.
+
+## Optional hosted public releases
+
+A publisher can bind anonymous answers, source links, item previews, agent tools and directory summaries to one approved publication. Only the operator's two origin settings enable hosted discovery. A visitor sends a question explicitly. Show plain-text local source links beside the answer, even outside the canvas. A changed or unavailable release clears stale turns, previews and continuation state. A missing, foreign or mismatched claim blocks the hosted answer. A valid abstention may have no sources. Directory browsing and ordinary search remain usable during an outage.
+
+An unconfigured installation keeps its existing directory content, custom chat and discovery routes. Test wrong origins, forged paths and digests, withdrawal during an answer, stale cursors, public tool parity, desktop and narrow screens.

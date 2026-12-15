@@ -1,3 +1,4 @@
+import { unavailable } from '@ever-works/plugin-ai-chat/discovery';
 import { loadAgentDataset } from '@/lib/agent-access/server';
 import { buildMcpServerCard } from '@/lib/agent-access/discovery';
 import { agentJson, agentNotFound, agentPreflight } from '@/lib/agent-access/http';
@@ -6,9 +7,12 @@ import { agentJson, agentNotFound, agentPreflight } from '@/lib/agent-access/htt
 export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<Response> {
-	const dataset = await loadAgentDataset();
+	const dataset = await loadAgentDataset().catch(() => null);
+	if (!dataset) return unavailable();
 	const card = buildMcpServerCard(dataset.info);
-	return card ? agentJson(card) : agentNotFound('This directory serves no MCP endpoint.');
+	return card
+		? agentJson({ ...card, work_si_release: dataset.info.work_si_release })
+		: agentNotFound('This directory serves no MCP endpoint.');
 }
 
 export function OPTIONS(): Response {

@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@/i18n/navigation';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import type { UIMessage } from 'ai';
@@ -55,11 +56,29 @@ export function ChatMessage({ message }: ChatMessageProps) {
 			<div className={bubbleClasses} role="article">
 				{message.parts.map((part, index) => {
 					if (part.type === 'data-visitor') {
-						const answer = (part.data as { answer?: unknown } | null)?.answer;
+						const { answer, sources } = (part.data ?? {}) as {
+							answer?: unknown;
+							sources?: { slug: string; title: string }[];
+						};
 						return typeof answer === 'string' ? (
-							<p key={index} className="whitespace-pre-wrap break-words">
-								{answer}
-							</p>
+							<div key={index} className="break-words">
+								<p className="whitespace-pre-wrap">{answer}</p>
+								{!!sources?.length && (
+									<ol className="mt-2 list-decimal space-y-1 ps-5">
+										{sources.map(({ slug, title }) => (
+											<li key={slug}>
+												<Link
+													href={'/items/' + slug}
+													prefetch={false}
+													className="underline underline-offset-2 hover:text-primary focus-visible:ring-2 focus-visible:ring-primary"
+												>
+													{title}
+												</Link>
+											</li>
+										))}
+									</ol>
+								)}
+							</div>
 						) : null;
 					}
 					if (isTextPart(part)) {

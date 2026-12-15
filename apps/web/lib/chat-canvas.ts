@@ -36,6 +36,7 @@ export function canvasResult(messages: UIMessage[]): CanvasResult | null {
 			const id = message.id + '-' + j;
 			if (part.type === 'data-visitor') {
 				const canvas = (part.data as { canvas?: Omit<CanvasResult, 'id'> } | null)?.canvas;
+				if (!canvas && (part.data as { release?: string } | null)?.release) return null;
 				if (canvas?.item && isDirectoryHit(canvas.item)) return { id, item: canvas.item, items: [canvas.item] };
 				if (Array.isArray(canvas?.items) && canvas.items.length) {
 					const items = canvas.items.filter(

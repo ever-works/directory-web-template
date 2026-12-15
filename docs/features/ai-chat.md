@@ -348,3 +348,19 @@ Five PostHog events are tracked via the typed `AnalyticsEvent` enum
 - Internationalisation: [Spec 005](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/005-internationalisation/spec.md)
 - Typed analytics events: [Spec 016](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/016-typed-analytics-events/spec.md)
 - Performance budget: [Spec 018](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/018-performance-budget/spec.md)
+
+## Optional hosted discovery
+
+For a public Work SI directory, configure `aiChat.enabled: true`, `connection: work-si` and `endpoint: https://service.example/api/work-si/ask` inside the chat settings. In the deployment environment, set `WORK_SI_SERVICE_ORIGIN=https://service.example` and `WORK_SI_DIRECTORY_ORIGIN=https://directory.example` with no path or trailing slash. The directory origin must be the one approved by the publisher. Both values are public origins. Do not supply tokens or private URLs. Leave both unset for the existing behavior, including a chat service without public discovery.
+
+The service must support anonymous CORS for that exact directory origin. It returns an approved publication at `GET /api/work-si/manifest` with `origin`, `work_si_release` and `sources`. Each source has a slug, title, description, item path and digest. An answer must name that release and carry a `claims` array matching its sources by slug, item path and digest. A no-result answer can have empty claims and no preview. The template checks the current release before continuing and again before showing results. Withdrawal, malformed data or service failure blocks hosted content. The directory and local search remain usable.
+
+### Deploy and test a hosted directory
+
+Use HTTPS for both origins. Literal loopback origins are supported for local tests. The browser sends the service only a question, locale and optional continuation cursor. Hosted chat shows a numbered list of links to local item pages. The preview uses only the approved title and description. The directory can continue to serve its ordinary public pages and search during a chat outage.
+
+Server routes read the manifest with the configured directory origin. They never derive the service address from a request, item, chat message or YAML field. `/llms.txt`, `/llms-full.txt`, `/.well-known/mcp.json` and `/mcp` observe the public release without using the local catalog cache. The short summary lists approved links. The longer summary includes their public descriptions. The read-only tools include `work_si_release` in structured results. Keep private records out of local site content. Bypass CDN caching on these routes and purge older summaries when changing modes.
+
+To run the hosted Playwright test, use the public canvas fixture with `endpoint: https://fixture.example/api/work-si/ask`, `WORK_SI_SERVICE_ORIGIN=https://fixture.example` and `WORK_SI_DIRECTORY_ORIGIN` set to the exact local site origin. Run `hosted-directory.spec.ts` with `E2E_HOSTED_CHAT_FIXTURE=true`. The test intercepts the public endpoints, changes the release and then revokes access. It makes no model requests.
+
+[Desktop source link and preview](../spec/023-ai-chat/screenshots/hosted.png) · [Mobile source link](../spec/023-ai-chat/screenshots/hosted-mobile.png)

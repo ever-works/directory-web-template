@@ -10,7 +10,7 @@ import { useAiChat } from './ChatProvider';
 
 export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPreview: (open: boolean) => void }) {
 	const t = useTranslations('ai_chat');
-	const { chat } = useAiChat();
+	const { chat, hosted } = useAiChat();
 	const pathname = usePathname();
 	const router = useRouter();
 	const result = canvasResult(chat.messages);
@@ -18,13 +18,18 @@ export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPre
 	const shown = useRef<string | null>(null);
 
 	useEffect(() => {
+		if (hosted && !result && current) {
+			router.replace('/chat/canvas', { scroll: false });
+			return;
+		}
 		if (!result || shown.current === result.id) return;
 		shown.current = result.id;
 		const path = result.item ? '/items/' + result.item.slug : null;
 		if (current !== path) router.replace('/chat/canvas' + (path ?? ''), { scroll: false });
 		onPreview(true);
-	}, [result, current, router, onPreview]);
+	}, [result, current, router, onPreview, hosted]);
 
+	if (hosted && current && !result?.items.some((item) => current === '/items/' + item.slug)) return null;
 	if (current) {
 		return (
 			<>

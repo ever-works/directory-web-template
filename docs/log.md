@@ -17695,3 +17695,7 @@ speed-insights}` showcase pages), and
 2. Keep entries in a stable bullet style (`- area: summary`).
 3. If the change implements or amends a spec, link the spec folder.
 4. If the change has a PR, mention the PR number in parentheses.
+
+## 2026-12-15 — Hosted directory releases
+
+- [Directory chat](spec/023-ai-chat/) and [agent access](spec/062-agent-access-seo/) (#1328) share an optional public release for answer citations, local previews, summaries and read-only tools. Local directories need no configuration change.

@@ -1,4 +1,5 @@
 import 'server-only';
+import { directoryPins } from '@/lib/agent-access/hosted';
 import { cookies } from 'next/headers';
 import { CHAT_POSITIONS, parseAiChatConfig } from '@ever-works/plugin-ai-chat';
 import { configManager } from '@/lib/config-manager';
@@ -35,7 +36,19 @@ export async function getChatSurface() {
 
 	const position = CHAT_POSITIONS.find((option) => option === testPosition) ?? config.position;
 	if (config.connection !== 'template') {
-		return config.anonymous.enabled && config.endpoint ? { position, endpoint: config.endpoint } : null;
+		if (!config.anonymous.enabled || !config.endpoint) return null;
+		if (config.connection === 'work-si') {
+			try {
+				const pins = directoryPins();
+				if (pins)
+					return config.endpoint === pins.service + '/api/work-si/ask'
+						? { position, endpoint: config.endpoint, pins }
+						: null;
+			} catch {
+				return null;
+			}
+		}
+		return { position, endpoint: config.endpoint };
 	}
 
 	// Silent fallback: chat is enabled by default in the schema, but if no

@@ -1,3 +1,4 @@
+import { askHosted, type PublicPins } from './release';
 import type { ChatTransport, UIMessage, UIMessageChunk } from 'ai';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -40,7 +41,13 @@ export function readVisitorCanvas(value: unknown) {
 }
 
 /** A visitor conversation belongs to this mounted transport. Nothing is persisted or resumed. */
-export function createVisitorTransport(endpoint: string, locale: string): ChatTransport<UIMessage> {
+export function createVisitorTransport(
+	endpoint: string,
+	locale: string,
+	pins?: PublicPins,
+	invalidate?: () => void
+): ChatTransport<UIMessage> {
+	let release: string | undefined;
 	let cursor: string | undefined;
 	return {
 		async sendMessages({ messages, trigger, abortSignal }) {
@@ -50,27 +57,47 @@ export function createVisitorTransport(endpoint: string, locale: string): ChatTr
 				throw new Error('Expected a visitor question');
 			}
 
-			const response = await fetch(endpoint, {
-				method: 'POST',
-				credentials: 'omit',
-				redirect: 'error',
-				referrerPolicy: 'no-referrer',
-				cache: 'no-store',
-				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-				body: JSON.stringify({ question: part.text.trim(), locale, cursor }),
-				signal: abortSignal
-			});
-			if (!response.ok) throw new Error('Visitor chat request failed');
-			const reply: unknown = await response.json();
+			const hosted = pins
+				? await askHosted(
+						pins,
+						part.text.trim(),
+						locale,
+						{ work_si_release: release, cursor },
+						() => {
+							cursor = release = undefined;
+							invalidate?.();
+						},
+						abortSignal
+					)
+				: undefined;
+			let reply: unknown = hosted;
+			if (!hosted) {
+				const response = await fetch(endpoint, {
+					method: 'POST',
+					credentials: 'omit',
+					redirect: 'error',
+					referrerPolicy: 'no-referrer',
+					cache: 'no-store',
+					headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+					body: JSON.stringify({ question: part.text.trim(), locale, cursor }),
+					signal: abortSignal
+				});
+				if (!response.ok) throw new Error('Visitor chat request failed');
+				reply = await response.json();
+			}
 			if (!isRecord(reply) || !isText(reply.answer, 32_000)) throw new Error('Invalid visitor chat answer');
 			abortSignal?.throwIfAborted();
 			cursor = isText(reply.cursor, 4096) ? reply.cursor : undefined;
+			release = hosted?.work_si_release;
 			const answer = reply.answer;
 			const canvas = readVisitorCanvas(reply.canvas);
 			return new ReadableStream<UIMessageChunk>({
 				start(controller) {
 					controller.enqueue({ type: 'start' });
-					controller.enqueue({ type: 'data-visitor', data: { answer, canvas } });
+					controller.enqueue({
+						type: 'data-visitor',
+						data: { answer, canvas, ...(hosted && { sources: hosted.sources, release }) }
+					});
 					controller.enqueue({ type: 'finish' });
 					controller.close();
 				}

@@ -1,5 +1,7 @@
 'use client';
 
+import type { PublicPins } from '@ever-works/plugin-ai-chat/release';
+
 import { useEffect, useState, type ReactNode } from 'react';
 import { Modal, ModalContent } from '@heroui/react';
 import { Columns2, Maximize2, X } from 'lucide-react';
@@ -22,6 +24,7 @@ export interface ChatPanelProps {
 	scenario: AuthenticatedScenario;
 	locale: string;
 	endpoint?: string;
+	pins?: PublicPins;
 	isAuthenticated: boolean;
 	conversationId?: string;
 	children?: ReactNode;
@@ -39,6 +42,7 @@ export function ChatPanel({
 	scenario,
 	locale,
 	endpoint,
+	pins,
 	isAuthenticated,
 	conversationId,
 	children
@@ -94,6 +98,7 @@ export function ChatPanel({
 			scenario={scenario}
 			locale={locale}
 			endpoint={endpoint}
+			pins={pins}
 			isAuthenticated={isAuthenticated}
 			conversationId={conversationId}
 			request={request}
