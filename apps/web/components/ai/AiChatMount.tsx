@@ -12,7 +12,7 @@ import {
 let missingApiKeyWarned = false;
 
 /** Shared by the directory shell and the guarded chat routes. */
-export async function getChatPosition() {
+export async function getChatSurface() {
 	const appConfig = configManager.getConfig();
 	const parsed = parseAiChatConfig(appConfig.aiChat);
 	if (!parsed.ok) return null;
@@ -33,6 +33,11 @@ export async function getChatPosition() {
 
 	if (!config.enabled || testPosition === 'disabled') return null;
 
+	const position = CHAT_POSITIONS.find((option) => option === testPosition) ?? config.position;
+	if (config.connection !== 'template') {
+		return config.anonymous.enabled && config.endpoint ? { position, endpoint: config.endpoint } : null;
+	}
+
 	// Silent fallback: chat is enabled by default in the schema, but if no
 	// provider key is set we skip the mount rather than showing a launcher
 	// that 503s on first message. Operators get a one-line warning on the
@@ -47,5 +52,5 @@ export async function getChatPosition() {
 		return null;
 	}
 
-	return CHAT_POSITIONS.find((position) => position === testPosition) ?? config.position;
+	return { position };
 }

@@ -17,10 +17,11 @@ const ChatLauncher = dynamic(() => import('@/components/ai/ChatLauncher').then((
 
 interface ConditionalLayoutProps {
 	children: React.ReactNode;
-	chatPosition?: ChatPosition | null;
+	chatSurface?: { position: ChatPosition; endpoint?: string } | null;
 }
 
-export function ConditionalLayout({ children, chatPosition }: ConditionalLayoutProps) {
+export function ConditionalLayout({ children, chatSurface }: ConditionalLayoutProps) {
+	const chatPosition = chatSurface?.position;
 	const pathname = usePathname();
 	const locale = useLocale();
 	const router = useRouter();
@@ -46,6 +47,7 @@ export function ConditionalLayout({ children, chatPosition }: ConditionalLayoutP
 						scenario="browse"
 						locale={locale}
 						position={chatPosition}
+						endpoint={chatSurface?.endpoint}
 						view={page ? (canvas ? 'canvas' : 'page') : 'directory'}
 						request={request}
 					>

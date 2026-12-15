@@ -11,6 +11,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./config": "./src/config.ts",
+		"./visitor": "./src/visitor.ts",
 		"./tools": "./src/tools/index.ts",
 		"./prompts": "./src/prompts/index.ts",
 		"./agent": "./src/agent.ts"

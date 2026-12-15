@@ -25,8 +25,8 @@ import {
  * AI assistant. See `docs/spec/023-ai-chat/` for the full contract.
  *
  * Responsibilities of this handler (kept thin per CLAUDE.md §6):
- *   1. Validate the request body with Zod.
- *   2. Look up `aiChat.enabled` in `works.yml` → 404 if disabled.
+ *   1. Check the configured connection and return 404 if disabled or externally served.
+ *   2. Validate the request body with Zod.
  *   3. Resolve the Auth.js session (if any).
  *   4. Apply per-IP / per-user rate limiting via the existing
  *      `lib/utils/rate-limit.ts` helper.
@@ -164,7 +164,21 @@ export async function POST(request: NextRequest) {
 }
 
 async function handlePost(request: NextRequest) {
-	// 1. Validate request body.
+	// 1. Gate the native API before parsing messages or resolving a session.
+	const appConfig = configManager.getConfig();
+	const configParse = parseAiChatConfig(appConfig.aiChat);
+	if (!configParse.ok) {
+		// Misconfigured operator: don't 200, don't 500, don't leak schema errors —
+		// chat is effectively disabled until the YAML is corrected.
+		return NextResponse.json({ error: 'not-found' }, { status: 404 });
+	}
+	const overrideActive = isAiChatTestOverrideCookie(request.cookies.get(AI_CHAT_TEST_OVERRIDE_COOKIE)?.value);
+	const chatConfig = applyAiChatTestOverride(configParse.config, overrideActive);
+	if (!chatConfig.enabled || chatConfig.connection !== 'template') {
+		return NextResponse.json({ error: 'not-found' }, { status: 404 });
+	}
+
+	// 2. Validate request body.
 	let parsed: z.infer<typeof RequestSchema>;
 	try {
 		const body = await request.json();
@@ -175,20 +189,6 @@ async function handlePost(request: NextRequest) {
 		parsed = result.data;
 	} catch {
 		return NextResponse.json({ error: 'invalid-json' }, { status: 400 });
-	}
-
-	// 2. Load works.yml config and check enabled flag.
-	const appConfig = configManager.getConfig();
-	const configParse = parseAiChatConfig(appConfig.aiChat);
-	if (!configParse.ok) {
-		// Misconfigured operator: don't 200, don't 500, don't leak schema errors —
-		// chat is effectively disabled until the YAML is corrected.
-		return NextResponse.json({ error: 'not-found' }, { status: 404 });
-	}
-	const overrideActive = isAiChatTestOverrideCookie(request.cookies.get(AI_CHAT_TEST_OVERRIDE_COOKIE)?.value);
-	const chatConfig = applyAiChatTestOverride(configParse.config, overrideActive);
-	if (!chatConfig.enabled) {
-		return NextResponse.json({ error: 'not-found' }, { status: 404 });
 	}
 
 	// 3. Resolve session.

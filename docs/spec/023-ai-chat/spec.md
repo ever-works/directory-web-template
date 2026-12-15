@@ -418,3 +418,9 @@ The canvas displays trusted directory tool results, can open public item pages, 
 ### Browser examples
 
 These local captures use public time-tracking directory entries and no live model. See the [right sidebar](screenshots/rail.png), [header search](screenshots/search.png), [split canvas](screenshots/canvas.png) and [mobile item preview](screenshots/mobile.png).
+
+## Work SI and custom visitor connections (2026-12-15)
+
+Operators can select a public Work SI or custom endpoint independently of placement. Existing installations keep their template provider. External modes require a valid public destination and never fall back to a native provider. The visitor explicitly sends one question and the page locale. An opaque cursor can continue the conversation. Account details, private messages, browser credentials and the current page URL stay out of these requests. A valid reply can show a list of cards or a real directory item on the canvas.
+
+[View a browser example with both linked and text-only cards](screenshots/visitor.png). The reply comes from a local test fixture.

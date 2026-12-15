@@ -1,11 +1,11 @@
 import { getCachedItems } from '@/lib/content';
 import { isDirectoryHit } from '@/lib/chat-canvas';
 import { CanvasItems } from '@/components/ai/CanvasItems';
-import { getChatPosition } from '@/components/ai/AiChatMount';
+import { getChatSurface } from '@/components/ai/AiChatMount';
 
 // Give the empty workspace useful starting points without sending a chat request.
 export default async function CanvasPage({ params }: { params: Promise<{ locale: string }> }) {
-	if (!(await getChatPosition())) return null;
+	if (!(await getChatSurface())) return null;
 	const { locale } = await params;
 	const { items } = await getCachedItems({ lang: locale });
 	const suggestions = items

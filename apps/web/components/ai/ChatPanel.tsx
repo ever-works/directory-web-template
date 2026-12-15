@@ -21,6 +21,7 @@ export interface ChatPanelProps {
 	onClose: () => void;
 	scenario: AuthenticatedScenario;
 	locale: string;
+	endpoint?: string;
 	isAuthenticated: boolean;
 	conversationId?: string;
 	children?: ReactNode;
@@ -37,6 +38,7 @@ export function ChatPanel({
 	onClose,
 	scenario,
 	locale,
+	endpoint,
 	isAuthenticated,
 	conversationId,
 	children
@@ -91,6 +93,7 @@ export function ChatPanel({
 		<AiChatProvider
 			scenario={scenario}
 			locale={locale}
+			endpoint={endpoint}
 			isAuthenticated={isAuthenticated}
 			conversationId={conversationId}
 			request={request}

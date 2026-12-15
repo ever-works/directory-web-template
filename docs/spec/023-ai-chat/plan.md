@@ -340,3 +340,7 @@ Recorded in [`docs/questions.md`](../../questions.md):
 ## Placement extension and Constitution Check (2026-12-15)
 
 Reuse the plugin schema, server gate, existing public listing endpoint, locale router, HeroUI, react-hotkeys-hook and the lazy chat transport. Keep page-level configuration serializable, provider credentials server-side, and production layout rendering independent of request cookies. The directory shell owns responsive layout, the chat provider owns ephemeral conversation state, and structured tools supply the canvas. No additional services, storage, paid tests or production dependencies. Check legacy aliases, disabled routes, keyboard navigation, page preview safety, and desktop/mobile geometry with unit and browser tests.
+
+## Public connections and Constitution Check (2026-12-15)
+
+Extend the chat plugin configuration and implement the existing AI SDK transport interface. Pass only the validated public endpoint and placement to the browser. Preserve the lazy panel, existing locale routing, anonymous visitor experience and memory-only conversation. Public requests run only in the browser with credentials omitted, redirects blocked and no referrer. The native API refuses external mode before account lookup or provider dispatch. Only validated directory item slugs enter the existing canvas router. Exercise the contract with fixture responses and browser interception. No new runtime dependencies, persistence, infrastructure or secrets are required.

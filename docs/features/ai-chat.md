@@ -13,10 +13,8 @@ account-aware assistant that can answer "what did I submit last
 week?", surface their favourites, and guide them through completing
 their profile.
 
-> **Status:** Shipped. `aiChat.enabled` defaults to `true`; the only
-> action a directory operator must take is set `AI_CHAT_API_KEY`. If
-> the key is missing, the launcher silently no-ops (a server-side
-> warning is logged once per process).
+> **Status:** Shipped. Chat is enabled by default. The native template provider requires
+> `AI_CHAT_API_KEY`. Work SI and custom connections use a public visitor endpoint instead.
 > **Spec:** [`docs/spec/023-ai-chat/`](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md)
 > **Jira:** [EW-132](https://evertech.atlassian.net/browse/EW-132)
 
@@ -30,10 +28,10 @@ When enabled, chat is available from every public directory header and in the la
   a human in the loop.
 - **Navigate** — the chat can take them to a specific item,
   category, tag, or the submission form.
-- **(Signed-in only)** ask about their own submissions, favourites,
+- **(Signed-in, template provider only)** ask about their own submissions, favourites,
   and profile.
 
-The chat is built on the [Vercel AI SDK](https://ai-sdk.dev/) and
+The built-in provider uses the [Vercel AI SDK](https://ai-sdk.dev/) and
 streams completions from any OpenAI-compatible provider. OpenRouter
 is the default, but you can point it at OpenAI, Anthropic-via-OpenRouter,
 Groq, Together, or any other OpenAI-shaped endpoint.
@@ -54,10 +52,43 @@ Groq, Together, or any other OpenAI-shaped endpoint.
 
 ## Enabling it
 
-The chat is **on by default** — every field of the `aiChat` block has
-a default value, and `aiChat.enabled` itself defaults to `true`. The
-only action a directory operator must take to activate the chat is
-set `AI_CHAT_API_KEY` (step 2 below).
+Choose a connection in the top-level `aiChat` block in `.works/works.yml`. Placement is independent of the connection. Set `enabled: false` to turn chat off.
+
+### Work SI or a custom visitor service
+
+Use the public endpoint issued for this Work. Select `work-si` for Work SI or `custom` for a service implementing the same contract. This example assumes a same-origin route provided by the operator.
+
+```yaml
+aiChat:
+    enabled: true
+    position: canvas
+    connection: work-si
+    endpoint: /api/work-si/ask
+```
+
+The endpoint must be a public HTTPS URL or a route starting with a single slash. Limit it to 2,048 characters and free of user information, secrets, whitespace, backslashes, query strings and fragments. The template does not create that route. For a different origin, enable CORS for the directory origin, POST and the JSON content type. Supply rate limits, public-only data access and any upstream credentials on the service. Never put a provider API key or an administrator URL in this setting.
+
+The browser sends a JSON POST only when a visitor asks a question. The first request contains just `question` and `locale`. A follow-up includes the last opaque `cursor` if present. No browser credentials, referrer, account ID, private transcript or current page are sent. The directory server never fetches this address. For example, a service could reply with
+
+```json
+{
+    "answer": "Here is one time tracker.",
+    "cursor": "opaque-turn-id",
+    "canvas": {
+        "type": "list",
+        "title": "Time trackers",
+        "items": [{ "title": "Clockify", "description": "Track project hours", "path": "/item/clockify" }]
+    }
+}
+```
+
+Only `answer` is required. The template displays plain text up to 32,000 characters and keeps an optional cursor of at most 4,096 characters in memory. Lists show up to 20 cards. Descriptions and paths are optional. To open a directory item directly, return `"canvas": { "type": "page", "path": "/item/clockify" }`. Only public item paths with a valid slug are eligible for previews. Other destinations are ignored.
+
+These modes treat every visitor as anonymous, even after sign-in. They disable the native `/api/chat` route, account tools and local history persistence. A missing or invalid endpoint or a disabled anonymous persona hides the chat. The service controls its own data retention.
+
+### Built-in template provider
+
+Omit `connection` or use `connection: template` to keep the existing provider setup. The remaining setup steps apply to this mode only.
 
 ### 1. (Optional) Tune the `aiChat` block in your `works.yml`
 
@@ -81,7 +112,7 @@ You only need to add this block to override a default. To turn the
 chat off, set `aiChat.enabled: false`. The schema lives at
 [`packages/plugin-ai-chat/src/config.ts`](https://github.com/ever-works/directory-web-template/blob/develop/packages/plugin-ai-chat/src/config.ts).
 
-### 2. Set the API key (required)
+### 2. Set the template API key (required)
 
 The chat needs a server-side OpenAI-compatible API key. Add to
 `apps/web/.env.local`:
@@ -125,7 +156,7 @@ question, and you should see a streaming reply.
 
 ### `aiChat.enabled` (boolean, default `true`)
 
-Set this to `false` to hide the launcher and chat commands and return 404 from chat pages and the chat API. Without a provider key, the public interface stays hidden even when enabled.
+Set this to `false` to hide the launcher and chat commands and return 404 from chat pages and the chat API. In template mode the public interface also stays hidden without a provider key.
 
 ### `aiChat.position`
 
@@ -292,7 +323,7 @@ Five PostHog events are tracked via the typed `AnalyticsEvent` enum
     aiChat:
         enabled: true
     ```
-2. Set `AI_CHAT_API_KEY` in `apps/web/.env.local`.
+2. For the template provider, set `AI_CHAT_API_KEY` in `apps/web/.env.local`. For Work SI or a custom service, configure the public endpoint instead.
 3. `pnpm dev`, open `http://localhost:3000`.
 4. Click the chat launcher in the bottom-right.
 5. Ask `"What can I find here?"` — expect a streamed reply.

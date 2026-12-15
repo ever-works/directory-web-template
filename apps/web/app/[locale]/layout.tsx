@@ -22,7 +22,7 @@ import { Analytics, ThirdPartyAnalytics } from './integration/analytics';
 import { SettingsProvider } from '@/components/providers/settings-provider';
 import { SettingsModalProvider } from '@/components/providers/settings-modal-provider';
 import { SettingsModal } from '@/components/settings-modal';
-import { getChatPosition } from '@/components/ai/AiChatMount';
+import { getChatSurface } from '@/components/ai/AiChatMount';
 import { NavigationLoadingBar } from '@/components/navigation-loading-bar';
 import {
 	getCategoriesEnabled,
@@ -122,7 +122,9 @@ export default async function RootLayout({
 	// Next.js 16 / next-intl: unstable_setRequestLocale renamed to setRequestLocale
 	setRequestLocale(locale);
 
-	const config = await getCachedConfig();
+	// Only getChatSurface() may publish validated chat settings. Keep the raw
+	// block out of client providers even when a configured URL is rejected.
+	const config = { ...(await getCachedConfig()), aiChat: undefined };
 	const messages = await getMessages();
 
 	// Read settings server-side for instant availability
@@ -260,7 +262,7 @@ export default async function RootLayout({
 							<Providers config={config}>
 								{/* Global navigation loading bar */}
 								<NavigationLoadingBar />
-								<ConditionalLayout chatPosition={await getChatPosition()}>{children}</ConditionalLayout>
+								<ConditionalLayout chatSurface={await getChatSurface()}>{children}</ConditionalLayout>
 								{/* Settings Modal - Shared by header button */}
 								<SettingsModal />
 								{/* Locale suggestion banner — Pattern A from Spec 019. */}

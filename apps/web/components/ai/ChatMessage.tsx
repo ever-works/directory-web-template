@@ -54,6 +54,14 @@ export function ChatMessage({ message }: ChatMessageProps) {
 			</span>
 			<div className={bubbleClasses} role="article">
 				{message.parts.map((part, index) => {
+					if (part.type === 'data-visitor') {
+						const answer = (part.data as { answer?: unknown } | null)?.answer;
+						return typeof answer === 'string' ? (
+							<p key={index} className="whitespace-pre-wrap break-words">
+								{answer}
+							</p>
+						) : null;
+					}
 					if (isTextPart(part)) {
 						if (isUser) {
 							return (

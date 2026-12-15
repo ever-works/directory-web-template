@@ -712,3 +712,11 @@ export AI_CHAT_BASE_URL=http://localhost:3000/api/__test__/openai-mock
 - [x] Verify desktop, mobile, keyboard, disabled mode and safe page previews. Update operator documentation.
 
 All ten cases in `apps/web-e2e/tests/public/directory-chat-placements.spec.ts` passed with local Chrome, public example entries and the development test overrides. The suite covered a visitor returning to the same conversation after a tool opened an item on mobile. Seventeen focused configuration, tool and public-cache tests also passed. Use the Git-only setup without a database URL when no database is available.
+
+## Public visitor transports (2026-12-15)
+
+- [x] Validate public connections, retain native defaults and disable the native API in external mode.
+- [x] Connect the existing panel and canvas to anonymous requests and validated responses.
+- [x] Test safe destinations, request isolation, answer limits, list cards and page navigation. Document public endpoint requirements.
+
+Verified with the public time-tracking fixture and a mocked Work SI endpoint in Chrome. Run the public visitor Playwright case with `E2E_PUBLIC_CHAT_FIXTURE=true`, `connection: work-si`, `position: canvas`, `endpoint: /api/work-si/ask` and no provider key. The test asserts the two request bodies and headers, checks the real Clockify page, and confirms that the native chat API is unavailable. All 21 focused Node tests passed.

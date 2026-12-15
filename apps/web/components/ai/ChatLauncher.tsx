@@ -23,6 +23,7 @@ export interface ChatLauncherProps {
 	request?: ChatRequest;
 	scenario: AuthenticatedScenario;
 	locale: string;
+	endpoint?: string;
 	isAuthenticated?: boolean;
 	conversationId?: string;
 	className?: string;
@@ -43,6 +44,7 @@ export function ChatLauncher({
 	request,
 	scenario,
 	locale,
+	endpoint,
 	isAuthenticated,
 	conversationId,
 	className,
@@ -100,7 +102,7 @@ export function ChatLauncher({
 			)}
 			{(open || mounted) && (
 				<ChatPanel
-					key={user?.id ?? 'visitor'}
+					key={endpoint ? JSON.stringify([endpoint, locale]) : (user?.id ?? 'visitor')}
 					isOpen={open}
 					mode={mode}
 					left={left}
@@ -108,7 +110,8 @@ export function ChatLauncher({
 					onClose={() => setExpanded(false)}
 					scenario={scenario}
 					locale={locale}
-					isAuthenticated={isAuthenticated ?? Boolean(user?.id)}
+					endpoint={endpoint}
+					isAuthenticated={!endpoint && (isAuthenticated ?? Boolean(user?.id))}
 					conversationId={conversationId}
 				>
 					{children}

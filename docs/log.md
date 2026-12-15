@@ -9,6 +9,8 @@ sidebar_position: 99
 
 ## 2026-12-15
 
+- [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) [#1328](https://github.com/ever-works/directory-web-template/pull/1328) adds Work SI and custom public visitor connections to the chat plugin and `apps/web`, including credential-free messages and validated directory previews.
+
 - [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) [#1328](https://github.com/ever-works/directory-web-template/pull/1328) adds header search and commands, configurable sidebars and corner launchers, full-page chat, and a canvas for public directory results and item pages in `apps/web`. The plugin retains all legacy position names. See the [operator guide](features/ai-chat.md).
 
 ## 2026-12-14

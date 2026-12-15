@@ -161,3 +161,69 @@ test.describe('chat placement overrides on the development fixture', () => {
 		await expect(page.getByText('Open the first item', { exact: true })).toBeVisible();
 	});
 });
+
+// Use the public content fixture with aiChat.connection=work-si or custom,
+// position=canvas, endpoint=/api/work-si/ask and no native provider key.
+test('public visitor connection sends only questions and opens safe results', async ({ context, page }) => {
+	test.skip(process.env.E2E_PUBLIC_CHAT_FIXTURE !== 'true', 'Requires the public visitor fixture.');
+	await context.addCookies([
+		{ name: 'private-test', value: 'never-send', url: process.env.BASE_URL ?? 'http://localhost:3000' }
+	]);
+	const bodies: unknown[] = [];
+	const headers: Record<string, string>[] = [];
+	await page.route('**/api/work-si/ask', async (route) => {
+		const request = route.request();
+		bodies.push(request.postDataJSON());
+		headers.push(await request.allHeaders());
+		await route.fulfill({
+			json:
+				bodies.length === 1
+					? {
+							answer: 'Two ways to track project hours',
+							cursor: 'turn-two',
+							canvas: {
+								type: 'list',
+								title: 'Time tracking options',
+								items: [
+									{ title: 'Clockify', path: '/item/clockify' },
+									{ title: 'Paper timesheets', description: 'Keep a written log' }
+								]
+							}
+						}
+					: { answer: 'Opening Clockify', canvas: { type: 'page', path: '/item/clockify' } }
+		});
+	});
+	await page.goto('/chat/canvas', { waitUntil: 'domcontentloaded', timeout: 180_000 });
+	const composer = page.locator('#main-content textarea:visible');
+	await expect(composer).toBeVisible({ timeout: 60_000 });
+	expect(bodies).toHaveLength(0);
+	await composer.fill('Find time trackers');
+	await composer.press('Enter');
+	await expect(page.getByRole('heading', { name: 'Time tracking options' })).toBeVisible();
+	await expect(page.getByText('Two ways to track project hours')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Clockify', exact: true })).toHaveAttribute(
+		'href',
+		'/chat/canvas/items/clockify'
+	);
+	await expect(page.getByRole('heading', { name: 'Paper timesheets' })).toBeVisible();
+	await expect(page.getByRole('link', { name: /Paper timesheets/ })).toHaveCount(0);
+	await composer.fill('Open it');
+	await composer.press('Enter');
+	await expect(page.getByRole('link', { name: 'Open item page' })).toHaveAttribute('href', '/items/clockify', {
+		timeout: 60_000
+	});
+	await expect(page.getByRole('heading', { name: 'Clockify', exact: true }).first()).toBeVisible({ timeout: 60_000 });
+	await expect(page.getByText('Two ways to track project hours')).toBeVisible();
+	expect(bodies).toEqual([
+		{ question: 'Find time trackers', locale: 'en' },
+		{ question: 'Open it', locale: 'en', cursor: 'turn-two' }
+	]);
+	for (const request of headers) {
+		expect(request.cookie).toBeUndefined();
+		expect(request.authorization).toBeUndefined();
+		expect(request.referer).toBeUndefined();
+	}
+	const native = await page.request.post('/api/chat', { data: { messages: [{ role: 'user', content: 'Test' }] } });
+	expect(native.status()).toBe(404);
+	expect((await page.request.post('/api/chat', { data: {} })).status()).toBe(404);
+});

@@ -13,14 +13,13 @@ Built on the [Vercel AI SDK](https://ai-sdk.dev/docs)
 (`ai`, `@ai-sdk/react`, `@ai-sdk/openai-compatible`) so it works with
 any OpenAI-compatible provider (OpenRouter by default).
 
-## Status
+## Public visitor connections
 
-**T-001 — scaffold only.** This package currently exports nothing
-useful at runtime. The remaining tasks (config schema, tools,
-agent runner, components) ship in follow-up commits per
-[`docs/spec/023-ai-chat/tasks.md`](../../docs/spec/023-ai-chat/tasks.md).
+Use `aiChat.connection: work-si` or `custom` with a public `aiChat.endpoint`. The plugin's `./visitor` export implements the AI SDK transport for explicit, credential-free questions and validated item previews. The browser sends the current question, locale and optional cursor. These modes do not require a provider key and disable the native chat API. See the [operator guide](../../docs/features/ai-chat.md#work-si-or-a-custom-visitor-service) for the contract and endpoint requirements.
 
-## How an operator turns it on (preview — not wired yet)
+## Built-in provider
+
+Omit `connection` or set it to `template` to retain the built-in provider.
 
 Add an `aiChat` block to your directory's `works.yml`:
 
@@ -48,11 +47,11 @@ Then set `AI_CHAT_API_KEY` (and optionally `AI_CHAT_BASE_URL` /
 
 ```
 src/
-  index.ts          # Public entry (currently a scaffold stub)
+  index.ts          # Public entry
   config.ts         # AiChatConfig Zod schema           (T-002)
   agent.ts          # runAgent() — streamText + tools   (T-004)
   tools/            # searchItems, mySubmissions, etc.  (T-003)
-  components/       # ChatLauncher, ChatPanel, …        (T-005)
+  visitor.ts        # Public visitor transport and safe canvas responses
   prompts/          # System-prompt scaffolding         (T-004)
 ```
 

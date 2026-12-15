@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useChat, type UseChatHelpers } from '@ai-sdk/react';
+import { createVisitorTransport } from '@ever-works/plugin-ai-chat/visitor';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { AuthenticatedScenario } from '@ever-works/plugin-ai-chat';
 import type { ChatRequest } from './ChatLauncher';
@@ -22,6 +23,7 @@ import { AnalyticsEvent } from '@/lib/analytics/types';
 export interface AiChatProviderProps {
 	scenario: AuthenticatedScenario;
 	locale: string;
+	endpoint?: string;
 	isAuthenticated: boolean;
 	conversationId?: string;
 	request?: ChatRequest;
@@ -43,6 +45,7 @@ const AiChatContext = createContext<AiChatContextValue | null>(null);
 export function AiChatProvider({
 	scenario,
 	locale,
+	endpoint,
 	isAuthenticated,
 	conversationId,
 	request,
@@ -59,16 +62,18 @@ export function AiChatProvider({
 	// re-renders with the same scenario/locale.
 	const transport = useMemo(
 		() =>
-			new DefaultChatTransport({
-				api: '/api/chat',
-				body: () => ({
-					scenario,
-					locale,
-					conversationId,
-					currentPageUrl: window.location.origin + window.location.pathname
-				})
-			}),
-		[scenario, locale, conversationId]
+			endpoint
+				? createVisitorTransport(endpoint, locale)
+				: new DefaultChatTransport({
+						api: '/api/chat',
+						body: () => ({
+							scenario,
+							locale,
+							conversationId,
+							currentPageUrl: window.location.origin + window.location.pathname
+						})
+					}),
+		[scenario, locale, conversationId, endpoint]
 	);
 
 	const onToolCall = useCallback(

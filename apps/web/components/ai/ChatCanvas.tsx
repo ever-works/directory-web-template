@@ -45,7 +45,9 @@ export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPre
 
 	return (
 		<div className="mx-auto flex min-h-full max-w-3xl flex-col p-5 md:p-8">
-			<h2 className="text-xl font-semibold">{result ? t('RESULTS') : t('WELCOME_CHIP_BROWSE')}</h2>
+			<h2 className="break-words text-xl font-semibold">
+				{result ? (result.title ?? t('RESULTS')) : t('WELCOME_CHIP_BROWSE')}
+			</h2>
 			{!result && <p className="mt-2 text-sm text-default-600">{t('CANVAS_HINT')}</p>}
 			<div className="mt-5">
 				{!result ? (
