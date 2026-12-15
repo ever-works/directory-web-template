@@ -709,4 +709,6 @@ export AI_CHAT_BASE_URL=http://localhost:3000/api/__test__/openai-mock
 - [x] Extend the validated placement enum and share the server eligibility check.
 - [x] Add both rails, both floating sides, chat page and chat with canvas. Preserve existing layout choices.
 - [x] Expose searchable directory results and commands in the sticky header.
-- [ ] Verify desktop, mobile, keyboard, disabled mode and safe page previews. Update operator documentation.
+- [x] Verify desktop, mobile, keyboard, disabled mode and safe page previews. Update operator documentation.
+
+All ten cases in `apps/web-e2e/tests/public/directory-chat-placements.spec.ts` passed with local Chrome, public example entries and the development test overrides. The suite covered a visitor returning to the same conversation after a tool opened an item on mobile. Seventeen focused configuration, tool and public-cache tests also passed. Use the Git-only setup without a database URL when no database is available.
