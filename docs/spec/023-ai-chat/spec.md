@@ -422,3 +422,9 @@ scenario gating, and the 404-when-disabled contract.
 - Spec 018 — [Performance Budget](../018-performance-budget/spec.md).
 - Vercel AI SDK docs: <https://ai-sdk.dev/docs>.
 - Constitution Articles I, II, III, IV, V, VI, VII, IX.
+
+## Directory placements and command search (2026-12-15)
+
+Operators can disable chat or choose either sidebar, either bottom corner, a dedicated page, or a split canvas. Existing position names and the default remain valid. Mobile rails become launchers and the split view uses tabs. The existing category navigation stays with the listing. Every public directory header offers keyboard and pointer access to search, even without an AI provider. Commands open chat only when available. Search text reaches the assistant only after the visitor sends it.
+
+The canvas displays trusted directory tool results, can open public item pages, and never executes model-provided markup or navigates to arbitrary URLs. The chat routes must be unavailable when the feature is off. Preserve one live conversation across in-app layout switches.

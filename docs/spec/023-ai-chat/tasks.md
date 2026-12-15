@@ -708,3 +708,10 @@ export E2E_ALLOW_TEST_OVERRIDES=true
 export AI_CHAT_API_KEY=anything
 export AI_CHAT_BASE_URL=http://localhost:3000/api/__test__/openai-mock
 ```
+
+## Directory placements and command search (2026-12-15)
+
+- [ ] Extend the validated placement enum and share the server eligibility check.
+- [ ] Add both rails, both floating sides, chat page and chat with canvas. Preserve existing layout choices.
+- [ ] Expose searchable directory results and commands in the sticky header.
+- [ ] Verify desktop, mobile, keyboard, disabled mode and safe page previews. Update operator documentation.

@@ -363,3 +363,7 @@ Recorded in [`docs/questions.md`](../../questions.md):
   Spec 003 (Auth Providers), Spec 005 (Internationalisation),
   Spec 016 (Typed Analytics Events), Spec 018 (Performance Budget).
 - Vercel AI SDK: <https://ai-sdk.dev/docs>.
+
+## Placement extension and Constitution Check (2026-12-15)
+
+Reuse the plugin schema, server gate, existing public listing endpoint, locale router, HeroUI, react-hotkeys-hook and the lazy chat transport. Keep page-level configuration serializable, provider credentials server-side, and production layout rendering independent of request cookies. The directory shell owns responsive layout, the chat provider owns ephemeral conversation state, and structured tools supply the canvas. No additional services, storage, paid tests or production dependencies. Check legacy aliases, disabled routes, keyboard navigation, page preview safety, and desktop/mobile geometry with unit and browser tests.
