@@ -74,7 +74,7 @@ flowchart LR
 | -------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/plugin-ai-chat/` (new)                         | new package   | Components, tools, config schema, system prompts, agent runner                                                                                                                                                                                                                                                                                                                                                                                 |
 | `packages/plugin-ai-chat/package.json`                   | new           | `ai@^6`, `@ai-sdk/react@^3`, `@ai-sdk/openai-compatible@^2`, `zod`                                                                                                                                                                                                                                                                                                                                                                             |
-| `packages/plugin-ai-chat/src/components/*.tsx`           | new           | `ChatLauncher`, `ChatPanel`, `ChatHeroTakeover`, `ChatSidebar`, plus shared parts                                                                                                                                                                                                                                                                                                                                                              |
+| `apps/web/components/ai/*.tsx`           | new           | `ChatLauncher`, `ChatPanel`, `ChatCanvas` and shared conversation components                                                                                                                                                                                                                                                                                                                                                              |
 | `packages/plugin-ai-chat/src/tools/*.ts`                 | new           | `searchItems`, `getItemDetails`, `listCategories`, `listTags`, `mySubmissions`, `myFavourites`, `myProfile`, `navigate`. Each authenticated tool **wraps** an existing repo: `mySubmissions` → `ClientItemRepository.findByUser()` (rows in `items` with `submitted_by=userId, status='pending'`); `myFavourites` → new `favorite.repository.ts` reading the existing `favorites` table; `myProfile` → existing user / client-dashboard repos. |
 | `packages/plugin-ai-chat/src/agent.ts`                   | new           | `runAgent({ messages, scenario, session, locale, currentPageUrl })` → stream                                                                                                                                                                                                                                                                                                                                                                   |
 | `packages/plugin-ai-chat/src/config.ts`                  | new           | Zod schema for `AiChatConfig`; defaults; merging helper                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -100,33 +100,11 @@ flowchart LR
 | `docs/log.md`                                            | modify        | Dated entry referencing PR                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `docs/questions.md`                                      | modify        | Record open questions (default model, mutations, prompt location)                                                                                                                                                                                                                                                                                                                                                                              |
 
-## 4. Public API / Plugin Manifest
+## 4. Public API and application boundary
 
-```ts
-// packages/plugin-ai-chat/src/index.ts
-import { defineDirectoryPlugin } from '@ever-works/plugin-sdk';
-import { AiChatConfigSchema, type AiChatConfig } from './config';
+`packages/plugin-ai-chat/src/index.ts` exports `AiChatConfigSchema`, `parseAiChatConfig`, `CHAT_POSITIONS`, tool definitions and `runAgent`. The plugin owns no React surface. The web application supplies directory readers and session checks through the existing API route.
 
-export const plugin = defineDirectoryPlugin({
-	name: 'plugin-ai-chat',
-	version: '0.1.0',
-	templateRange: '>=0.1 <1.0',
-	capabilities: ['ai-chat', 'public-surface', 'authenticated-surface'],
-	config: AiChatConfigSchema,
-	slots: {
-		'layout.global.overlay': () => import('./components/ChatLauncher'),
-		'hero.takeover': () => import('./components/ChatHeroTakeover'),
-		'layout.sidebar.tab': () => import('./components/ChatSidebar')
-	}
-});
-
-export { runAgent } from './agent';
-export type { AiChatConfig };
-```
-
-Until Spec 002's plugin SDK lands, `defineDirectoryPlugin` is a
-type-only helper that exports a typed object — the runtime mount is
-done by `apps/web/app/[locale]/layout.tsx` reading the same manifest.
+`getChatPosition()` reads the operator configuration on the server. It returns a validated placement or `null`. The locale shell dynamically loads `ChatLauncher` and its panel for eligible directories. This keeps UI dependencies in the app and provider secrets out of client props. The same guard protects the dedicated pages.
 
 ## 5. Data Model Changes
 

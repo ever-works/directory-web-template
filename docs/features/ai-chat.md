@@ -123,10 +123,9 @@ question, and you should see a streaming reply.
 
 ## Configuration reference
 
-### `aiChat.enabled` (boolean, default `false`)
+### `aiChat.enabled` (boolean, default `true`)
 
-Master switch. When `false`, **no chat JS, CSS, or DOM ships** on
-public routes — the launcher import is gated server-side.
+Set this to `false` to hide the launcher and chat commands and return 404 from chat pages and the chat API. Without a provider key, the public interface stays hidden even when enabled.
 
 ### `aiChat.position`
 
@@ -267,21 +266,11 @@ All six locales (en / fr / es / de / ar / zh) ship 29 keys each:
 - Message decoration (`ASSISTANT_LABEL`, `YOU_LABEL`,
   `TOOL_RESULT_LABEL`, `TOOL_RESULT_FROM`).
 
-Arabic is RTL — the launcher anchors to bottom-left automatically
-via the existing `rtl:left-6 rtl:right-auto` Tailwind utilities.
+The legacy `floating` setting follows the reading direction and opens on the left in Arabic. Explicit left and right placements keep the chosen physical side.
 
 ## Bundle impact
 
-- **When disabled:** zero chat-related JS, CSS, or DOM on public
-  routes. `AiChatMount` short-circuits server-side and never imports
-  the launcher.
-- **When enabled:** the launcher button is small (~few KB). The
-  heavy panel (`ai`, `@ai-sdk/react`, message components, HeroUI
-  Modal subtree) is lazy-loaded via `next/dynamic` only when the
-  visitor opens the chat for the first time.
-
-This preserves the Article V performance budget (Spec 018) — the
-public listing bundle does not regress when chat is enabled.
+The server supplies the validated position or `null` to the directory shell. A disabled directory still has search and navigation commands. Its shell skips the dynamic chat launcher. The launcher loads the AI SDK and panel on first open, including when a wide sidebar or a dedicated route is initially visible.
 
 ## Analytics
 

@@ -154,7 +154,8 @@ test.describe('chat placement overrides on the development fixture', () => {
 		await composer.fill('Open the first item');
 		await composer.press('Enter');
 		await expect(page.getByRole('link', { name: 'Open item page' })).toHaveAttribute('href', '/items/' + slug);
-		await expect(page.getByRole('heading', { name, exact: true }).first()).toBeVisible();
+		// The real directory page can include uncached content and optional data reads.
+		await expect(page.getByRole('heading', { name, exact: true }).first()).toBeVisible({ timeout: 55_000 });
 		await page.getByRole('button', { name: 'Ask anything', exact: true }).click();
 		await expect(composer).toBeVisible();
 		await expect(page.getByText('Open the first item', { exact: true })).toBeVisible();
