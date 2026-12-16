@@ -467,7 +467,7 @@ describe('wiring', () => {
 
 	it('plain /tags/<id> goes to the twin; /tags/<id>/<n> and filtered URLs do not', () => {
 		const config = flat('next.config.ts');
-		assert.ok(config.includes("const tagFilters = ['q', 'sort', 'categories'].map(query);"));
+		assert.ok(config.includes("const tagFilters = ['q', 'sort', 'categories', 'city', 'country', 'near_lat', 'near_lng', 'radius'].map(query);"));
 		assert.ok(
 			config.includes(
 				"source: `/:locale(${localeGroup})/tags/:tag((?!tag$)[^/]+)`, missing: tagFilters, destination: '/:locale/tags/:tag/cached'"
@@ -475,6 +475,22 @@ describe('wiring', () => {
 		);
 		// The .md mirror of a tag is matched first.
 		assert.ok(config.indexOf("destination: '/:locale/tags/:tag/md'") < config.indexOf('...cachedListings'));
+	});
+
+	it('bypasses the cached tag page when location is the only filter', () => {
+		const keys = /const tagFilters = \[([^\]]+)\]\.map\(query\)/.exec(web('next.config.ts'))?.[1];
+		assert.ok(keys);
+		const missing = Array.from(keys.matchAll(/'([^']+)'/g), ([, key]) => ({ type: 'query' as const, key }));
+		const { matchHas } = Module.createRequire(__filename)('next/dist/shared/lib/router/utils/prepare-destination') as
+			typeof import('next/dist/shared/lib/router/utils/prepare-destination');
+		const matches = (url: string) => {
+			const query = Object.fromEntries(new URL(url, 'http://localhost').searchParams);
+			return matchHas({ headers: {} } as Parameters<typeof matchHas>[0], query, [], missing);
+		};
+		assert.ok(matches('/en/tags/red'));
+		for (const search of ['city=Madrid', 'country=ES', 'near_lat=40&near_lng=-3&radius=50']) {
+			assert.equal(matches('/en/tags/red?' + search), false);
+		}
 	});
 
 	it('the twin rewrite leaves a tag whose id is `tag` to the dynamic route', () => {
