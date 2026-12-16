@@ -8,6 +8,7 @@ interface ChatSession {
 	key: string;
 	chat: Chat<UIMessage>;
 	draft: string;
+	resetPreview?: (expected: string) => void;
 }
 
 // One in-memory session per locale layout. No browser storage or module-level user data.

@@ -46,11 +46,19 @@ export function createVisitorTransport(
 	locale: string,
 	pins?: PublicPins,
 	invalidate?: () => void
-): ChatTransport<UIMessage> {
+): ChatTransport<UIMessage> & { resetPreview: (expected: string) => void } {
 	let release: string | undefined;
 	let cursor: string | undefined;
+	let generation = 0;
 	return {
+		resetPreview(expected) {
+			if (expected !== release) return;
+			generation++;
+			cursor = release = undefined;
+			invalidate?.();
+		},
 		async sendMessages({ messages, trigger, abortSignal }) {
+			const started = generation;
 			const latest = messages.at(-1);
 			const part = latest?.parts.at(-1);
 			if (trigger !== 'submit-message' || latest?.role !== 'user' || part?.type !== 'text' || !part.text.trim()) {
@@ -64,6 +72,7 @@ export function createVisitorTransport(
 						locale,
 						{ work_si_release: release, cursor },
 						() => {
+							if (started !== generation) return;
 							cursor = release = undefined;
 							invalidate?.();
 						},
@@ -87,6 +96,7 @@ export function createVisitorTransport(
 			}
 			if (!isRecord(reply) || !isText(reply.answer, 32_000)) throw new Error('Invalid visitor chat answer');
 			abortSignal?.throwIfAborted();
+			if (started !== generation) throw new Error('Directory preview changed');
 			cursor = isText(reply.cursor, 4096) ? reply.cursor : undefined;
 			release = hosted?.work_si_release;
 			const answer = reply.answer;

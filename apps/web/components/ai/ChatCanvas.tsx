@@ -70,8 +70,7 @@ export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPre
 
 /** A matching slug alone cannot authorize a preview from a later release. */
 export function HostedCanvasPreview({ slug, pins }: { slug: string; pins: PublicPins }) {
-	const { chat } = useAiChat();
-	const { setMessages } = chat;
+	const { chat, resetPreview } = useAiChat();
 	const result = canvasResult(chat.messages);
 	const expected = result?.items.some((entry) => entry.slug === slug) ? result.release : undefined;
 	const [preview, setPreview] = useState<PublicManifest | null>(null);
@@ -86,13 +85,13 @@ export function HostedCanvasPreview({ slug, pins }: { slug: string; pins: Public
 				if (controller.signal.aborted) return;
 				if (manifest?.work_si_release !== expected || !manifest.sources.some((entry) => entry.slug === slug)) {
 					setPreview(null);
-					setMessages((current) => (canvasResult(current)?.release === expected ? [] : current));
+					resetPreview?.(expected);
 					return;
 				}
 				setPreview(manifest);
 			});
 		return () => controller.abort();
-	}, [expected, slug, service, origin, setMessages]);
+	}, [expected, slug, service, origin, resetPreview]);
 
 	const item =
 		expected && preview?.work_si_release === expected && preview.origin === origin

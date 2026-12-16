@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { createVisitorTransport } from '@ever-works/plugin-ai-chat/visitor';
 import { handleMcpRequest } from './agent-access/mcp';
 import { askHosted, readManifest, readHostedReply, releaseSettings } from '@ever-works/plugin-ai-chat/release';
 import { releaseDataset, hostedSummary, releaseText } from '@ever-works/plugin-ai-chat/discovery';
@@ -77,6 +78,40 @@ describe('public release boundaries', () => {
 		assert.throws(() => readHostedReply(answer, other));
 		for (const bad of [{ source: 'other' }, { digest: '0'.repeat(64) }, { path: '//outside.example' }]) {
 			assert.throws(() => readHostedReply({ ...reply, claims: [{ ...claim, ...bad }] }, manifest));
+		}
+	});
+
+	it('drops both history and the cursor after a failed preview even when the same release returns', async () => {
+		const prior = globalThis.fetch;
+		const bodies: { cursor?: string }[] = [];
+		let cleared = 0;
+		const transport = createVisitorTransport(service + '/api/work-si/ask', 'en', pins, () => cleared++);
+		const send = () =>
+			transport.sendMessages({
+				chatId: 'visitor',
+				trigger: 'submit-message',
+				messageId: undefined,
+				abortSignal: undefined,
+				messages: [{ role: 'user', id: 'question', parts: [{ type: 'text', text: 'Calendar?' }] }]
+			});
+		try {
+			globalThis.fetch = async (_url, init) => {
+				if (init?.method !== 'POST') return Response.json(manifest);
+				bodies.push(JSON.parse(String(init.body)));
+				return Response.json(reply);
+			};
+			await send();
+			transport.resetPreview(other.work_si_release);
+			await send();
+			transport.resetPreview(manifest.work_si_release);
+			await send();
+			assert.equal(cleared, 1);
+			assert.deepEqual(
+				bodies.map((body) => body.cursor),
+				[undefined, 'next', undefined]
+			);
+		} finally {
+			globalThis.fetch = prior;
 		}
 	});
 

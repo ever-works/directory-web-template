@@ -41,6 +41,7 @@ export interface AiChatContextValue {
 	isAuthenticated: boolean;
 	chat: UseChatHelpers<UIMessage>;
 	hosted: boolean;
+	resetPreview?: (expected: string) => void;
 	draft: string;
 	setDraft: (value: string) => void;
 	request?: ChatRequest;
@@ -83,7 +84,12 @@ export function AiChatProvider({
 				track(AnalyticsEvent.AI_CHAT_TOOL_CALLED, { scenario, tool: toolCall.toolName });
 			}
 		});
-		return { key: sessionKey ?? '', chat: instance, draft: '' };
+		return {
+			key: sessionKey ?? '',
+			chat: instance,
+			draft: '',
+			...('resetPreview' in transport && { resetPreview: transport.resetPreview })
+		};
 	});
 	const chat = useChat<UIMessage>({ chat: session.chat });
 	const [draft, setDraft] = useState(session.draft);
@@ -98,8 +104,18 @@ export function AiChatProvider({
 	}, [request]);
 
 	const value = useMemo<AiChatContextValue>(
-		() => ({ scenario, locale, isAuthenticated, chat, draft, setDraft, request, hosted: !!pins }),
-		[scenario, locale, isAuthenticated, chat, draft, request, pins]
+		() => ({
+			scenario,
+			locale,
+			isAuthenticated,
+			chat,
+			draft,
+			setDraft,
+			request,
+			hosted: !!pins,
+			resetPreview: session.resetPreview
+		}),
+		[scenario, locale, isAuthenticated, chat, draft, request, pins, session.resetPreview]
 	);
 
 	return <AiChatContext.Provider value={value}>{children}</AiChatContext.Provider>;
