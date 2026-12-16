@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { fetchManifest, type PublicManifest, type PublicPins } from '@ever-works/plugin-ai-chat/release';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
@@ -64,5 +65,44 @@ export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPre
 				)}
 			</div>
 		</div>
+	);
+}
+
+/** A matching slug alone cannot authorize a preview from a later release. */
+export function HostedCanvasPreview({ slug, pins }: { slug: string; pins: PublicPins }) {
+	const { chat } = useAiChat();
+	const { setMessages } = chat;
+	const result = canvasResult(chat.messages);
+	const expected = result?.items.some((entry) => entry.slug === slug) ? result.release : undefined;
+	const [preview, setPreview] = useState<PublicManifest | null>(null);
+	const { service, origin } = pins;
+
+	useEffect(() => {
+		if (!expected) return;
+		const controller = new AbortController();
+		void fetchManifest({ service, origin }, controller.signal)
+			.catch(() => null)
+			.then((manifest) => {
+				if (controller.signal.aborted) return;
+				if (manifest?.work_si_release !== expected || !manifest.sources.some((entry) => entry.slug === slug)) {
+					setPreview(null);
+					setMessages((current) => (canvasResult(current)?.release === expected ? [] : current));
+					return;
+				}
+				setPreview(manifest);
+			});
+		return () => controller.abort();
+	}, [expected, slug, service, origin, setMessages]);
+
+	const item =
+		expected && preview?.work_si_release === expected && preview.origin === origin
+			? preview.sources.find((source) => source.slug === slug)
+			: undefined;
+	if (!item) return null;
+	return (
+		<article className="mx-auto max-w-3xl break-words p-5 md:p-8">
+			<h1 className="text-xl font-semibold">{item.title}</h1>
+			<p className="mt-3 whitespace-pre-wrap">{item.description}</p>
+		</article>
 	);
 }

@@ -108,6 +108,11 @@ describe('public release boundaries', () => {
 	it('exposes the same release through summaries and tool records, with no enrichment or cached fallback', async () => {
 		const safe = readManifest({ ...manifest, sources: [{ ...record, privateNote: 'DO_NOT_PUBLISH' }] }, origin);
 		const dataset = releaseDataset(safe);
+		assert.equal(dataset.info.endpoints.items, origin + '/data/items.json');
+		assert.equal(dataset.info.endpoints.item, origin + '/data/items/{slug}.json');
+		assert.equal(dataset.info.endpoints.openapi, origin + '/data/openapi.json');
+		assert.equal(dataset.info.endpoints.categories, origin + '/data/categories.json');
+		assert.equal(dataset.info.endpoints.tags, origin + '/data/tags.json');
 		assert.equal(dataset.info.work_si_release, manifest.work_si_release);
 		assert.equal(await dataset.getItem('unlisted'), null);
 		const detail = await dataset.getItem(record.slug);

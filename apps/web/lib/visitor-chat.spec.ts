@@ -63,6 +63,8 @@ describe('public visitor connections', () => {
 		const part = { type: 'data-visitor' as const, data: { canvas, answer: 'Here' } };
 		assert.equal(canvasResult([{ id: 'm', role: 'assistant', parts: [part] }])?.title, 'Tools');
 		assert.equal(canvasResult([{ id: 'm', role: 'user', parts: [part] }]), null);
+		const hosted = { ...part, data: { ...part.data, release: 'current' } };
+		assert.equal(canvasResult([{ id: 'm', role: 'assistant', parts: [hosted] }])?.release, 'current');
 		assert.equal(
 			readVisitorCanvas({ type: 'list', title: 'Tools', items: Array(50).fill({ title: 'A' }) })?.items.length,
 			20

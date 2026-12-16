@@ -55,7 +55,7 @@ export function ChatLauncher({
 	children
 }: ChatLauncherProps) {
 	const t = useTranslations('ai_chat');
-	const { user } = useCurrentUser();
+	const { user, isLoading } = useCurrentUser();
 	const { track } = useAnalytics();
 	const desktop = useSyncExternalStore(
 		subscribe,
@@ -104,7 +104,7 @@ export function ChatLauncher({
 					<Icon className="h-5 w-5" aria-hidden="true" />
 				</Button>
 			)}
-			{(open || mounted) && (
+			{(open || mounted) && (Boolean(endpoint) || !isLoading) && (
 				<ChatPanel
 					key={endpoint ? JSON.stringify([endpoint, locale, pins]) : (user?.id ?? 'visitor')}
 					isOpen={open}

@@ -20,6 +20,7 @@ export function isDirectoryHit(value: unknown): value is DirectoryHit {
 }
 
 interface CanvasResult {
+	release?: string;
 	id: string;
 	title?: string;
 	item?: DirectoryHit;
@@ -36,14 +37,21 @@ export function canvasResult(messages: UIMessage[]): CanvasResult | null {
 			const id = message.id + '-' + j;
 			if (part.type === 'data-visitor') {
 				const canvas = (part.data as { canvas?: Omit<CanvasResult, 'id'> } | null)?.canvas;
-				if (!canvas && (part.data as { release?: string } | null)?.release) return null;
-				if (canvas?.item && isDirectoryHit(canvas.item)) return { id, item: canvas.item, items: [canvas.item] };
+				const release = (part.data as { release?: string } | null)?.release;
+				if (!canvas && release) return null;
+				if (canvas?.item && isDirectoryHit(canvas.item))
+					return { id, ...(release && { release }), item: canvas.item, items: [canvas.item] };
 				if (Array.isArray(canvas?.items) && canvas.items.length) {
 					const items = canvas.items.filter(
 						(card) =>
 							card && typeof card.name === 'string' && (card.slug === undefined || isDirectoryHit(card))
 					);
-					return { id, title: typeof canvas.title === 'string' ? canvas.title : undefined, items };
+					return {
+						id,
+						...(release && { release }),
+						title: typeof canvas.title === 'string' ? canvas.title : undefined,
+						items
+					};
 				}
 			}
 			if (!('state' in part) || part.state !== 'output-available' || !('output' in part)) continue;
