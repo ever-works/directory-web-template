@@ -1,13 +1,15 @@
+import { setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { fetchManifest } from '@ever-works/plugin-ai-chat/release';
 import ItemDetails from '@/app/[locale]/items/[slug]/page';
 import { getChatSurface } from '@/components/ai/AiChatMount';
 
 export default async function CanvasItem({ params }: { params: Promise<{ slug: string; locale: string }> }) {
+	const { slug, locale } = await params;
+	setRequestLocale(locale);
 	const surface = await getChatSurface();
 	if (!surface) return notFound();
 	if (!surface.pins) return <ItemDetails params={params} />;
-	const { slug } = await params;
 	const manifest = await fetchManifest(surface.pins).catch(() => null);
 	const item = manifest?.sources.find((source) => source.slug === slug);
 	if (!item) return notFound();
