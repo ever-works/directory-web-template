@@ -4,6 +4,7 @@ import { getCachedItemsByTag } from "@/lib/content";
 import { PER_PAGE } from "@/lib/paginate";
 import Listing from "../../listing";
 import { getTagsEnabled, getListingDefaultSort } from "@/lib/utils/settings";
+import { listingLocation } from "@/lib/listing-location.server";
 import { tagListingPage, type TagListingQuery } from "@/lib/tag-listing-page";
 import { notFound } from "next/navigation";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
@@ -110,7 +111,8 @@ export default async function TagListing({
     allItems,
     sp,
     listing.page,
-    getListingDefaultSort()
+    getListingDefaultSort(),
+    await listingLocation(sp)
   );
 
   return (

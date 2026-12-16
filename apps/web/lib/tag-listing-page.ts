@@ -7,7 +7,22 @@ import { paginateMeta, PER_PAGE } from '@/lib/paginate';
  * The query parameters both tag listing routes read: `/tags/<id>` and `/tags/<id>/<n>`. A key
  * given twice (`?categories=a&categories=b`) arrives as a list; the first value counts.
  */
+export type ListingLocation = { matches: Set<string>; distance?: Map<string, number> };
+
+export function atListingLocation(items: ItemData[], location?: ListingLocation): ItemData[] {
+	if (!location) return items;
+	const matches = items.filter((item) => location.matches.has(item.slug));
+	const distance = location.distance;
+	if (!distance) return matches;
+	return matches.sort((a, b) => (distance.get(a.slug) ?? Infinity) - (distance.get(b.slug) ?? Infinity));
+}
+
 export type TagListingQuery = {
+	near_lat?: string | string[];
+	near_lng?: string | string[];
+	radius?: string | string[];
+	city?: string | string[];
+	country?: string | string[];
 	q?: string | string[];
 	sort?: string | string[];
 	categories?: string | string[];
@@ -43,7 +58,8 @@ export function tagListingPage(
 	tagItems: ItemData[],
 	query: TagListingQuery,
 	rawPage: number | string,
-	defaultSort: string
+	defaultSort: string,
+	location?: ListingLocation
 ): TagListingPage {
 	// The first value of a repeated key, as `discover/[page]` reads them: a list made
 	// `?categories=a&categories=b` answer HTTP 500.
@@ -52,7 +68,7 @@ export function tagListingPage(
 		selectedCategories: parseCsv(first(query.categories))
 	});
 	// Without `sort=`, the site's default sort, as on `/` (URL writes leave the default out).
-	const sorted = sortItems(filtered, first(query.sort) || defaultSort);
+	const sorted = atListingLocation(sortItems(filtered, first(query.sort) || defaultSort), location);
 	const { page, start } = paginateMeta(rawPage);
 	return { items: sorted.slice(start, start + PER_PAGE), total: sorted.length, page, start };
 }

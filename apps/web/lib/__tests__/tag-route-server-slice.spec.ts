@@ -86,7 +86,14 @@ const routeStubs: Record<string, unknown> = {
 			total: CATALOGUE.length
 		})
 	},
-	'@/lib/utils/settings': { getListingDefaultSort: () => defaultSort }
+	'@/lib/utils/settings': { getListingDefaultSort: () => defaultSort, getLocationEnabled: () => true },
+	'@/lib/services/location/location-index.service': {
+		getLocationIndexService: () => ({
+			queryByCity: async (city: string) => city === 'Madrid' ? [slugOf(87)] : [],
+			queryByCountry: async () => RED_ITEMS.slice(12).map((item) => item.slug),
+			queryByRadius: async () => RED_ITEMS.map((item, index) => ({ itemSlug: item.slug, distanceKm: 30 - index }))
+		})
+	}
 };
 
 const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
@@ -95,6 +102,7 @@ loader._load = function (this: unknown, request: string, ...rest: unknown[]) {
 	if (Object.prototype.hasOwnProperty.call(routeStubs, request)) return routeStubs[request];
 	return originalLoad.call(this, request, ...rest);
 };
+const { listingLocation } = require('../listing-location.server') as typeof import('../listing-location.server');
 const listingRoute = require('../../app/api/items/listing/route') as { GET: Handler };
 loader._load = originalLoad;
 
@@ -118,6 +126,37 @@ const slugs = (items: { slug: string }[]) => items.map((item) => item.slug);
 
 beforeEach(() => {
 	defaultSort = 'popularity';
+});
+
+describe('location on a paged tag', () => {
+	it('finds a city whose first match comes after the normal first page', async () => {
+		const query = { city: ['Madrid', 'ignored'] };
+		const page = tagListingPage(RED_ITEMS, query, 1, 'popularity', await listingLocation(query));
+		assert.equal(page.total, 1);
+		assert.deepEqual(slugs(page.items), [slugOf(87)]);
+		const body = await fetchPage(buildListingPageUrl('city=Madrid&city=ignored', 1, { tag: 'red' }));
+		assert.deepEqual(slugs(body.items), slugs(page.items));
+	});
+
+	it('counts only matches and appends the same country pages as the server', async () => {
+		const query = { country: 'ES' };
+		const page = tagListingPage(RED_ITEMS, query, 2, 'popularity', await listingLocation(query));
+		const body = await fetchPage(buildListingPageUrl('country=ES', 2, { tag: 'red' }));
+		assert.equal(page.total, 18);
+		assert.equal(body.total, 18);
+		assert.deepEqual(slugs(body.items), slugs(RED_ITEMS.slice(24)));
+		assert.deepEqual(slugs(page.items), slugs(body.items));
+	});
+
+	it('orders near-me matches across page boundaries and rejects out-of-range coordinates', async () => {
+		const query = { near_lat: '40', near_lng: '-3', radius: '50' };
+		const page = tagListingPage(RED_ITEMS, query, 2, 'popularity', await listingLocation(query));
+		const body = await fetchPage(buildListingPageUrl('near_lat=40&near_lng=-3&radius=50', 2, { tag: 'red' }));
+		assert.deepEqual(slugs(body.items), slugs([...RED_ITEMS].reverse().slice(12, 24)));
+		assert.deepEqual(slugs(page.items), slugs(body.items));
+		const invalid = await fetchPage(buildListingPageUrl('near_lat=91&near_lng=-3', 1, { tag: 'red' }));
+		assert.equal(invalid.total, 0);
+	});
 });
 
 describe('tagListingPage: one page of a tag, as /tags/<id> and /tags/<id>/<n> ship it', () => {
@@ -392,7 +431,7 @@ describe('wiring', () => {
 		assert.ok(page.includes('searchParams: Promise<TagListingQuery>;'));
 		assert.ok(page.includes('const tagItems = filterItems(items, { selectedTags: [matchedTag.id] });'));
 		assert.ok(
-			page.includes('tagListingPage(tagItems, sp, 1, getListingDefaultSort());'),
+			page.includes('tagListingPage(tagItems, sp, 1, getListingDefaultSort(), await listingLocation(sp));'),
 			'page 1, as /tags/<id>/1 builds it'
 		);
 		assert.ok(page.includes('items={pageItems} total={total} start={start} page={page}'));
@@ -410,7 +449,7 @@ describe('wiring', () => {
 
 	it('/tags/<id>/<n> builds its pages the same way', () => {
 		const page = flat('app/[locale]/(listing)/tags/[...tag]/page.tsx');
-		assert.ok(page.includes('tagListingPage( allItems, sp, listing.page, getListingDefaultSort() );'));
+		assert.ok(page.includes('tagListingPage( allItems, sp, listing.page, getListingDefaultSort(), await listingLocation(sp) );'));
 		// Its page links encode the tag id too: `/tags/a%2Fb/3`, not `/tags/a/b/3`.
 		assert.ok(page.includes('basePath={`/tags/${encodeURIComponent(tag)}`}'));
 		assert.doesNotMatch(page, /sortItems\(/);
