@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import type { AuthenticatedScenario } from '@ever-works/plugin-ai-chat';
 import { Link, usePathname } from '@/i18n/navigation';
 import { cn } from '@/lib/utils';
+import { ToggleGroup } from '@/components/ui/toggle-group';
 import { AiChatProvider } from './ChatProvider';
 import { ChatInput } from './ChatInput';
 import { ChatMessages } from './ChatMessages';
@@ -27,6 +28,7 @@ export interface ChatPanelProps {
 	pins?: PublicPins;
 	isAuthenticated: boolean;
 	conversationId?: string;
+	sessionKey?: string;
 	children?: ReactNode;
 }
 
@@ -45,6 +47,7 @@ export function ChatPanel({
 	pins,
 	isAuthenticated,
 	conversationId,
+	sessionKey,
 	children
 }: ChatPanelProps) {
 	const t = useTranslations('ai_chat');
@@ -101,6 +104,7 @@ export function ChatPanel({
 			pins={pins}
 			isAuthenticated={isAuthenticated}
 			conversationId={conversationId}
+			sessionKey={sessionKey}
 			request={request}
 		>
 			{isOpen && mode === 'dialog' && (
@@ -154,17 +158,16 @@ export function ChatPanel({
 				>
 					{canvas && (
 						<div className="flex gap-1 border-b border-divider p-2 md:hidden">
-							{[false, true].map((value) => (
-								<button
-									type="button"
-									key={String(value)}
-									aria-pressed={preview === value}
-									className="flex-1 rounded-lg py-2 text-sm aria-pressed:bg-default-100 aria-pressed:font-medium"
-									onClick={() => setPreview(value)}
-								>
-									{value ? t('CANVAS') : t('TITLE')}
-								</button>
-							))}
+							<ToggleGroup
+								variant="default"
+								className="w-full"
+								options={[
+									{ value: 'chat', label: t('TITLE') },
+									{ value: 'canvas', label: t('CANVAS') }
+								]}
+								value={preview ? 'canvas' : 'chat'}
+								onValueChange={(value) => setPreview(value === 'canvas')}
+							/>
 						</div>
 					)}
 					<div className="flex min-h-0 flex-1">

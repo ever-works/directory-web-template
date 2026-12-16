@@ -117,6 +117,25 @@ test.describe('chat placement overrides on the development fixture', () => {
 		});
 	}
 
+	test('the pricing provider preserves the active chat and unsent draft', async ({ context, page }) => {
+		await configure(context, 'page');
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.route('**/api/chat', async (route) =>
+			replyWithTool(route, 'searchItems', { query: 'Clockify' }, [{ name: 'Clockify', slug: 'clockify' }])
+		);
+		await page.goto('/chat', { waitUntil: 'domcontentloaded' });
+		const input = page.locator('#main-content textarea:visible');
+		await input.fill('Find Clockify');
+		await input.press('Enter');
+		await expect(page.getByText('Find Clockify', { exact: true })).toBeVisible();
+		await input.fill('Compare two tools');
+		await page.locator('header a[href$="/pricing"]:visible').first().click();
+		await expect(page).toHaveURL(/\/pricing\/?$/);
+		await page.goBack();
+		await expect(input).toHaveValue('Compare two tools');
+		await expect(page.getByText('Find Clockify', { exact: true })).toBeVisible();
+	});
+
 	test('Ask transfers a draft without sending, then renders a tool result in the canvas', async ({
 		page,
 		context

@@ -38,6 +38,27 @@ describe('public visitor connections', () => {
 		}
 	});
 
+	it('bounds item slugs separately from their prefix and keeps empty list updates', () => {
+		const slug = 's'.repeat(251);
+		for (const prefix of ['/item/', '/items/']) {
+			assert.equal(readVisitorCanvas({ type: 'page', path: prefix + slug + '/' })?.item?.slug, slug);
+			assert.equal(readVisitorCanvas({ type: 'page', path: prefix + slug + 'x' }), undefined);
+		}
+		const canvas = readVisitorCanvas({ type: 'list', title: 'New', items: [null] });
+		const result = canvasResult([
+			{
+				id: 'reply',
+				role: 'assistant',
+				parts: [
+					{ type: 'data-visitor', data: { canvas: { title: 'Old', items: [{ name: 'Previous' }] } } },
+					{ type: 'data-visitor', data: { canvas } }
+				]
+			}
+		]);
+		assert.deepEqual(result?.items, []);
+		assert.equal(result?.title, 'New');
+	});
+
 	it('keeps cards without paths and refuses arbitrary URLs, private routes and malformed rows', () => {
 		for (const path of [
 			'//example.org',

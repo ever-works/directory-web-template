@@ -2,8 +2,9 @@
 
 import type { PublicPins } from '@ever-works/plugin-ai-chat/release';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useChat, type UseChatHelpers } from '@ai-sdk/react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useChatMemory } from './ChatMemory';
+import { Chat, useChat, type UseChatHelpers } from '@ai-sdk/react';
 import { createVisitorTransport } from '@ever-works/plugin-ai-chat/visitor';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { AuthenticatedScenario } from '@ever-works/plugin-ai-chat';
@@ -29,6 +30,7 @@ export interface AiChatProviderProps {
 	pins?: PublicPins;
 	isAuthenticated: boolean;
 	conversationId?: string;
+	sessionKey?: string;
 	request?: ChatRequest;
 	children: ReactNode;
 }
@@ -53,48 +55,47 @@ export function AiChatProvider({
 	pins,
 	isAuthenticated,
 	conversationId,
+	sessionKey,
 	request,
 	children
 }: AiChatProviderProps) {
 	const { track } = useAnalytics();
-	const [draft, setDraft] = useState('');
+	const memory = useChatMemory();
+	const [session] = useState(() => {
+		if (sessionKey && memory?.session?.key === sessionKey) return memory.session;
+		const invalidate = () => {
+			instance.messages = instance.messages.slice(-1).filter((message) => message.role === 'user');
+		};
+		const transport = endpoint
+			? createVisitorTransport(endpoint, locale, pins, invalidate)
+			: new DefaultChatTransport<UIMessage>({
+					api: '/api/chat',
+					body: () => ({
+						scenario,
+						locale,
+						conversationId,
+						currentPageUrl: window.location.origin + window.location.pathname
+					})
+				});
+		const instance = new Chat<UIMessage>({
+			transport,
+			onToolCall: ({ toolCall }) => {
+				track(AnalyticsEvent.AI_CHAT_TOOL_CALLED, { scenario, tool: toolCall.toolName });
+			}
+		});
+		return { key: sessionKey ?? '', chat: instance, draft: '' };
+	});
+	const chat = useChat<UIMessage>({ chat: session.chat });
+	const [draft, setDraft] = useState(session.draft);
+	useEffect(() => {
+		if (!memory || !sessionKey) return;
+		if (memory.session && memory.session !== session) void memory.session.chat.stop();
+		memory.session = session;
+		session.draft = draft;
+	}, [memory, sessionKey, session, draft]);
 	useEffect(() => {
 		if (request?.draft) setDraft(request.draft);
 	}, [request]);
-
-	// `DefaultChatTransport` is stable across renders; building it inside
-	// `useMemo` avoids reconfiguring the underlying fetcher when the parent
-	// re-renders with the same scenario/locale.
-	const clearHistory = useRef<() => void>(() => undefined);
-	const transport = useMemo(
-		() =>
-			endpoint
-				? createVisitorTransport(endpoint, locale, pins, () => clearHistory.current())
-				: new DefaultChatTransport({
-						api: '/api/chat',
-						body: () => ({
-							scenario,
-							locale,
-							conversationId,
-							currentPageUrl: window.location.origin + window.location.pathname
-						})
-					}),
-		[scenario, locale, conversationId, endpoint, pins]
-	);
-
-	const onToolCall = useCallback(
-		({ toolCall }: { toolCall: { toolName: string } }) => {
-			track(AnalyticsEvent.AI_CHAT_TOOL_CALLED, { scenario, tool: toolCall.toolName });
-		},
-		[track, scenario]
-	);
-
-	const chat = useChat<UIMessage>({ transport, onToolCall });
-	const { setMessages } = chat;
-	useEffect(() => {
-		clearHistory.current = () =>
-			setMessages((messages) => messages.slice(-1).filter((message) => message.role === 'user'));
-	}, [setMessages]);
 
 	const value = useMemo<AiChatContextValue>(
 		() => ({ scenario, locale, isAuthenticated, chat, draft, setDraft, request, hosted: !!pins }),

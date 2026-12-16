@@ -41,7 +41,7 @@ export function canvasResult(messages: UIMessage[]): CanvasResult | null {
 				if (!canvas && release) return null;
 				if (canvas?.item && isDirectoryHit(canvas.item))
 					return { id, ...(release && { release }), item: canvas.item, items: [canvas.item] };
-				if (Array.isArray(canvas?.items) && canvas.items.length) {
+				if (Array.isArray(canvas?.items)) {
 					const items = canvas.items.filter(
 						(card) =>
 							card && typeof card.name === 'string' && (card.slug === undefined || isDirectoryHit(card))

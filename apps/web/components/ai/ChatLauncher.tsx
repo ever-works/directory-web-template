@@ -11,6 +11,7 @@ import type { AuthenticatedScenario, ChatPosition } from '@ever-works/plugin-ai-
 import { cn } from '@/lib/utils';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { AnalyticsEvent } from '@/lib/analytics/types';
+import { useChatMemory } from './ChatMemory';
 import { useCurrentUser } from '@/hooks/use-current-user';
 
 const ChatPanel = dynamic(() => import('./ChatPanel').then((mod) => mod.ChatPanel), { ssr: false });
@@ -86,6 +87,24 @@ export function ChatLauncher({
 		track(open ? AnalyticsEvent.AI_CHAT_OPENED : AnalyticsEvent.AI_CHAT_CLOSED, { scenario });
 	}, [open, track, scenario]);
 
+	const memory = useChatMemory();
+	const sessionKey = JSON.stringify([
+		locale,
+		scenario,
+		endpoint,
+		pins?.origin,
+		pins?.service,
+		conversationId,
+		endpoint ? null : user?.id
+	]);
+	useEffect(() => {
+		if (!endpoint && isLoading) return;
+		if (memory?.session && memory.session.key !== sessionKey) {
+			void memory.session.chat.stop();
+			memory.session = undefined;
+		}
+	}, [endpoint, isLoading, memory, sessionKey]);
+
 	const Icon = open ? X : MessageCircle;
 	return (
 		<>
@@ -106,7 +125,8 @@ export function ChatLauncher({
 			)}
 			{(open || mounted) && (Boolean(endpoint) || !isLoading) && (
 				<ChatPanel
-					key={endpoint ? JSON.stringify([endpoint, locale, pins]) : (user?.id ?? 'visitor')}
+					key={sessionKey}
+					sessionKey={sessionKey}
 					isOpen={open}
 					mode={mode}
 					left={left}

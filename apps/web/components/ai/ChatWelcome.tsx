@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, MessageCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { Button } from '@/components/ui/button';
 import { useAiChat } from './ChatProvider';
 
 interface SuggestionChip {
@@ -41,21 +42,22 @@ export function ChatWelcome() {
 	return (
 		<div className="flex min-h-full flex-col items-center justify-center gap-4 px-5 py-6 text-center">
 			<MessageCircle className="size-7 text-primary" aria-hidden />
-			<div className="max-w-md space-y-2">
+			<div className="flex max-w-md flex-col gap-2">
 				<h2 className="text-xl font-semibold text-foreground">{t('EMPTY_STATE_TITLE')}</h2>
 				<p className="text-sm leading-relaxed text-default-600">{t('EMPTY_STATE_BODY')}</p>
 			</div>
 			<ul className="grid w-full max-w-md grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
 				{chips.map((chip) => (
 					<li key={chip.labelKey}>
-						<button
+						<Button
+							variant="outline"
 							type="button"
-							className="flex h-full w-full items-center justify-between gap-2 rounded-lg border border-divider px-3 py-2.5 text-start text-sm hover:bg-default-100 focus-visible:ring-2 focus-visible:ring-primary"
+							className="flex h-full w-full whitespace-normal items-center justify-between gap-2 rounded-lg border border-divider px-3 py-2.5 text-start text-sm hover:bg-default-100 focus-visible:ring-2 focus-visible:ring-primary"
 							onClick={() => sendStarter(chip.prompt)}
 						>
 							{t(chip.labelKey)}
 							<ArrowUpRight size={15} className="shrink-0 text-default-500" aria-hidden />
-						</button>
+						</Button>
 					</li>
 				))}
 			</ul>

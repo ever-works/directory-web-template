@@ -326,9 +326,9 @@ Five PostHog events are tracked via the typed `AnalyticsEvent` enum
 2. For the template provider, set `AI_CHAT_API_KEY` in `apps/web/.env.local`. For Work SI or a custom service, configure the public endpoint instead.
 3. `pnpm dev`, open `http://localhost:3000`.
 4. Click the chat launcher in the bottom-right.
-5. Ask `"What can I find here?"` — expect a streamed reply.
-6. (Signed in) ask `"What did I submit?"` — expect a list (with links)
-   if you have prior submissions.
+5. Ask "What can I find here?" and check the reply.
+6. With the template provider, sign in and ask "What did I submit?" Check that earlier submissions appear with links.
+7. With Work SI or a custom endpoint, confirm the chat stays anonymous even after sign-in. Account shortcuts and private submissions must stay hidden.
 
 ## Troubleshooting
 

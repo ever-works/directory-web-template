@@ -11,8 +11,8 @@ function isText(value: unknown, limit: number): value is string {
 
 /** Never turn a service-provided URL into a navigation target. Only item slugs cross the boundary. */
 function itemSlug(value: unknown): string | undefined {
-	if (!isText(value, 256)) return;
-	return /^\/items?\/([a-zA-Z0-9_-]+)\/?$/.exec(value)?.[1];
+	if (typeof value !== 'string') return;
+	return /^\/items?\/([a-zA-Z0-9_-]{1,251})\/?$/.exec(value)?.[1];
 }
 
 export interface VisitorCard {
@@ -37,7 +37,7 @@ export function readVisitorCanvas(value: unknown) {
 		if (slug) card.slug = slug;
 		items.push(card);
 	}
-	if (items.length) return { title: value.title, items };
+	return { title: value.title, items };
 }
 
 /** A visitor conversation belongs to this mounted transport. Nothing is persisted or resumed. */

@@ -17,20 +17,20 @@ export function ChatCanvas({ children, onPreview }: { children: ReactNode; onPre
 	const result = canvasResult(chat.messages);
 	const current = pathname.startsWith('/chat/canvas/items/') ? pathname.slice('/chat/canvas'.length) : null;
 	const shown = useRef<string | null>(null);
+	const unavailable = hosted && current && !result?.items.some((item) => current === '/items/' + item.slug);
 
 	useEffect(() => {
-		if (hosted && !result && current) {
-			router.replace('/chat/canvas', { scroll: false });
+		if (!result || shown.current === result.id) {
+			if (unavailable) router.replace('/chat/canvas', { scroll: false });
 			return;
 		}
-		if (!result || shown.current === result.id) return;
 		shown.current = result.id;
 		const path = result.item ? '/items/' + result.item.slug : null;
 		if (current !== path) router.replace('/chat/canvas' + (path ?? ''), { scroll: false });
 		onPreview(true);
-	}, [result, current, router, onPreview, hosted]);
+	}, [result, current, router, onPreview, unavailable]);
 
-	if (hosted && current && !result?.items.some((item) => current === '/items/' + item.slug)) return null;
+	if (unavailable) return null;
 	if (current) {
 		return (
 			<>

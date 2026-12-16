@@ -9,9 +9,9 @@ sidebar_position: 99
 
 ## 2026-12-15
 
-- [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) [#1328](https://github.com/ever-works/directory-web-template/pull/1328) adds Work SI and custom public visitor connections to the chat plugin and `apps/web`, including credential-free messages and validated directory previews.
-
-- [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) [#1328](https://github.com/ever-works/directory-web-template/pull/1328) adds header search and commands, configurable sidebars and corner launchers, full-page chat, and a canvas for public directory results and item pages in `apps/web`. The plugin retains all legacy position names. See the [operator guide](features/ai-chat.md).
+- [Directory chat](spec/023-ai-chat/): Add anonymous Work SI and custom connections with validated previews ([#1328](https://github.com/ever-works/directory-web-template/pull/1328)).
+- [Chat placement](spec/023-ai-chat/): Add [header commands, sidebars, corner launchers and chat pages](features/ai-chat.md) while retaining legacy settings (#1328).
+- [Agent access](spec/062-agent-access-seo/): Share the optional public release across chat citations, previews, summaries and read-only tools (#1328).
 
 ## 2026-12-14
 
@@ -17695,7 +17695,3 @@ speed-insights}` showcase pages), and
 2. Keep entries in a stable bullet style (`- area: summary`).
 3. If the change implements or amends a spec, link the spec folder.
 4. If the change has a PR, mention the PR number in parentheses.
-
-## 2026-12-15 — Hosted directory releases
-
-- [Directory chat](spec/023-ai-chat/) and [agent access](spec/062-agent-access-seo/) (#1328) share an optional public release for answer citations, local previews, summaries and read-only tools. Local directories need no configuration change.

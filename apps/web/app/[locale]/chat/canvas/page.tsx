@@ -17,7 +17,7 @@ export default async function CanvasPage({ params }: { params: Promise<{ locale:
 		.map(({ slug, name, description }) => ({
 			slug,
 			name,
-			tagline: description?.slice(0, 360)
+			tagline: typeof description === 'string' ? description.slice(0, 360) : undefined
 		}));
 	return <CanvasItems items={suggestions} />;
 }

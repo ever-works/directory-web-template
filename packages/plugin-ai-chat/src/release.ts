@@ -129,7 +129,9 @@ export function readHostedReply(value: unknown, manifest: PublicManifest) {
 		!text(value['answer'], 32000) ||
 		value['work_si_release'] !== manifest.work_si_release ||
 		!Array.isArray(value['claims']) ||
-		value['claims'].length > 20
+		value['claims'].length > 20 ||
+		(value['claims'].length === 0 &&
+			value['answer'] !== 'The published directory does not have enough evidence to answer this question.')
 	)
 		throw new Error('Invalid release answer');
 	const sources = value['claims'].map((claim: unknown) => {

@@ -61,7 +61,19 @@ describe('public release boundaries', () => {
 			readHostedReply({ ...reply, canvas: { type: 'page', path: '/item/foreign' } }, manifest).canvas,
 			undefined
 		);
-		assert.equal(readHostedReply({ ...reply, claims: [], canvas }, manifest).canvas, undefined);
+		assert.throws(() => readHostedReply({ ...reply, claims: [], canvas }, manifest));
+		assert.equal(
+			readHostedReply(
+				{
+					...reply,
+					answer: 'The published directory does not have enough evidence to answer this question.',
+					claims: [],
+					canvas
+				},
+				manifest
+			).canvas,
+			undefined
+		);
 		assert.throws(() => readHostedReply(answer, other));
 		for (const bad of [{ source: 'other' }, { digest: '0'.repeat(64) }, { path: '//outside.example' }]) {
 			assert.throws(() => readHostedReply({ ...reply, claims: [{ ...claim, ...bad }] }, manifest));

@@ -64,7 +64,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
 							<div key={index} className="break-words">
 								<p className="whitespace-pre-wrap">{answer}</p>
 								{!!sources?.length && (
-									<ol className="mt-2 list-decimal space-y-1 ps-5">
+									<ol className="mt-2 flex list-decimal flex-col gap-1 ps-5">
 										{sources.map(({ slug, title }) => (
 											<li key={slug}>
 												<Link
