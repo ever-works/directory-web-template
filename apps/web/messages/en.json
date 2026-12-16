@@ -4748,6 +4748,16 @@
 		"NEXT_POST": "Next post"
 	},
 	"ai_chat": {
+		"SEARCH": "Search",
+		"SEARCH_COMMANDS": "Search the directory or run a command…",
+		"ASK": "Ask “{query}”",
+		"FULL_PAGE": "Full-page chat",
+		"CANVAS": "Chat with canvas",
+		"SEARCHING": "Searching…",
+		"NO_RESULTS": "No matching items",
+		"OPEN_ITEM": "Open item page",
+		"RESULTS": "Directory results",
+		"CANVAS_HINT": "Ask for a list of items or ask to open an item here.",
 		"LAUNCHER_LABEL": "Open chat",
 		"LAUNCHER_CLOSE_LABEL": "Close chat",
 		"TITLE": "Ask anything",

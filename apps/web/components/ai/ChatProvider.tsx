@@ -1,9 +1,14 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
-import { useChat, type UseChatHelpers } from '@ai-sdk/react';
+import type { PublicPins } from '@ever-works/plugin-ai-chat/release';
+
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useChatMemory } from './ChatMemory';
+import { Chat, useChat, type UseChatHelpers } from '@ai-sdk/react';
+import { createVisitorTransport } from '@ever-works/plugin-ai-chat/visitor';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { AuthenticatedScenario } from '@ever-works/plugin-ai-chat';
+import type { ChatRequest } from './ChatLauncher';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { AnalyticsEvent } from '@/lib/analytics/types';
 
@@ -21,9 +26,12 @@ import { AnalyticsEvent } from '@/lib/analytics/types';
 export interface AiChatProviderProps {
 	scenario: AuthenticatedScenario;
 	locale: string;
+	endpoint?: string;
+	pins?: PublicPins;
 	isAuthenticated: boolean;
 	conversationId?: string;
-	currentPageUrl?: string | null;
+	sessionKey?: string;
+	request?: ChatRequest;
 	children: ReactNode;
 }
 
@@ -32,6 +40,11 @@ export interface AiChatContextValue {
 	locale: string;
 	isAuthenticated: boolean;
 	chat: UseChatHelpers<UIMessage>;
+	hosted: boolean;
+	resetPreview?: (expected: string) => void;
+	draft: string;
+	setDraft: (value: string) => void;
+	request?: ChatRequest;
 }
 
 const AiChatContext = createContext<AiChatContextValue | null>(null);
@@ -39,42 +52,70 @@ const AiChatContext = createContext<AiChatContextValue | null>(null);
 export function AiChatProvider({
 	scenario,
 	locale,
+	endpoint,
+	pins,
 	isAuthenticated,
 	conversationId,
-	currentPageUrl,
+	sessionKey,
+	request,
 	children
 }: AiChatProviderProps) {
 	const { track } = useAnalytics();
-
-	// `DefaultChatTransport` is stable across renders; building it inside
-	// `useMemo` avoids reconfiguring the underlying fetcher when the parent
-	// re-renders with the same scenario/locale.
-	const transport = useMemo(
-		() =>
-			new DefaultChatTransport({
-				api: '/api/chat',
-				body: {
-					scenario,
-					locale,
-					conversationId,
-					currentPageUrl: currentPageUrl ?? null
-				}
-			}),
-		[scenario, locale, conversationId, currentPageUrl]
-	);
-
-	const onToolCall = useCallback(
-		({ toolCall }: { toolCall: { toolName: string } }) => {
-			track(AnalyticsEvent.AI_CHAT_TOOL_CALLED, { scenario, tool: toolCall.toolName });
-		},
-		[track, scenario]
-	);
-
-	const chat = useChat<UIMessage>({ transport, onToolCall });
+	const memory = useChatMemory();
+	const [session] = useState(() => {
+		if (sessionKey && memory?.session?.key === sessionKey) return memory.session;
+		const invalidate = () => {
+			instance.messages = instance.messages.slice(-1).filter((message) => message.role === 'user');
+		};
+		const transport = endpoint
+			? createVisitorTransport(endpoint, locale, pins, invalidate)
+			: new DefaultChatTransport<UIMessage>({
+					api: '/api/chat',
+					body: () => ({
+						scenario,
+						locale,
+						conversationId,
+						currentPageUrl: window.location.origin + window.location.pathname
+					})
+				});
+		const instance = new Chat<UIMessage>({
+			transport,
+			onToolCall: ({ toolCall }) => {
+				track(AnalyticsEvent.AI_CHAT_TOOL_CALLED, { scenario, tool: toolCall.toolName });
+			}
+		});
+		return {
+			key: sessionKey ?? '',
+			chat: instance,
+			draft: '',
+			...('resetPreview' in transport && { resetPreview: transport.resetPreview })
+		};
+	});
+	const chat = useChat<UIMessage>({ chat: session.chat });
+	const [draft, setDraft] = useState(session.draft);
+	useEffect(() => {
+		if (!memory || !sessionKey) return;
+		if (memory.session && memory.session !== session) void memory.session.chat.stop();
+		memory.session = session;
+		session.draft = draft;
+	}, [memory, sessionKey, session, draft]);
+	useEffect(() => {
+		if (request?.draft) setDraft(request.draft);
+	}, [request]);
 
 	const value = useMemo<AiChatContextValue>(
-		() => ({ scenario, locale, isAuthenticated, chat }),
-		[scenario, locale, isAuthenticated, chat]
+		() => ({
+			scenario,
+			locale,
+			isAuthenticated,
+			chat,
+			draft,
+			setDraft,
+			request,
+			hosted: !!pins,
+			resetPreview: session.resetPreview
+		}),
+		[scenario, locale, isAuthenticated, chat, draft, request, pins, session.resetPreview]
 	);
 
 	return <AiChatContext.Provider value={value}>{children}</AiChatContext.Provider>;

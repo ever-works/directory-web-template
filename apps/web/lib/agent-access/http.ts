@@ -23,7 +23,10 @@ export function agentJson(
 		status: init.status ?? 200,
 		headers: {
 			'Content-Type': init.contentType ?? 'application/json; charset=utf-8',
-			'Cache-Control': init.cacheControl ?? AGENT_CACHE_CONTROL,
+			'Cache-Control':
+				process.env.WORK_SI_SERVICE_ORIGIN || process.env.WORK_SI_DIRECTORY_ORIGIN
+					? 'no-store'
+					: (init.cacheControl ?? AGENT_CACHE_CONTROL),
 			...AGENT_CORS_HEADERS
 		}
 	});

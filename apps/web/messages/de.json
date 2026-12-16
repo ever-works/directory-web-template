@@ -4154,6 +4154,16 @@
 		"NEXT_POST": "Nächster Beitrag"
 	},
 	"ai_chat": {
+		"SEARCH": "Suche",
+		"SEARCH_COMMANDS": "Verzeichnis durchsuchen oder Befehl ausführen…",
+		"ASK": "„{query}“ fragen",
+		"FULL_PAGE": "Ganzseitiger Chat",
+		"CANVAS": "Chat mit Arbeitsfläche",
+		"SEARCHING": "Suche läuft…",
+		"NO_RESULTS": "Keine Treffer",
+		"OPEN_ITEM": "Eintrag öffnen",
+		"RESULTS": "Suchergebnisse",
+		"CANVAS_HINT": "Fragen Sie nach einer Liste oder lassen Sie hier einen Eintrag öffnen.",
 		"LAUNCHER_LABEL": "Chat öffnen",
 		"LAUNCHER_CLOSE_LABEL": "Chat schließen",
 		"TITLE": "Frag mich alles",

@@ -1,4 +1,7 @@
 import 'server-only';
+import { fetchManifest } from '@ever-works/plugin-ai-chat/release';
+import { releaseDataset } from '@ever-works/plugin-ai-chat/discovery';
+import { directoryPins } from './hosted';
 
 /**
  * Loads the Agent Access dataset from the same content the pages render:
@@ -40,8 +43,8 @@ function settingOr<T>(read: () => T, fallback: T): T {
 function publicDataRepository(): string | null {
 	const tokenConfigured = Boolean(
 		process.env.GH_TOKEN?.trim() ||
-			process.env.GITHUB_TOKEN?.trim() ||
-			process.env.EVER_WORKS_SITE_GIT_TOKEN_URL?.trim()
+		process.env.GITHUB_TOKEN?.trim() ||
+		process.env.EVER_WORKS_SITE_GIT_TOKEN_URL?.trim()
 	);
 	return tokenConfigured ? null : process.env.DATA_REPOSITORY?.trim() || null;
 }
@@ -100,6 +103,8 @@ async function loadMarkdown(slug: string): Promise<string | null> {
 
 /** The directory's Agent Access dataset (memoised for a few seconds per process). */
 export async function loadAgentDataset(): Promise<AgentDataset> {
+	const pins = directoryPins();
+	if (pins) return releaseDataset(await fetchManifest(pins));
 	const now = Date.now();
 	if (!memo || now - memo.at > MEMO_TTL_MS) {
 		const promise = buildFromContent();

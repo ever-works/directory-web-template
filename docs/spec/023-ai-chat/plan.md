@@ -74,14 +74,14 @@ flowchart LR
 | -------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/plugin-ai-chat/` (new)                         | new package   | Components, tools, config schema, system prompts, agent runner                                                                                                                                                                                                                                                                                                                                                                                 |
 | `packages/plugin-ai-chat/package.json`                   | new           | `ai@^6`, `@ai-sdk/react@^3`, `@ai-sdk/openai-compatible@^2`, `zod`                                                                                                                                                                                                                                                                                                                                                                             |
-| `packages/plugin-ai-chat/src/components/*.tsx`           | new           | `ChatLauncher`, `ChatPanel`, `ChatHeroTakeover`, `ChatSidebar`, plus shared parts                                                                                                                                                                                                                                                                                                                                                              |
+| `apps/web/components/ai/*.tsx`           | new           | `ChatLauncher`, `ChatPanel`, `ChatCanvas` and shared conversation components                                                                                                                                                                                                                                                                                                                                                              |
 | `packages/plugin-ai-chat/src/tools/*.ts`                 | new           | `searchItems`, `getItemDetails`, `listCategories`, `listTags`, `mySubmissions`, `myFavourites`, `myProfile`, `navigate`. Each authenticated tool **wraps** an existing repo: `mySubmissions` → `ClientItemRepository.findByUser()` (rows in `items` with `submitted_by=userId, status='pending'`); `myFavourites` → new `favorite.repository.ts` reading the existing `favorites` table; `myProfile` → existing user / client-dashboard repos. |
 | `packages/plugin-ai-chat/src/agent.ts`                   | new           | `runAgent({ messages, scenario, session, locale, currentPageUrl })` → stream                                                                                                                                                                                                                                                                                                                                                                   |
 | `packages/plugin-ai-chat/src/config.ts`                  | new           | Zod schema for `AiChatConfig`; defaults; merging helper                                                                                                                                                                                                                                                                                                                                                                                        |
 | `packages/plugin-ai-chat/src/prompts/<locale>.ts`        | new           | System-prompt scaffolding (locale-aware); strings sourced via `next-intl`                                                                                                                                                                                                                                                                                                                                                                      |
 | `apps/web/app/api/chat/route.ts`                         | new           | Thin POST handler: session, rate-limit, validate, dispatch to plugin                                                                                                                                                                                                                                                                                                                                                                           |
 | `apps/web/app/[locale]/layout.tsx`                       | modify        | Mount `<ChatLauncher>` when `aiChat.enabled=true`; gated by config                                                                                                                                                                                                                                                                                                                                                                             |
-| `apps/web/app/[locale]/chat/page.tsx`                    | new (gated)   | Full-page chat surface — rendered only when `position` is `hero-takeover\|sidebar`                                                                                                                                                                                                                                                                                                                                                             |
+| `apps/web/app/[locale]/chat/page.tsx`                    | new (gated)   | Full-page chat and canvas, gated by the same server configuration as the launcher                                                                                                                                                                                                                                                                                                                                                             |
 | `apps/web/lib/config-manager.ts`                         | **no change** | Withdrawn. Originally proposed extending `AppConfig` with `aiChat?: AiChatConfig`, but importing the plugin's type into core violates Article I (core must not import from plugin packages). The chat config block is absorbed by `AppConfig.[key: string]: any`; the future layout-mount seam (T-006) calls `parseAiChatConfig(appConfig.aiChat)` from `@ever-works/plugin-ai-chat/config` and gets fully-typed config from there.            |
 | `apps/web/lib/db/schema.ts`                              | modify        | `chat_conversations`, `chat_messages` tables (opt-in)                                                                                                                                                                                                                                                                                                                                                                                          |
 | `apps/web/lib/repositories/chat.repository.ts`           | new           | Read / write conversation history; gated by `aiChat.persist`. Follows existing `*.repository.ts` naming.                                                                                                                                                                                                                                                                                                                                       |
@@ -100,33 +100,11 @@ flowchart LR
 | `docs/log.md`                                            | modify        | Dated entry referencing PR                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `docs/questions.md`                                      | modify        | Record open questions (default model, mutations, prompt location)                                                                                                                                                                                                                                                                                                                                                                              |
 
-## 4. Public API / Plugin Manifest
+## 4. Public API and application boundary
 
-```ts
-// packages/plugin-ai-chat/src/index.ts
-import { defineDirectoryPlugin } from '@ever-works/plugin-sdk';
-import { AiChatConfigSchema, type AiChatConfig } from './config';
+`packages/plugin-ai-chat/src/index.ts` exports `AiChatConfigSchema`, `parseAiChatConfig`, `CHAT_POSITIONS`, tool definitions and `runAgent`. The plugin owns no React surface. The web application supplies directory readers and session checks through the existing API route.
 
-export const plugin = defineDirectoryPlugin({
-	name: 'plugin-ai-chat',
-	version: '0.1.0',
-	templateRange: '>=0.1 <1.0',
-	capabilities: ['ai-chat', 'public-surface', 'authenticated-surface'],
-	config: AiChatConfigSchema,
-	slots: {
-		'layout.global.overlay': () => import('./components/ChatLauncher'),
-		'hero.takeover': () => import('./components/ChatHeroTakeover'),
-		'layout.sidebar.tab': () => import('./components/ChatSidebar')
-	}
-});
-
-export { runAgent } from './agent';
-export type { AiChatConfig };
-```
-
-Until Spec 002's plugin SDK lands, `defineDirectoryPlugin` is a
-type-only helper that exports a typed object — the runtime mount is
-done by `apps/web/app/[locale]/layout.tsx` reading the same manifest.
+`getChatPosition()` reads the operator configuration on the server. It returns a validated placement or `null`. The locale shell dynamically loads `ChatLauncher` and its panel for eligible directories. This keeps UI dependencies in the app and provider secrets out of client props. The same guard protects the dedicated pages.
 
 ## 5. Data Model Changes
 
@@ -180,15 +158,10 @@ keeps `db:migrate` deterministic).
 ## 6. UX & A11y Plan
 
 - **Components and slot locations.**
-    - `<ChatLauncher>` mounts in `layout.global.overlay` (rendered once
-      per public locale layout).
-    - `<ChatHeroTakeover>` is opt-in via slot in
-      `app/[locale]/(listing)/listing.tsx` and replaces the default hero.
-    - `<ChatSidebar>` mounts as a tab in `LayoutClassic`'s sidebar.
-- **Keyboard map.** Launcher: `Enter`/`Space` opens. Panel:
-  `Esc` closes and returns focus to launcher; `Tab` cycles
-  _input → send → messages → close_; `Shift+Enter` newline;
-  `Enter` sends. Hero-takeover: focus starts in the single-line input.
+    - The locale layout resolves the operator setting on the server. One client-side `ChatLauncher` owns the rail, dialog and dedicated views.
+    - The canvas uses the existing public item page and the chat tool result list. It keeps page content out of the conversation payload.
+    - `hero-takeover` keeps its previous floating fallback.
+- **Keyboard map.** Ctrl+K or Cmd+K opens header search. Arrows select a result or command. Enter runs it. Escape dismisses the active dialog. Enter submits a chat message and Shift+Enter adds a line break.
 - **Localisation.** New keys (one line each) under `AI_CHAT_*` in
   `apps/web/messages/<locale>.json`:
     - `AI_CHAT_LAUNCHER_LABEL`, `AI_CHAT_TITLE`, `AI_CHAT_PLACEHOLDER`,
@@ -363,3 +336,15 @@ Recorded in [`docs/questions.md`](../../questions.md):
   Spec 003 (Auth Providers), Spec 005 (Internationalisation),
   Spec 016 (Typed Analytics Events), Spec 018 (Performance Budget).
 - Vercel AI SDK: <https://ai-sdk.dev/docs>.
+
+## Placement extension and Constitution Check (2026-12-15)
+
+Reuse the plugin schema, server gate, existing public listing endpoint, locale router, HeroUI, react-hotkeys-hook and the lazy chat transport. Keep page-level configuration serializable, provider credentials server-side, and production layout rendering independent of request cookies. The directory shell owns responsive layout, the chat provider owns ephemeral conversation state, and structured tools supply the canvas. No additional services, storage, paid tests or production dependencies. Check legacy aliases, disabled routes, keyboard navigation, page preview safety, and desktop/mobile geometry with unit and browser tests.
+
+## Public connections and Constitution Check (2026-12-15)
+
+Extend the chat plugin configuration and implement the existing AI SDK transport interface. Pass only the validated public endpoint and placement to the browser. Preserve the lazy panel, existing locale routing, anonymous visitor experience and memory-only conversation. Public requests run only in the browser with credentials omitted, redirects blocked and no referrer. The native API refuses external mode before account lookup or provider dispatch. Only validated directory item slugs enter the existing canvas router. Exercise the contract with fixture responses and browser interception. No new runtime dependencies, persistence, infrastructure or secrets are required.
+
+## Hosted release plan and Constitution Check
+
+Keep release validation in the chat plugin and use the existing read-only agent protocol. Server requests use only two deployment-pinned HTTPS origins and a fixed manifest path. No URL from site content, request headers, messages or model output chooses a server destination. Require a fresh release before and after each question. Verify claims against current source digests, reconstruct links from slugs, and populate previews from the same public entries. No new runtime package, database, account, provider key, telemetry or paid request is needed. Keep local site and custom service behavior when hosting is off. Never embed a hosted record in a static build that cannot observe withdrawal.

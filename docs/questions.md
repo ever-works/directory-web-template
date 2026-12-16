@@ -1511,3 +1511,7 @@ confirm, override, or refine.
 3. Always include a **Default**; never block on a question.
 4. Append a line to [`log.md`](log.md):
    `YYYY-MM-DD questions: added Q-NNN — short summary`.
+
+## Hosted directory release
+
+[DEFAULT] Use live, anonymous publication metadata only when the operator pins both service and directory origins. A static host without a request-time handler may advertise the directory address but must not freeze a revocable listing in its summary.

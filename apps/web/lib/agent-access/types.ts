@@ -46,6 +46,7 @@ export interface DirectoryCounts {
 }
 
 export interface DirectoryInfo {
+	work_si_release?: string;
 	version: typeof AGENT_ACCESS_VERSION;
 	name: string;
 	description: string;

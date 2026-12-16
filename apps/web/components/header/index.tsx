@@ -1,5 +1,8 @@
 'use client';
 
+import dynamic from 'next/dynamic';
+import { useHotkeys } from 'react-hotkeys-hook';
+import { MessageCircle, Search } from 'lucide-react';
 import { useConfig } from '@/app/[locale]/config';
 import {
 	Navbar,
@@ -12,7 +15,7 @@ import {
 } from '@heroui/react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link, usePathname } from '@/i18n/navigation';
-import { useMemo, useCallback, useState, useRef } from 'react';
+import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import { useCurrentUser } from '@/hooks/use-current-user';
 import { LayoutSwitcher } from '../layout-switcher';
 import { NavigationControls } from '../navigation-controls';
@@ -165,7 +168,7 @@ const STYLES = {
 		'text-theme-primary dark:text-theme-primary pb-2.5 font-medium relative after:content-[""] after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:w-1 after:h-1 after:bg-theme-primary after:rounded-full',
 	linkInactive: 'text-gray-700 dark:text-gray-300 hover:text-theme-primary',
 	rightSection:
-		'flex items-center gap-1 sm:gap-2 md:gap-2 pl-8 py-1 relative lg:before:content-[""] lg:before:absolute lg:before:left-0 lg:before:h-[20px] lg:before:w-px lg:before:bg-gray-200 dark:lg:before:bg-gray-700',
+		'flex items-center gap-1 sm:gap-2 md:gap-2 pl-3 py-1 relative lg:before:content-[""] lg:before:absolute lg:before:left-0 lg:before:h-[20px] lg:before:w-px lg:before:bg-gray-200 dark:lg:before:bg-gray-700',
 	mobileMenu: 'mt-6 flex flex-col gap-2 px-4 pb-6',
 	mobileMenuItem:
 		'text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors duration-200',
@@ -191,7 +194,57 @@ function HeaderNavSkeleton() {
 	);
 }
 
-export default function Header() {
+const CommandPalette = dynamic(() => import('./command-palette'), { ssr: false });
+
+interface HeaderProps {
+	onChat?: (draft?: string) => void;
+	showChatButton?: boolean;
+}
+
+export default function Header({ onChat, showChatButton }: HeaderProps) {
+	const [searchOpen, setSearchOpen] = useState(false);
+	// The HTML is usable before hydration. Avoid accepting clicks until the handlers are attached.
+	const [interactive, setInteractive] = useState(false);
+	useEffect(() => setInteractive(true), []);
+	const tChat = useTranslations('ai_chat');
+	useHotkeys('mod+k', () => setSearchOpen(true), { preventDefault: true, enableOnFormTags: true });
+	const searchButtons = (
+		<>
+			<NavbarItem>
+				<button
+					type="button"
+					onClick={() => setSearchOpen(true)}
+					aria-label={tChat('SEARCH')}
+					disabled={!interactive}
+					aria-expanded={searchOpen}
+					aria-haspopup="dialog"
+					aria-keyshortcuts="Control+k Meta+k"
+					data-testid="directory-search"
+					className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-lg border border-default-200 bg-default-50 px-2 text-sm text-default-600 hover:bg-default-100 focus-visible:ring-2 focus-visible:ring-primary"
+				>
+					<Search size={17} aria-hidden />
+					<span className="hidden xl:inline">{tChat('SEARCH')}</span>
+					<kbd aria-hidden className="hidden text-xs text-default-500 2xl:inline">
+						Ctrl / ⌘ K
+					</kbd>
+				</button>
+			</NavbarItem>
+			{showChatButton && onChat && (
+				<NavbarItem>
+					<button
+						type="button"
+						className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-primary"
+						onClick={() => onChat()}
+						aria-label={tChat('LAUNCHER_LABEL')}
+						disabled={!interactive}
+						data-testid="directory-open-chat"
+					>
+						<MessageCircle size={18} aria-hidden />
+					</button>
+				</NavbarItem>
+			)}
+		</>
+	);
 	const [_isMenuOpen, setIsMenuOpen] = useState(false);
 	const { user } = useCurrentUser();
 	const { features } = useFeatureFlagsWithSimulation();
@@ -412,139 +465,143 @@ export default function Header() {
 		[navigationItems, renderNavigationItem, headerSettings.moreEnabled]
 	);
 
-	const renderRightSection = useCallback(
-		() => (
-			<NavbarContent justify="end" className={STYLES.rightSection}>
-				{headerSettings.settingsEnabled && (
-					<NavbarItem className={STYLES.largeUp}>
-						<SettingsButton />
-					</NavbarItem>
-				)}
+	const renderRightSection = () => (
+		<NavbarContent justify="end" className={STYLES.rightSection}>
+			{searchButtons}
+			{headerSettings.settingsEnabled && (
 				<NavbarItem className={STYLES.largeUp}>
-					<NavigationControls />
+					<SettingsButton />
 				</NavbarItem>
-				<NavbarItem className={STYLES.largeUp}>
-					<NotificationBell />
-				</NavbarItem>
-				<NavbarItem>
-					<div className="scale-90 sm:scale-95 md:scale-100 lg:scale-105 xl:scale-110 transition-transform duration-200">
-						<ProfileButton />
-					</div>
-				</NavbarItem>
-			</NavbarContent>
-		),
-		[headerSettings.settingsEnabled]
+			)}
+			<NavbarItem className={STYLES.largeUp}>
+				<NavigationControls />
+			</NavbarItem>
+			<NavbarItem className={STYLES.largeUp}>
+				<NotificationBell />
+			</NavbarItem>
+			<NavbarItem>
+				<div className="scale-90 sm:scale-95 md:scale-100 lg:scale-105 xl:scale-110 transition-transform duration-200">
+					<ProfileButton />
+				</div>
+			</NavbarItem>
+		</NavbarContent>
 	);
 
 	const _containerWidth = useContainerWidth();
 
 	return (
-		<Navbar maxWidth="full" className={STYLES.navbar} disableAnimation isBordered>
-			<Container maxWidth="7xl" padding="default" useGlobalWidth className={STYLES.container}>
-				{/* Mobile: Toggle (Left) */}
-				<NavbarContent className="lg:hidden" justify="start">
-					<NavbarMenuToggle />
-				</NavbarContent>
+		<>
+			<Navbar maxWidth="full" className={STYLES.navbar} disableAnimation isBordered>
+				<Container maxWidth="7xl" padding="default" useGlobalWidth className={STYLES.container}>
+					{/* Mobile: Toggle (Left) */}
+					<NavbarContent className="lg:hidden !grow-0" justify="start">
+						<NavbarMenuToggle />
+					</NavbarContent>
 
-				{/* Mobile: Brand (Center) */}
-				<NavbarContent className="lg:hidden pr-3" justify="center">
-					{renderBrand()}
-				</NavbarContent>
+					{/* Mobile: Brand (Center) */}
+					<NavbarContent className="lg:hidden min-w-0 overflow-hidden" justify="center">
+						{renderBrand()}
+					</NavbarContent>
 
-				{/* Desktop: Three-column flex layout */}
-				<div className="hidden lg:flex w-full flex-row items-center justify-between">
-					{/* Left: Logo (Brand) */}
-					<div className="shrink-0 flex items-center min-w-0">{renderBrand()}</div>
+					{/* Desktop: Three-column flex layout */}
+					<div className="hidden lg:flex w-full flex-row items-center justify-between">
+						{/* Left: Logo (Brand) */}
+						<div className="shrink-0 flex items-center min-w-0">{renderBrand()}</div>
 
-					{/* Center: Navigation Links with gap */}
-					<div className="flex flex-1 justify-start min-w-0 gap-6 pl-16">
-						{isNavigationLoading ? <HeaderNavSkeleton /> : renderNavigationItems()}
+						{/* Center: Navigation Links with gap */}
+						<div className="flex flex-1 justify-start min-w-0 gap-3 px-3 xl:gap-5 xl:px-6 overflow-x-auto">
+							{isNavigationLoading ? <HeaderNavSkeleton /> : renderNavigationItems()}
+						</div>
+
+						{/* Right: Profile, Settings, etc. */}
+						<div className="shrink-0 flex items-center min-w-0 justify-end">{renderRightSection()}</div>
 					</div>
 
-					{/* Right: Profile, Settings, etc. */}
-					<div className="shrink-0 flex items-center min-w-0 justify-end">{renderRightSection()}</div>
-				</div>
+					{/* Mobile: Right Section */}
+					<NavbarContent className="lg:hidden gap-1" justify="end">
+						{searchButtons}
+						<NavbarItem>
+							<NotificationBell />
+						</NavbarItem>
+						<NavbarItem>
+							<div className="scale-90 transition-transform duration-200">
+								<ProfileButton />
+							</div>
+						</NavbarItem>
+					</NavbarContent>
+				</Container>
 
-				{/* Mobile: Right Section */}
-				<NavbarContent className="lg:hidden" justify="end">
-					<NavbarItem>
-						<NotificationBell />
-					</NavbarItem>
-					<NavbarItem>
-						<div className="scale-90 transition-transform duration-200">
-							<ProfileButton />
-						</div>
-					</NavbarItem>
-				</NavbarContent>
-			</Container>
+				<NavbarMenu>
+					<div className={STYLES.mobileMenu}>
+						{navigationItems.map((item) => {
+							const linkClasses = item.isExternal
+								? `${STYLES.linkBase} ${STYLES.linkInactive} ${STYLES.mobileLink}`
+								: `${getLinkClasses(item.href)} ${STYLES.mobileLink}`;
 
-			<NavbarMenu>
-				<div className={STYLES.mobileMenu}>
-					{navigationItems.map((item) => {
-						const linkClasses = item.isExternal
-							? `${STYLES.linkBase} ${STYLES.linkInactive} ${STYLES.mobileLink}`
-							: `${getLinkClasses(item.href)} ${STYLES.mobileLink}`;
+							if (item.isExternal) {
+								return (
+									<NavbarMenuItem key={item.key} className={STYLES.mobileMenuItem}>
+										<a
+											href={item.href}
+											target="_blank"
+											rel="noopener noreferrer"
+											className={linkClasses}
+											onClick={() => setIsMenuOpen(false)}
+										>
+											{item.label}
+										</a>
+									</NavbarMenuItem>
+								);
+							}
 
-						if (item.isExternal) {
 							return (
 								<NavbarMenuItem key={item.key} className={STYLES.mobileMenuItem}>
-									<a
-										href={item.href}
-										target="_blank"
-										rel="noopener noreferrer"
+									<Link
 										className={linkClasses}
+										href={item.href}
 										onClick={() => setIsMenuOpen(false)}
+										{...(isActiveLink(item.href) && { 'aria-current': 'page' })}
 									>
 										{item.label}
-									</a>
+									</Link>
 								</NavbarMenuItem>
 							);
-						}
+						})}
 
-						return (
-							<NavbarMenuItem key={item.key} className={STYLES.mobileMenuItem}>
-								<Link
-									className={linkClasses}
-									href={item.href}
-									onClick={() => setIsMenuOpen(false)}
-									{...(isActiveLink(item.href) && { 'aria-current': 'page' })}
-								>
-									{item.label}
-								</Link>
+						{headerSettings.moreEnabled && (
+							<NavbarMenuItem className={STYLES.mobileMenuItem}>
+								<MoreMenu inline onItemClick={() => setIsMenuOpen(false)} />
 							</NavbarMenuItem>
-						);
-					})}
-
-					{headerSettings.moreEnabled && (
-						<NavbarMenuItem className={STYLES.mobileMenuItem}>
-							<MoreMenu inline onItemClick={() => setIsMenuOpen(false)} />
-						</NavbarMenuItem>
-					)}
-
-					{headerSettings.settingsEnabled && (
-						<NavbarMenuItem className={STYLES.mobileMenuItem}>
-							<SettingsButton />
-						</NavbarMenuItem>
-					)}
-
-					<div className={STYLES.mobileControls}>
-						{headerSettings.layoutEnabled && isDemo && (
-							<div className="py-2 flex justify-center">
-								<div className="scale-90 sm:scale-95 md:scale-100 transition-transform duration-200">
-									<LayoutSwitcher inline />
-								</div>
-							</div>
 						)}
 
-						<div className={`py-2 flex justify-center ${STYLES.mobileOnly}`}>
-							<div className="scale-90 sm:scale-95 md:scale-100 transition-transform duration-200">
-								<NavigationControls />
+						{headerSettings.settingsEnabled && (
+							<NavbarMenuItem className={STYLES.mobileMenuItem}>
+								<SettingsButton />
+							</NavbarMenuItem>
+						)}
+
+						<div className={STYLES.mobileControls}>
+							{headerSettings.layoutEnabled && isDemo && (
+								<div className="py-2 flex justify-center">
+									<div className="scale-90 sm:scale-95 md:scale-100 transition-transform duration-200">
+										<LayoutSwitcher inline />
+									</div>
+								</div>
+							)}
+
+							<div className={`py-2 flex justify-center ${STYLES.mobileOnly}`}>
+								<div className="scale-90 sm:scale-95 md:scale-100 transition-transform duration-200">
+									<NavigationControls />
+								</div>
 							</div>
 						</div>
 					</div>
-				</div>
-			</NavbarMenu>
-		</Navbar>
+				</NavbarMenu>
+			</Navbar>
+			{searchOpen && (
+				<CommandPalette onClose={() => setSearchOpen(false)} onChat={onChat} navigation={navigationItems} />
+			)}
+		</>
 	);
 }
 
