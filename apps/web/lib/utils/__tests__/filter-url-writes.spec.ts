@@ -574,7 +574,7 @@ describe('filter URL sync wiring', () => {
 		assert.ok(web('lib/tag-listing-page.ts').includes('sortItems(filtered, first(query.sort) || defaultSort)'));
 		for (const page of ['app/[locale]/tags/[tag]/page.tsx', 'app/[locale]/(listing)/tags/[...tag]/page.tsx']) {
 			const src = web(page);
-			assert.match(src, /tagListingPage\( ?\w+, sp, [\w.]+, getListingDefaultSort\(\) ?\)/, page);
+			assert.match(src, /tagListingPage\( ?\w+, sp, [\w.]+, getListingDefaultSort\(\), await listingLocation\(sp\) ?\)/, page);
 			assert.ok(!src.includes('function sortItems('), page);
 		}
 	});

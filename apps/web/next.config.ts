@@ -156,7 +156,7 @@ const nextConfig: NextConfig = {
 		const categoryFilters = ['q', 'sort', 'tags'].map(query);
 		// What `tags/[tag]/page.tsx` reads from the query string (Spec 020); `/tags/<tag>/<n>` is not
 		// matched (one segment only) and keeps reaching `(listing)/tags/[...tag]`.
-		const tagFilters = ['q', 'sort', 'categories'].map(query);
+		const tagFilters = ['q', 'sort', 'categories', 'city', 'country', 'near_lat', 'near_lng', 'radius'].map(query);
 		const cachedListings = [
 			{ source: `/:locale(${localeGroup})`, missing: discoverFilters, destination: '/:locale/discover/1/cached' },
 			{ source: `/:locale(${localeGroup})/discover`, missing: discoverFilters, destination: '/:locale/discover/1/cached' },

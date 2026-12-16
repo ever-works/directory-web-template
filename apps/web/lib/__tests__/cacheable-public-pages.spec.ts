@@ -66,7 +66,7 @@ describe('cacheable public pages (spec 061)', () => {
 		assert.ok(config.includes("const discoverFilters = ['q', 'sort', 'tags', 'categories'].map(query);"));
 		assert.ok(config.includes("const categoryFilters = ['q', 'sort', 'tags'].map(query);"));
 		assert.ok(config.includes("destination: '/:locale/tags/:tag/cached'"));
-		assert.ok(config.includes("const tagFilters = ['q', 'sort', 'categories'].map(query);"));
+		assert.ok(config.includes("const tagFilters = ['q', 'sort', 'categories', 'city', 'country', 'near_lat', 'near_lng', 'radius'].map(query);"));
 		// Every cached rule must be conditioned on the filter parameters being absent.
 		const rules = config.slice(config.indexOf('const cachedListings = ['), config.indexOf('return [ ...mdMirrors'));
 		const destinations = rules.match(/destination: '[^']+'/g) ?? [];
