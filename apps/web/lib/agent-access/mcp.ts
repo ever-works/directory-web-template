@@ -183,7 +183,9 @@ function rpcError(id: JsonRpcId, code: number, message: string, status = 200): R
 
 /** A JSON object, or `{}` for anything else (missing params / arguments). */
 function asObject(value: unknown): Record<string, unknown> {
-	return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+	return value !== null && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
 }
 
 /** The protocol version the server answers with for a client's requested one. */
@@ -344,7 +346,12 @@ export async function handleMcpRequest(request: Request, loadDataset: () => Prom
 		return rpcError(null, JSON_RPC_ERRORS.INVALID_REQUEST, 'Invalid request: "jsonrpc" must be "2.0"', 400);
 	}
 	if ('id' in rpc && rpc.id !== null && typeof rpc.id !== 'string' && typeof rpc.id !== 'number') {
-		return rpcError(null, JSON_RPC_ERRORS.INVALID_REQUEST, 'Invalid request: "id" must be a string, a number or null', 400);
+		return rpcError(
+			null,
+			JSON_RPC_ERRORS.INVALID_REQUEST,
+			'Invalid request: "id" must be a string, a number or null',
+			400
+		);
 	}
 	const hasId = typeof rpc.id === 'string' || typeof rpc.id === 'number';
 	const id: JsonRpcId = hasId ? (rpc.id as string | number) : null;
@@ -390,7 +397,12 @@ export async function handleMcpRequest(request: Request, loadDataset: () => Prom
 				}
 				const dataset = await loadDataset();
 				try {
-					const result = await callTool(name as McpToolName, params.arguments, dataset);
+					const output = await callTool(name as McpToolName, params.arguments, dataset);
+					const release = dataset.info.work_si_release;
+					const result =
+						release && output && typeof output === 'object'
+							? { ...output, work_si_release: release }
+							: output;
 					return rpcResult(id, {
 						content: [{ type: 'text', text: JSON.stringify(result) }],
 						structuredContent: result

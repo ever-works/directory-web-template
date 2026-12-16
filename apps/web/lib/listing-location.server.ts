@@ -1,0 +1,35 @@
+import { getLocationIndexService } from '@/lib/services/location/location-index.service';
+import { parseRadiusSearchParams } from '@/lib/utils/location-search-params';
+import { getLocationEnabled } from '@/lib/utils/settings';
+import type { TagListingQuery, ListingLocation } from '@/lib/tag-listing-page';
+
+/** Resolve the same location the browser asks for, before counting or slicing a tag. */
+export async function listingLocation(query: TagListingQuery | URLSearchParams): Promise<ListingLocation | undefined> {
+	function read(key: 'near_lat' | 'near_lng' | 'radius' | 'city' | 'country') {
+		if (query instanceof URLSearchParams) return query.get(key);
+		const value = query[key];
+		return (Array.isArray(value) ? value[0] : value) ?? null;
+	}
+
+	const lat = read('near_lat');
+	const lng = read('near_lng');
+	const city = read('city');
+	const country = read('country');
+	if (!(lat && lng) && !city && !country) return;
+	if (!getLocationEnabled()) return;
+
+	const index = getLocationIndexService();
+	if (lat && lng) {
+		const parsed = parseRadiusSearchParams(lat, lng, read('radius'));
+		if (!parsed.ok) return { matches: new Set<string>() };
+		const { latitude, longitude, radiusKm } = parsed;
+		const hits = await index.queryByRadius({ latitude, longitude, radiusKm, includeRemote: false });
+		// The index returns nearest first. Keep that order across page boundaries.
+		return {
+			matches: new Set(hits.map((hit) => hit.itemSlug)),
+			distance: new Map(hits.map((hit) => [hit.itemSlug, hit.distanceKm ?? Infinity]))
+		};
+	}
+	const slugs = city ? await index.queryByCity(city) : await index.queryByCountry(country!);
+	return { matches: new Set(slugs) };
+}

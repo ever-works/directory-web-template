@@ -1,7 +1,7 @@
 import 'server-only';
-import dynamic from 'next/dynamic';
+import { directoryPins } from '@/lib/agent-access/hosted';
 import { cookies } from 'next/headers';
-import { parseAiChatConfig } from '@ever-works/plugin-ai-chat';
+import { CHAT_POSITIONS, parseAiChatConfig } from '@ever-works/plugin-ai-chat';
 import { configManager } from '@/lib/config-manager';
 import {
 	AI_CHAT_TEST_OVERRIDE_COOKIE,
@@ -10,34 +10,10 @@ import {
 	isAiChatTestOverrideCookie
 } from '@/lib/services/ai-chat-test-overrides';
 
-/**
- * Server-side mount point for the floating chat launcher. Drops in
- * at the top level of `app/[locale]/layout.tsx`. When the visitor's
- * `works.yml` does not enable `aiChat`, this returns `null` and no
- * chat-related JavaScript ships to the public bundle (AC-1 + AC-7).
- *
- * `aiChat.enabled` defaults to `true` in the plugin schema. The chat
- * still gracefully no-ops when `AI_CHAT_API_KEY` is missing — the
- * launcher won't mount, so a directory operator who hasn't provisioned
- * a provider key never ships a broken UI.
- *
- * When enabled, the launcher chunk is fetched lazily via
- * `next/dynamic`; the heavy panel bundle (`@ai-sdk/react`, message
- * components, etc.) is fetched on first chat-open by the launcher
- * itself.
- */
-
-const ChatLauncher = dynamic(() => import('./ChatLauncher').then((mod) => ({ default: mod.ChatLauncher })), {
-	loading: () => null
-});
-
 let missingApiKeyWarned = false;
 
-export interface AiChatMountProps {
-	locale: string;
-}
-
-export async function AiChatMount({ locale }: AiChatMountProps) {
+/** Shared by the directory shell and the guarded chat routes. */
+export async function getChatSurface() {
 	const appConfig = configManager.getConfig();
 	const parsed = parseAiChatConfig(appConfig.aiChat);
 	if (!parsed.ok) return null;
@@ -48,13 +24,32 @@ export async function AiChatMount({ locale }: AiChatMountProps) {
 	// production, so it is only read there; the visitor's auth state is resolved
 	// in the browser by the launcher.
 	let overrideActive = false;
+	let testPosition: string | undefined;
 	if (aiChatTestOverridesAllowed()) {
 		const cookieStore = await cookies();
 		overrideActive = isAiChatTestOverrideCookie(cookieStore.get(AI_CHAT_TEST_OVERRIDE_COOKIE)?.value);
+		if (overrideActive) testPosition = cookieStore.get('ai-chat-test-position')?.value;
 	}
 	const config = applyAiChatTestOverride(parsed.config, overrideActive);
 
-	if (!config.enabled) return null;
+	if (!config.enabled || testPosition === 'disabled') return null;
+
+	const position = CHAT_POSITIONS.find((option) => option === testPosition) ?? config.position;
+	if (config.connection !== 'template') {
+		if (!config.anonymous.enabled || !config.endpoint) return null;
+		if (config.connection === 'work-si') {
+			try {
+				const pins = directoryPins();
+				if (pins)
+					return config.endpoint === pins.service + '/api/work-si/ask'
+						? { position, endpoint: config.endpoint, pins }
+						: null;
+			} catch {
+				return null;
+			}
+		}
+		return { position, endpoint: config.endpoint };
+	}
 
 	// Silent fallback: chat is enabled by default in the schema, but if no
 	// provider key is set we skip the mount rather than showing a launcher
@@ -70,11 +65,5 @@ export async function AiChatMount({ locale }: AiChatMountProps) {
 		return null;
 	}
 
-	if (config.position !== 'floating') {
-		// hero-takeover / sidebar layouts are deferred (T-005d); fall back to
-		// the floating launcher so the chat is still reachable when an
-		// operator opts in early.
-	}
-
-	return <ChatLauncher scenario="browse" locale={locale} />;
+	return { position };
 }

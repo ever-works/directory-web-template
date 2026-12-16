@@ -20,6 +20,8 @@ import { LocationDistanceProvider } from '@/components/filters/context/location-
 import DecorativeBg from '@/components/shared/decorative-bg';
 import { ExportButton } from '@/components/shared/export-button';
 import { SponsorAdsProvider } from '@/components/sponsor-ads';
+import { listingGridTotal } from '@/lib/utils/listing-page-url';
+import type { ListingPageStyle } from '@/lib/utils/listing-page-href';
 
 type ListingProps = {
 	total: number;
@@ -33,6 +35,11 @@ type ListingProps = {
 	defaultView?: string;
 	/** Query string (without `?`) of a filtered listing rendered per request. */
 	search?: string;
+	/** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
+	initialCategory?: string | null;
+	initialTag?: string | null;
+	/** Where the route reads its page number (`'query'`: `/categories/<id>?page=<n>`). */
+	pageStyle?: ListingPageStyle;
 };
 
 const LAYOUT_STYLES = {
@@ -168,6 +175,10 @@ export default function GlobalsClient(props: ListingProps) {
 								<div className="mb-6 sm:mb-8 md:mb-10">
 									<ListingClient
 										{...props}
+										// A listing shipped whole pages through what the filter above
+										// left, not the catalogue (listingGridTotal). Every listing route
+										// slices on the server now, `/tags/<id>` included (Spec 020).
+										total={listingGridTotal(props.total, props.items.length, filteredItems.length)}
 										items={filteredItems}
 										// Was: `props.items.length`. Since Spec 020 ships only the
 										// current-page slice, that length is now ~12, which made
@@ -197,6 +208,8 @@ export default function GlobalsClient(props: ListingProps) {
 					categories={sortedCategories}
 					tags={sortedTags}
 					filteredAndSortedItems={filteredItems}
+					// Off while the items are in distance order, as in the HOME_ONE grid above.
+					enableSorting={listingConfig.enableSorting}
 					searchEnabled={props.searchEnabled}
 				/>
 			</div>

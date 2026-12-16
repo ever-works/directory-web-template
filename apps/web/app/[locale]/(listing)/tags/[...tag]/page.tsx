@@ -1,53 +1,22 @@
 import { Metadata } from "next";
 import { setRequestLocale } from 'next-intl/server';
-import { getCachedItemsByTag, type ItemData } from "@/lib/content";
-import { paginateMeta, PER_PAGE } from "@/lib/paginate";
+import { getCachedItemsByTag } from "@/lib/content";
+import { PER_PAGE } from "@/lib/paginate";
 import Listing from "../../listing";
-import { getTagsEnabled } from "@/lib/utils/settings";
+import { getTagsEnabled, getListingDefaultSort } from "@/lib/utils/settings";
+import { listingLocation } from "@/lib/listing-location.server";
+import { tagListingPage, type TagListingQuery } from "@/lib/tag-listing-page";
 import { notFound } from "next/navigation";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
 import { resolveAliasPage } from "@/lib/seo/paging";
 import { decodeSegment, findTagBySegment } from "@/lib/seo/route-segment";
-import { toTitleCase, filterItems } from "@/lib/utils";
+import { toTitleCase } from "@/lib/utils";
 import { toSearchString } from '@/lib/utils/search-string';
 
 // Enable ISR with 10 minutes revalidation
 // Using dynamicParams allows on-demand generation without build-time content errors
 export const revalidate = 600;
 export const dynamicParams = true;
-
-type SearchParams = {
-  q?: string;
-  sort?: string;
-  categories?: string;
-};
-
-function parseCsv(value: string | undefined): string[] {
-  if (!value) return [];
-  return value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function sortItems(items: ItemData[], sort?: string): ItemData[] {
-  if (!sort) return items;
-  const copy = items.slice();
-  switch (sort) {
-    case 'name':
-    case 'name-asc':
-      return copy.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
-    case 'name-desc':
-      return copy.sort((a, b) => (b.name ?? '').localeCompare(a.name ?? ''));
-    case 'recent':
-    case 'updated':
-      return copy.sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
-    case 'oldest':
-      return copy.sort((a, b) => (a.updatedAt?.getTime() ?? 0) - (b.updatedAt?.getTime() ?? 0));
-    default:
-      return items;
-  }
-}
 
 /**
  * What `/tags/<segments>` (two segments or more; one is tags/[tag]) names, or
@@ -117,7 +86,7 @@ export default async function TagListing({
   searchParams,
 }: {
   params: Promise<{ tag: string[]; locale: string }>;
-  searchParams: Promise<SearchParams>;
+  searchParams: Promise<TagListingQuery>;
 }) {
   const { tag: tagMeta, locale } = await params;
   // Sets the request locale for next-intl's server helpers, so they do not read it
@@ -136,15 +105,15 @@ export default async function TagListing({
   // tag. We layer additional URL filters (search, sort, extra categories) on
   // top, then slice for the current page. Same Spec 020 rule as the discover
   // route: never ship more than `PER_PAGE` items in the RSC payload.
+  // `/tags/<id>` builds its page 1 the same way (`tagListingPage`).
   const { items: allItems, categories, tags, tag } = listing;
-  const filtered = filterItems(allItems, {
-    searchTerm: sp.q,
-    selectedCategories: parseCsv(sp.categories),
-  });
-  const sorted = sortItems(filtered, sp.sort);
-  const total = sorted.length;
-  const { page, start } = paginateMeta(listing.page);
-  const pageItems = sorted.slice(start, start + PER_PAGE);
+  const { items: pageItems, total, page, start } = tagListingPage(
+    allItems,
+    sp,
+    listing.page,
+    getListingDefaultSort(),
+    await listingLocation(sp)
+  );
 
   return (
     <Listing
@@ -154,7 +123,7 @@ export default async function TagListing({
       start={start}
       page={page}
       total={total}
-      basePath={`/tags/${tag}`}
+      basePath={`/tags/${encodeURIComponent(tag)}`}
       initialTag={tag}
       search={toSearchString(sp)}
     />

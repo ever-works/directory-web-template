@@ -14,20 +14,23 @@ See [spec.md](./spec.md) for what and why, and [tasks.md](./tasks.md).
 |---|---|---|
 | `/`, `/<locale>`, `/discover`, `/discover/<n>` (no `q` / `sort` / `tags` / `categories`) | `app/[locale]/(listing)/discover/[page]/cached/page.tsx` | ISR |
 | the same with any of those parameters | `app/[locale]/(listing)/discover/[page]/page.tsx` | per request (unchanged) |
-| `/categories/<c>`, `?page=<n>` (no `q` / `sort` / `tags`) | `app/[locale]/cached-category/[category]/[page]/page.tsx` | ISR |
+| `/categories/<c>`, `?page=<n>` (no `q` / `sort` / `tags`) | `app/[locale]/categories/[category]/cached/[page]/page.tsx` | ISR |
 | the same with any of those parameters | `app/[locale]/categories/[category]/page.tsx` | per request (unchanged) |
 | `/items/<slug>` | `app/[locale]/items/[slug]/page.tsx` | ISR (`generateStaticParams` → `[]`) |
 | `/tags/<tag>` | `app/[locale]/tags/[tag]/page.tsx` | ISR (`generateStaticParams` → `[]`) |
-| `/<locale>/discover/<n>/cached`, `/<locale>/cached-category/...` requested directly | `proxy.ts` | 404 |
+| `/<locale>/discover/<n>/cached`, `/<locale>/categories/<c>/cached/<n>` requested directly | `proxy.ts` | 404 |
 
 The twins re-use the dynamic routes' components and metadata with empty
 `searchParams` (and `page` for categories). The rewrites are `missing`-conditioned
 entries in `next.config.ts` `rewrites()`, placed before the generic
 `/:path → /:path/discover/1` rule, and match only page numbers 1-999999 without a leading
 zero (others keep the dynamic routes' coercion). A rewrite that does not match leaves the request
-on the dynamic route, so a mistake costs speed, not correctness. `cached-category`
-sits outside `categories/` so that a category named `category` cannot resolve to
-`categories/category/[...categorie]`.
+on the dynamic route, so a mistake costs speed, not correctness. The category twin
+sat outside `categories/` (`cached-category/[category]/[page]`) so that a category named
+`category` could not resolve to `categories/category/[...categorie]`. Since Spec 020's
+category filter writes (#1327) it lives at `categories/[category]/cached/[page]`, under the
+layout that keeps the filter state when a filter edit moves the page to the dynamic route, and
+the rewrite skips a category whose id is `category` instead.
 
 ## Removing request-scoped reads from the shared tree
 

@@ -65,3 +65,7 @@ the schema fixes in `lib/seo/schema.ts`, `components/seo/collection-json-ld.tsx`
   UI string (`itemDetail.ALTERNATIVES_TO`) is in all 21 locales.
 - [x] **X — Modular Packages** — no package changes; `lib/agent-access/` (~1.2k lines with tests
   excluded) is self-contained and imports nothing from Next.js except in `server.ts` (Q-062e).
+
+## Hosted release plan and Constitution Check
+
+Keep release validation in the chat plugin and use the existing read-only agent protocol. Server requests use only two deployment-pinned HTTPS origins and a fixed manifest path. No URL from site content, request headers, messages or model output chooses a server destination. Require a fresh release before and after each question. Verify claims against current source digests, reconstruct links from slugs, and populate previews from the same public entries. No new runtime package, database, account, provider key, telemetry or paid request is needed. Keep local site and custom service behavior when hosting is off. Never embed a hosted record in a static build that cannot observe withdrawal.

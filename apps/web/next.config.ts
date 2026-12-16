@@ -141,8 +141,8 @@ const nextConfig: NextConfig = {
 			{ source: '/:staticSlug(about|help|pricing|privacy-policy|terms-of-service|cookies|faq).md', destination: `/${DEFAULT_LOCALE}/static-md/:staticSlug` }
 		];
 
-		// Spec 061 — cached listings. `discover/[page]` (which also renders the site root)
-		// and `categories/[category]` read `searchParams` for search / sort / filters, so
+		// Spec 061 — cached listings. `discover/[page]` (which also renders the site root),
+		// `categories/[category]` and `tags/[tag]` read `searchParams` for search / sort / filters, so
 		// they render on every request. The plain URLs that make up nearly all traffic,
 		// and all crawler traffic, carry none of those parameters: send them to cached
 		// (ISR) twins that render once and are then served from the cache. A URL with
@@ -152,7 +152,11 @@ const nextConfig: NextConfig = {
 		// Must come before the generic `/:path` rule below.
 		const query = (key: string) => ({ type: 'query' as const, key });
 		const discoverFilters = ['q', 'sort', 'tags', 'categories'].map(query);
+		// What `categories/[category]/page.tsx` reads from the query string besides `page` (Spec 020).
 		const categoryFilters = ['q', 'sort', 'tags'].map(query);
+		// What `tags/[tag]/page.tsx` reads from the query string (Spec 020); `/tags/<tag>/<n>` is not
+		// matched (one segment only) and keeps reaching `(listing)/tags/[...tag]`.
+		const tagFilters = ['q', 'sort', 'categories', 'city', 'country', 'near_lat', 'near_lng', 'radius'].map(query);
 		const cachedListings = [
 			{ source: `/:locale(${localeGroup})`, missing: discoverFilters, destination: '/:locale/discover/1/cached' },
 			{ source: `/:locale(${localeGroup})/discover`, missing: discoverFilters, destination: '/:locale/discover/1/cached' },
@@ -161,16 +165,27 @@ const nextConfig: NextConfig = {
 				missing: discoverFilters,
 				destination: '/:locale/discover/:page/cached'
 			},
+			// The category twin lives below `categories/[category]`, whose layout keeps the filter state
+			// across the switch to the dynamic route. Not a category whose id is `category`:
+			// `/categories/category/cached/<n>` belongs to the alias route `categories/category/[...categorie]`
+			// (a static segment wins), which would look up a category `cached`.
 			{
-				source: `/:locale(${localeGroup})/categories/:category`,
+				source: `/:locale(${localeGroup})/categories/:category((?!category$)[^/]+)`,
 				missing: [...categoryFilters, query('page')],
-				destination: '/:locale/cached-category/:category/1'
+				destination: '/:locale/categories/:category/cached/1'
 			},
 			{
-				source: `/:locale(${localeGroup})/categories/:category`,
+				source: `/:locale(${localeGroup})/categories/:category((?!category$)[^/]+)`,
 				has: [{ type: 'query' as const, key: 'page', value: '(?<page>[1-9]\\d{0,5})' }],
 				missing: categoryFilters,
-				destination: '/:locale/cached-category/:category/:page'
+				destination: '/:locale/categories/:category/cached/:page'
+			},
+			{
+				// Not a tag whose id is `tag`: `/tags/tag/cached` belongs to the alias route
+				// `tags/tag/[...tags]` (a static segment wins), which would look up a tag `cached`.
+				source: `/:locale(${localeGroup})/tags/:tag((?!tag$)[^/]+)`,
+				missing: tagFilters,
+				destination: '/:locale/tags/:tag/cached'
 			}
 		];
 

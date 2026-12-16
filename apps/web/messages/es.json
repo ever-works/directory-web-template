@@ -4143,6 +4143,16 @@
 		"NEXT_POST": "Artículo siguiente"
 	},
 	"ai_chat": {
+		"SEARCH": "Buscar",
+		"SEARCH_COMMANDS": "Busca en el directorio o ejecuta un comando…",
+		"ASK": "Preguntar «{query}»",
+		"FULL_PAGE": "Chat a pantalla completa",
+		"CANVAS": "Chat con lienzo",
+		"SEARCHING": "Buscando…",
+		"NO_RESULTS": "No hay resultados",
+		"OPEN_ITEM": "Abrir página del elemento",
+		"RESULTS": "Resultados del directorio",
+		"CANVAS_HINT": "Pide una lista de elementos o solicita abrir uno aquí.",
 		"LAUNCHER_LABEL": "Abrir chat",
 		"LAUNCHER_CLOSE_LABEL": "Cerrar chat",
 		"TITLE": "Pregunta lo que quieras",

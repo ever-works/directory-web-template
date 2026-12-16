@@ -8,6 +8,8 @@ import { ListingClient } from "../shared-card/listing-client";
 import { CardPresets } from "../shared-card";
 import { Container } from "../ui/container";
 import clsx from "clsx";
+import { listingGridTotal } from "@/lib/utils/listing-page-url";
+import type { ListingPageStyle } from "@/lib/utils/listing-page-href";
 
 // Style constants for sticky header
 const STICKY_CONTAINER_BASE = clsx(
@@ -44,6 +46,13 @@ type Home2LayoutProps = {
   searchEnabled?: boolean;
   /** Query string (without `?`) of a filtered listing rendered per request. */
   search?: string;
+  /** The category or tag the page lists by its path (`/categories/<id>`, `/tags/<id>/<n>`). */
+  initialCategory?: string | null;
+  initialTag?: string | null;
+  /** `false` while the items are in distance order (location filter), so the grid keeps that order. */
+  enableSorting?: boolean;
+  /** Where the route reads its page number (`'query'`: `/categories/<id>?page=<n>`). */
+  pageStyle?: ListingPageStyle;
 };
 
 export function HomeTwoLayout(props: Home2LayoutProps) {
@@ -76,15 +85,22 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           />
         </div>
         <ListingClient
-          total={props.total}
+          // A listing shipped whole pages through what the filter left, not the
+          // count the server sent (listingGridTotal).
+          total={listingGridTotal(props.total, props.items.length, props.filteredAndSortedItems.length)}
           start={props.start}
           page={props.page}
           basePath={props.basePath}
           categories={categories}
           tags={props.tags}
           items={props.filteredAndSortedItems}
-          config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage }}
+          // The visitor's page size pages a listing the browser holds whole; a server-sliced one
+          // keeps the server's PER_PAGE pages (listingGridPerPage, in the grid).
+          config={{ ...CardPresets.homeTwoListing, perPage: itemsPerPage, enableSorting: props.enableSorting ?? true }}
           search={props.search}
+          initialCategory={props.initialCategory}
+          initialTag={props.initialTag}
+          pageStyle={props.pageStyle}
         />
       </Container>
     </div>

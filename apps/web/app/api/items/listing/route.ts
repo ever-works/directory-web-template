@@ -3,6 +3,9 @@ import { getCachedItems } from '@/lib/content';
 import { paginateMeta, PER_PAGE } from '@/lib/paginate';
 import { filterItems } from '@/lib/utils';
 import { sortItems, parseCsv } from '@/lib/listing-server';
+import { listingLocation } from '@/lib/listing-location.server';
+import { atListingLocation } from '@/lib/tag-listing-page';
+import { getListingDefaultSort } from '@/lib/utils/settings';
 import { DEFAULT_LOCALE } from '@/lib/constants';
 import { isSupportedLocale } from '@/lib/i18n/locale-names';
 
@@ -35,12 +38,21 @@ export async function GET(request: NextRequest): Promise<NextResponse<ListingRes
 
   const { items: allItems } = await getCachedItems({ lang });
 
-  const filtered = filterItems(allItems, {
+  let filtered = filterItems(allItems, {
     searchTerm: sp.get('q') ?? undefined,
     selectedTags: parseCsv(sp.get('tags')),
     selectedCategories: parseCsv(sp.get('categories')),
   });
-  const sorted = sortItems(filtered, sp.get('sort') ?? undefined);
+  // The category of `/categories/<id>` or the tag of `/tags/<id>/<n>`, which those pages name in
+  // their path: one id each, read whole (an id can hold a comma), on top of the filters above.
+  // Infinite scroll on those pages sends them (`buildListingPageUrl`).
+  const category = sp.get('category');
+  if (category) filtered = filterItems(filtered, { selectedCategories: [category] });
+  const tag = sp.get('tag');
+  if (tag) filtered = filterItems(filtered, { selectedTags: [tag] });
+  // Without `sort=`, the site's default sort, as on the SSR route.
+  const location = tag ? await listingLocation(sp) : undefined;
+  const sorted = atListingLocation(sortItems(filtered, sp.get('sort') || getListingDefaultSort()), location);
   const total = sorted.length;
   const pageItems = sorted.slice(start, start + PER_PAGE);
 
@@ -50,6 +62,6 @@ export async function GET(request: NextRequest): Promise<NextResponse<ListingRes
     page,
     perPage: PER_PAGE,
   });
-  response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=86400');
+  response.headers.set('Cache-Control', location ? 'private, no-store' : 'public, max-age=60, s-maxage=600, stale-while-revalidate=86400');
   return response;
 }

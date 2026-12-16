@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, type KeyboardEvent, type FormEvent } from 'react';
+import { useRef, useEffect, type KeyboardEvent, type FormEvent } from 'react';
 import { Button, Textarea } from '@heroui/react';
 import { Send, StopCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -16,10 +16,9 @@ import { AnalyticsEvent } from '@/lib/analytics/types';
  *   - `Enter` submits.
  *   - `Shift+Enter` inserts a newline.
  */
-export function ChatInput() {
+export function ChatInput({ focusOnMount }: { focusOnMount: boolean }) {
 	const t = useTranslations('ai_chat');
-	const { chat, scenario } = useAiChat();
-	const [text, setText] = useState('');
+	const { chat, scenario, draft: text, setDraft: setText, request } = useAiChat();
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const { track } = useAnalytics();
 
@@ -27,9 +26,8 @@ export function ChatInput() {
 	const hasError = chat.status === 'error';
 
 	useEffect(() => {
-		// Focus the input on mount so visitors can just start typing.
-		textareaRef.current?.focus();
-	}, []);
+		if (focusOnMount || request) textareaRef.current?.focus({ preventScroll: true });
+	}, [focusOnMount, request]);
 
 	const submit = () => {
 		const trimmed = text.trim();
@@ -40,7 +38,7 @@ export function ChatInput() {
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-		if (event.key === 'Enter' && !event.shiftKey) {
+		if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
 			event.preventDefault();
 			submit();
 		}

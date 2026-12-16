@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { setRequestLocale } from 'next-intl/server';
-import CategoryListing, { generateMetadata as generateCategoryMetadata } from '../../../categories/[category]/page';
+import CategoryListing, { generateMetadata as generateCategoryMetadata } from '../../page';
 
 /**
  * Cached (ISR) twin of `/categories/[category]` for requests whose only query
@@ -13,8 +13,14 @@ import CategoryListing, { generateMetadata as generateCategoryMetadata } from '.
  * `/<locale>/categories/<category>` and `...?page=<n>` here when none of `q`,
  * `sort`, `tags` is present. Filtered URLs still reach the dynamic route. The
  * public URL never changes. `proxy.ts` answers direct requests for this path
- * with 404, so it is only reachable through the rewrite. It lives
- * outside `categories/` so it cannot collide with `categories/category/[...]`.
+ * with 404, so it is only reachable through the rewrite.
+ *
+ * It lives below `categories/[category]` (it was `cached-category/[category]/[page]`)
+ * so that `../../layout.tsx`, which holds the listing's filter state, wraps it and the
+ * dynamic route alike: the first filter edit on the plain URL (`?tags=…`), which switches
+ * to `../../page.tsx`, keeps what the user typed. `/categories/category/cached/<n>` is the
+ * alias route `categories/category/[...categorie]` (a static segment wins), so the rewrite
+ * leaves a category whose id is `category` to the dynamic route.
  */
 export const revalidate = 600;
 export const dynamicParams = true;

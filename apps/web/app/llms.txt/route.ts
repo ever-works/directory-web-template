@@ -1,3 +1,4 @@
+import { directorySummary } from '@/lib/agent-access/hosted';
 import { NextResponse } from 'next/server';
 import { loadAgentDataset } from '@/lib/agent-access/server';
 import { buildLlmsTxt } from '@/lib/agent-access/discovery';
@@ -27,7 +28,9 @@ import { getCategoriesEnabled } from '@/lib/utils/settings';
 // fallback origin (see app/robots.ts). CDN-cached through `s-maxage`.
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(): Promise<Response> {
+	const hosted = await directorySummary(false);
+	if (hosted) return hosted;
 	const dataset = await loadAgentDataset();
 	let categoriesEnabled = true;
 	try {

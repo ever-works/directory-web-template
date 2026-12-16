@@ -4148,6 +4148,16 @@
 		"NEXT_POST": "下一篇"
 	},
 	"ai_chat": {
+		"SEARCH": "搜索",
+		"SEARCH_COMMANDS": "搜索目录或运行命令…",
+		"ASK": "提问“{query}”",
+		"FULL_PAGE": "全页聊天",
+		"CANVAS": "聊天与画布",
+		"SEARCHING": "搜索中…",
+		"NO_RESULTS": "没有匹配的条目",
+		"OPEN_ITEM": "打开条目页面",
+		"RESULTS": "目录结果",
+		"CANVAS_HINT": "请助手列出条目或在此打开条目页面。",
 		"LAUNCHER_LABEL": "打开聊天",
 		"LAUNCHER_CLOSE_LABEL": "关闭聊天",
 		"TITLE": "随便问",

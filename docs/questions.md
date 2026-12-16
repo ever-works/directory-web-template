@@ -118,7 +118,10 @@ confirm, override, or refine.
     slice, filter changes navigate to filtered URLs.
 - **Default.** **Keep it** in Spec 061.
 - **Owner.** Maintainers.
-- **Status.** open
+- **Status.** resolved (#1324, Spec 020): the tag page is URL-driven. It ships page 1 of
+  the tag, reads `q`, `sort` and `categories`, and a plain URL is still served from a cached
+  twin. Deselecting the tag or adding another opens the main listing with that selection
+  (`/?tags=gtd,free`), which shows the items outside the first tag.
 
 ### Q-061e Active-link state on the cached listing twins
 
@@ -1508,3 +1511,7 @@ confirm, override, or refine.
 3. Always include a **Default**; never block on a question.
 4. Append a line to [`log.md`](log.md):
    `YYYY-MM-DD questions: added Q-NNN — short summary`.
+
+## Hosted directory release
+
+[DEFAULT] Use live, anonymous publication metadata only when the operator pins both service and directory origins. A static host without a request-time handler may advertise the directory address but must not freeze a revocable listing in its summary.

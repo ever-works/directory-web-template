@@ -39,6 +39,7 @@ export function SharedCardGrid({
           {items.length !== 0 && items.map((item, index) => (
             <div
               key={item.slug}
+              data-testid="listing-card"
               className="group animate-fade-in-up-subtle h-full"
               style={{
                 animationDelay: `${Math.min(index * animationDelay, 200)}ms`,

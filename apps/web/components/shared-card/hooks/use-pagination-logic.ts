@@ -1,8 +1,11 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+// The locale-aware router: `basePath` carries no locale, and `/fr/categories/<id>` must page to
+// `/fr/categories/<id>?page=2`, not the default locale's `/categories/<id>?page=2`.
+import { useRouter } from "@/i18n/navigation";
 import { clampAndScrollToTop } from '@/utils/pagination';
 import type { ItemData } from "@/lib/content";
 import { PER_PAGE } from "@/lib/paginate";
+import { listingPageHref, type ListingPageStyle } from "@/lib/utils/listing-page-href";
 
 interface ServerPaginationOptions {
   /** Catalogue-wide filtered total (server-supplied). */
@@ -13,6 +16,11 @@ interface ServerPaginationOptions {
   basePath: string;
   /** Current URL search-string, including the leading `?` (or empty). */
   search: string;
+  /**
+   * Where the route reads its page number: a path segment (`/discover/<n>`, the default) or
+   * `?page=<n>` (`/categories/<id>`, which has no page segment).
+   */
+  pageStyle?: ListingPageStyle;
 }
 
 interface UsePaginationLogicOptions {
@@ -53,6 +61,7 @@ export function usePaginationLogic(
   const serverPage = options.serverPagination?.page ?? 1;
   const serverBasePath = options.serverPagination?.basePath ?? '';
   const serverSearch = options.serverPagination?.search ?? '';
+  const serverPageStyle = options.serverPagination?.pageStyle ?? 'path';
 
   const totalPages = useMemo(() => {
     if (isServer) return Math.max(1, Math.ceil(serverTotal / perPage));
@@ -72,8 +81,7 @@ export function usePaginationLogic(
     (page: number) => {
       if (isServer) {
         const target = Math.max(1, Math.min(totalPages, page));
-        const url = `${serverBasePath}/${target}${serverSearch}`;
-        router.push(url);
+        router.push(listingPageHref(serverBasePath, serverSearch, target, serverPageStyle));
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -81,7 +89,7 @@ export function usePaginationLogic(
         clampAndScrollToTop(page, totalPages, setClientPage);
       }
     },
-    [isServer, totalPages, serverBasePath, serverSearch, router]
+    [isServer, totalPages, serverBasePath, serverSearch, serverPageStyle, router]
   );
 
   const resetToFirstPage = useCallback(() => {
@@ -98,18 +106,22 @@ export function usePaginationLogic(
 }
 
 /**
- * Hook to detect filter changes and reset pagination
+ * Hook to detect filter changes and reset pagination. The categories count too: a listing the
+ * browser pages itself (`/tags/<id>`) is narrowed by them, and page 3 of the old list can lie past
+ * the end of the new one, with no controls left to go back.
  */
 export function useFilterChangeDetection(
   searchTerm: string,
   selectedTags: string[],
   selectedTag: string | null,
   sortBy: string,
-  resetCallback: () => void
+  resetCallback: () => void,
+  selectedCategories: string[] = []
 ): void {
   const filterKey = useMemo(
-    () => `${searchTerm}-${selectedTags.join(',')}-${selectedTag || ''}-${sortBy}`,
-    [searchTerm, selectedTags, selectedTag, sortBy]
+    () =>
+      `${searchTerm}-${selectedTags.join(',')}-${selectedTag || ''}-${sortBy}-${selectedCategories.join(',')}`,
+    [searchTerm, selectedTags, selectedTag, sortBy, selectedCategories]
   );
 
   useEffect(() => {
