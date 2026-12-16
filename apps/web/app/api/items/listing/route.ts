@@ -62,6 +62,8 @@ export async function GET(request: NextRequest): Promise<NextResponse<ListingRes
     page,
     perPage: PER_PAGE,
   });
-  response.headers.set('Cache-Control', location ? 'private, no-store' : 'public, max-age=60, s-maxage=600, stale-while-revalidate=86400');
+  // A transient index outage must not cache an unfiltered response under a location URL.
+  const locationRequested = tag && ['city', 'country', 'near_lat', 'near_lng'].some((key) => sp.has(key));
+  response.headers.set('Cache-Control', locationRequested ? 'private, no-store' : 'public, max-age=60, s-maxage=600, stale-while-revalidate=86400');
   return response;
 }

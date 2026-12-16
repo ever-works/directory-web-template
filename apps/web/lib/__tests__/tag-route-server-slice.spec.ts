@@ -74,6 +74,11 @@ class StubNextResponse extends Response {
 	}
 }
 
+let indexOffline = false;
+async function unavailableIndex(): Promise<never> {
+	throw new Error('test index unavailable');
+}
+
 const routeStubs: Record<string, unknown> = {
 	'server-only': {},
 	'next/server': { NextResponse: StubNextResponse, NextRequest: Request },
@@ -88,7 +93,11 @@ const routeStubs: Record<string, unknown> = {
 	},
 	'@/lib/utils/settings': { getListingDefaultSort: () => defaultSort, getLocationEnabled: () => true },
 	'@/lib/services/location/location-index.service': {
-		getLocationIndexService: () => ({
+		getLocationIndexService: () => indexOffline ? {
+			queryByCity: unavailableIndex,
+			queryByCountry: unavailableIndex,
+			queryByRadius: unavailableIndex
+		} : ({
 			queryByCity: async (city: string) => city === 'Madrid' ? [slugOf(87)] : [],
 			queryByCountry: async () => RED_ITEMS.slice(12).map((item) => item.slug),
 			queryByRadius: async () => RED_ITEMS.map((item, index) => ({ itemSlug: item.slug, distanceKm: 30 - index }))
@@ -125,10 +134,37 @@ function expectedPage(keep: (i: number) => boolean, page: number, order: 'conten
 const slugs = (items: { slug: string }[]) => items.map((item) => item.slug);
 
 beforeEach(() => {
+	indexOffline = false;
 	defaultSort = 'popularity';
 });
 
 describe('location on a paged tag', () => {
+	it('keeps pages usable during an outage without caching the fallback', async () => {
+		indexOffline = true;
+		for (const search of ['city=Madrid', 'country=ES', 'near_lat=40&near_lng=-3&radius=50']) {
+			const query = Object.fromEntries(new URLSearchParams(search));
+			const page = tagListingPage(RED_ITEMS, query, 2, 'popularity', await listingLocation(query));
+			assert.equal(page.total, RED_ITEMS.length);
+			const nextUrl = new URL(buildListingPageUrl(search, 2, { tag: 'red' }), 'http://localhost');
+			const response = await listingRoute.GET({ url: nextUrl.toString(), nextUrl });
+			assert.equal(response.status, 200);
+			assert.equal(response.headers.get('cache-control'), 'private, no-store');
+			const body = (await response.json()) as Listing;
+			assert.equal(body.total, RED_ITEMS.length);
+			assert.deepEqual(slugs(body.items), slugs(RED_ITEMS.slice(12, 24)));
+			assert.deepEqual(slugs(page.items), slugs(body.items));
+		}
+	});
+
+	it('preserves empty matches and rejects invalid coordinates even during an outage', async () => {
+		const empty = await fetchPage(buildListingPageUrl('city=Unknown', 1, { tag: 'red' }));
+		assert.equal(empty.total, 0);
+		assert.deepEqual(empty.items, []);
+		indexOffline = true;
+		const invalid = await fetchPage(buildListingPageUrl('near_lat=91&near_lng=-3', 1, { tag: 'red' }));
+		assert.equal(invalid.total, 0);
+	});
+
 	it('finds a city whose first match comes after the normal first page', async () => {
 		const query = { city: ['Madrid', 'ignored'] };
 		const page = tagListingPage(RED_ITEMS, query, 1, 'popularity', await listingLocation(query));

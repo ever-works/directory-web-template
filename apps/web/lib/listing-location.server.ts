@@ -18,18 +18,25 @@ export async function listingLocation(query: TagListingQuery | URLSearchParams):
 	if (!(lat && lng) && !city && !country) return;
 	if (!getLocationEnabled()) return;
 
-	const index = getLocationIndexService();
-	if (lat && lng) {
-		const parsed = parseRadiusSearchParams(lat, lng, read('radius'));
-		if (!parsed.ok) return { matches: new Set<string>() };
-		const { latitude, longitude, radiusKm } = parsed;
-		const hits = await index.queryByRadius({ latitude, longitude, radiusKm, includeRemote: false });
-		// The index returns nearest first. Keep that order across page boundaries.
-		return {
-			matches: new Set(hits.map((hit) => hit.itemSlug)),
-			distance: new Map(hits.map((hit) => [hit.itemSlug, hit.distanceKm ?? Infinity]))
-		};
+	const parsed = lat && lng ? parseRadiusSearchParams(lat, lng, read('radius')) : undefined;
+	if (parsed && !parsed.ok) return { matches: new Set<string>() };
+
+	try {
+		const index = getLocationIndexService();
+		if (parsed) {
+			const { latitude, longitude, radiusKm } = parsed;
+			const hits = await index.queryByRadius({ latitude, longitude, radiusKm, includeRemote: false });
+			// The index returns nearest first. Keep that order across page boundaries.
+			return {
+				matches: new Set(hits.map((hit) => hit.itemSlug)),
+				distance: new Map(hits.map((hit) => [hit.itemSlug, hit.distanceKm ?? Infinity]))
+			};
+		}
+		const slugs = city ? await index.queryByCity(city) : await index.queryByCountry(country!);
+		return { matches: new Set(slugs) };
+	} catch {
+		// The optional index can be offline during migrations. Keep the tag usable.
+		// A successful lookup with no hits still returns an empty match set above.
+		return undefined;
 	}
-	const slugs = city ? await index.queryByCity(city) : await index.queryByCountry(country!);
-	return { matches: new Set(slugs) };
 }
