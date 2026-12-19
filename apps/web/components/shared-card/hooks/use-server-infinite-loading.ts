@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchEngagementMetrics, type ItemWithEngagement } from '@/hooks/use-item-engagement';
 import type { ItemData } from '@/lib/content';
 
 interface UseServerInfiniteLoadingProps {
@@ -19,6 +20,8 @@ interface UseServerInfiniteLoadingProps {
    * not tell them apart.
    */
   filterKey: string;
+  /** Whether to ask for the engagement counts of each page loaded here, as the parent does for `initialItems`. */
+  loadEngagement: boolean;
 }
 
 interface UseServerInfiniteLoadingResult {
@@ -40,6 +43,9 @@ interface UseServerInfiniteLoadingResult {
  * first page, another page, total, locale or filters. New objects for the
  * same items (engagement counts or featured flags that arrive late) only
  * update the first page's cards.
+ *
+ * With `loadEngagement`, each loaded page shows at once and its counts
+ * follow in a request for that page's items only.
  */
 export function useServerInfiniteLoading({
   initialItems,
@@ -49,8 +55,9 @@ export function useServerInfiniteLoading({
   buildPageUrl,
   locale,
   filterKey,
+  loadEngagement,
 }: UseServerInfiniteLoadingProps): UseServerInfiniteLoadingResult {
-  const [extraItems, setExtraItems] = useState<ItemData[]>([]);
+  const [extraItems, setExtraItems] = useState<ItemWithEngagement[]>([]);
   const [nextPage, setNextPage] = useState(initialPage + 1);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -58,6 +65,12 @@ export function useServerInfiniteLoading({
   // Bumped whenever the listing changes: a page requested before that answers for the old
   // filters and must not be appended to the new list.
   const generation = useRef(0);
+  // Read when a page arrives: the visitor can pick another sort while it is on its way, before
+  // the server has listed the items for it.
+  const loadEngagementNow = useRef(loadEngagement);
+  useEffect(() => {
+    loadEngagementNow.current = loadEngagement;
+  }, [loadEngagement]);
 
   const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
 
@@ -75,6 +88,19 @@ export function useServerInfiniteLoading({
   const displayedItems = extraItems.length === 0 ? initialItems : [...initialItems, ...extraItems];
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   const hasMore = nextPage <= totalPages && displayedItems.length < total;
+
+  const addEngagement = useCallback(async (items: ItemData[], requestGeneration: number) => {
+    try {
+      const metrics = await fetchEngagementMetrics(items.map((item) => item.slug));
+      if (requestGeneration !== generation.current) return;
+      setExtraItems((prev) =>
+        prev.map((item) => (metrics[item.slug] ? { ...item, engagement: metrics[item.slug] } : item))
+      );
+    } catch (err) {
+      // The cards stay, without counts, as the first page's do when its request fails.
+      console.error('[useServerInfiniteLoading] Error fetching engagement:', err);
+    }
+  }, []);
 
   const loadMore = useCallback(async () => {
     if (inFlight.current || isLoading || !hasMore) return;
@@ -95,6 +121,7 @@ export function useServerInfiniteLoading({
       if (requestGeneration !== generation.current) return;
       setExtraItems((prev) => [...prev, ...payload.items]);
       setNextPage((prev) => prev + 1);
+      if (loadEngagementNow.current && payload.items.length > 0) void addEngagement(payload.items, requestGeneration);
     } catch (err) {
       if (requestGeneration !== generation.current) return;
       setError(err instanceof Error ? err : new Error('Failed to load more items'));
@@ -102,7 +129,7 @@ export function useServerInfiniteLoading({
       setIsLoading(false);
       inFlight.current = false;
     }
-  }, [buildPageUrl, locale, nextPage, hasMore, isLoading]);
+  }, [buildPageUrl, locale, nextPage, hasMore, isLoading, addEngagement]);
 
   return { displayedItems, hasMore, isLoading, error, loadMore };
 }
