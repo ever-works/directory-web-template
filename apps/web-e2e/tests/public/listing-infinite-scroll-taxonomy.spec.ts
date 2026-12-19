@@ -24,7 +24,8 @@ import { SearchBar } from '../../page-objects/public/search-bar.page';
  *
  * With the popularity sort the page asks for the engagement counts after it opened. When they came
  * after the reader had scrolled, the grid dropped every page but the first: 12, 24, 30 items, then
- * back to 12 for good. The counts now only fill in the cards.
+ * back to 12 for good. The counts now only fill in the cards. They were asked for the first page's
+ * items only, so the cards of later pages showed 0; each loaded page now asks for its own.
  */
 
 const PAGE_READY_TIMEOUT = 30_000;
@@ -248,7 +249,7 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		for (const url of requests) expect(new URL(url).searchParams.get('tag')).toBe(id);
 	});
 
-	test('engagement counts that arrive after scrolling keep the loaded pages and show on the cards', async ({
+	test('engagement counts that arrive after scrolling keep the loaded pages and show on every card', async ({
 		page,
 		request
 	}) => {
@@ -281,15 +282,14 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 			.toBe(total);
 		test.skip(countsAsked === 0, 'The default sort is not popularity, so the page asks for no counts');
 		const loaded = await gridSlugs(page);
-		const countsOnFirstCard = page
+		const cardsWithCounts = page
 			.locator('.listing-client [data-testid="listing-card"]')
-			.first()
-			.getByText('734', { exact: true });
-		await expect(countsOnFirstCard).toHaveCount(0);
+			.filter({ has: page.getByText('734', { exact: true }) });
+		await expect(cardsWithCounts).toHaveCount(0);
 
 		sendCounts();
 
-		await expect(countsOnFirstCard).not.toHaveCount(0);
+		await expect(cardsWithCounts).toHaveCount(total);
 		expect(await gridSlugs(page)).toEqual(loaded);
 	});
 });

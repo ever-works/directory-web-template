@@ -164,6 +164,8 @@ function ItemRating({ items }: { items: ItemData[] }) {
 
 The hook fetches engagement data from `/api/items/engagement` by sending comma-separated slugs as a query parameter. For large item lists, it splits slugs into batches (default size: 100) and fetches all batches in parallel using `Promise.all`. The results are stored in a `metricsMap` keyed by slug and merged into items via `useMemo`. The hook uses a cancellation flag (`cancelled`) to prevent state updates after the component unmounts. A stable `slugsKey` string is used for effect dependency tracking to avoid unnecessary refetches.
 
+The same file exports `fetchEngagementMetrics(slugs, batchSize)`, which makes these batched requests and returns the metrics keyed by slug. Infinite scroll uses it to load the counts of each page it appends (`useServerInfiniteLoading`), so the first page's counts are not requested again.
+
 ## Best Practices
 
 - **Set `enabled: false` when items are empty or not yet loaded** to avoid unnecessary API calls with an empty slug list.

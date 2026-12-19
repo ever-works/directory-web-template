@@ -186,6 +186,7 @@ export default function GlobalsClient(props: ListingProps) {
 										// `props.total` is the server-computed filtered total.
 										totalCount={props.total}
 										config={listingConfig}
+										loadEngagement={shouldLoadPopularityData}
 										headerActions={<ExportButton />}
 									/>
 								</div>
@@ -210,6 +211,7 @@ export default function GlobalsClient(props: ListingProps) {
 					filteredAndSortedItems={filteredItems}
 					// Off while the items are in distance order, as in the HOME_ONE grid above.
 					enableSorting={listingConfig.enableSorting}
+					loadEngagement={shouldLoadPopularityData}
 					searchEnabled={props.searchEnabled}
 				/>
 			</div>

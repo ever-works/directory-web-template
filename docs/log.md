@@ -9,6 +9,7 @@ sidebar_position: 99
 
 ## 2026-12-19
 
+- [spec-020](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/020-server-side-listings/spec.md) `apps/web/components/shared-card/hooks/use-server-infinite-loading.ts` `apps/web/hooks/use-item-engagement.ts` `apps/web/components/shared-card/index.tsx` `apps/web/app/[locale]/(listing)/globals-client.tsx` `apps/web/components/home-two/home-two-layout.tsx`: cards loaded by infinite scroll show their views, votes and comments instead of 0. Each loaded page asks `/api/items/engagement` for its own items, only with the popularity sort, as the first page does (#1340).
 - [spec-020](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/020-server-side-listings/spec.md) `apps/web/components/shared-card/hooks/use-server-infinite-loading.ts` `apps/web/components/shared-card/index.tsx` `apps/web/lib/__tests__/infinite-scroll-late-engagement.spec.ts` `apps/web-e2e/tests/public/listing-infinite-scroll-taxonomy.spec.ts`: infinite scroll no longer drops the pages a visitor loaded when the engagement counts or featured items arrive late. The list starts over only when the listing changes (first-page items, page, total, language or filters), not on new objects for the same items (#1339).
 - `apps/web/package.json` `pnpm-lock.yaml`: Update `next` and `@next/env` from `^16.4.5` to `^16.5.3` for the [December 2026 security release](https://nextjs.org/blog/december-2026-security-release). No application code changed.
 
