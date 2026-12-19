@@ -36,6 +36,8 @@ const POPULAR_ITEMS_SORT_OPTIONS = [
 
 export function FavoritesClient(props: ListingProps) {
 	const { user } = useCurrentUser();
+	// The favorites stay cached when the session ends: no list asks for its counts then.
+	const isSignedIn = Boolean(user?.id);
 	const { favorites, isLoading, error } = useFavorites();
 	const t = useTranslations('common');
 	const tListing = useTranslations('listing');
@@ -56,7 +58,7 @@ export function FavoritesClient(props: ListingProps) {
 		[props.items, favorites]
 	);
 	// The counts the favorites' cards show, which their popularity sort follows too.
-	const { items: favoriteItems } = useItemEngagement(favoritedItems);
+	const { items: favoriteItems } = useItemEngagement(favoritedItems, { enabled: isSignedIn });
 
 	// Get favorited item slugs for exclusion
 	const favoritedSlugs = useMemo(
@@ -91,7 +93,7 @@ export function FavoritesClient(props: ListingProps) {
 	// Max 12 items to display in carousel, drawn only under the favorites
 	const firstCarouselItems = useMemo(() => carouselItems.slice(0, 12), [carouselItems]);
 	const { items: shownCarouselItems } = useItemEngagement(firstCarouselItems, {
-		enabled: favoriteItems.length > 0
+		enabled: isSignedIn && favoriteItems.length > 0
 	});
 	const carouselItemsTotal = shownCarouselItems.length;
 	const carouselItemsToShow = carouselContainerWidth > 0
@@ -152,7 +154,7 @@ export function FavoritesClient(props: ListingProps) {
 	);
 	// `props.items` is the whole catalogue: only the page shown asks for its counts, so this
 	// list's popularity order does not follow them.
-	const showsPopularItems = Boolean(user?.id) && !isLoading && !error && favoriteItems.length === 0;
+	const showsPopularItems = isSignedIn && !isLoading && !error && favoriteItems.length === 0;
 	const { items: paginatedPopularItems } = useItemEngagement(popularPageItems, { enabled: showsPopularItems });
 
 	// Translated sort options

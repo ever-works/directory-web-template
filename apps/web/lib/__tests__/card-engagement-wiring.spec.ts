@@ -45,4 +45,14 @@ describe('item cards and their engagement counts (spec 020)', () => {
 		assert.notEqual(asks, -1);
 		assert.ok(asks < source.indexOf('sortItems(filtered, sortBy)'));
 	});
+
+	it('the favorites page asks for no counts without a signed-in user, whose favorites can still be cached', () => {
+		const source = readFileSync(join(WEB_ROOT, 'components/favorites/favorites-client.tsx'), 'utf8');
+		const conditions = [...source.matchAll(/useItemEngagement\(\w+(?:, \{\s*enabled: ([^}]*?)\s*\})?\)/g)].map(
+			(call) => call[1]
+		);
+		assert.deepEqual(conditions, ['isSignedIn', 'isSignedIn && favoriteItems.length > 0', 'showsPopularItems']);
+		assert.match(source, /const isSignedIn = Boolean\(user\?\.id\);/);
+		assert.match(source, /const showsPopularItems = isSignedIn && /);
+	});
 });
