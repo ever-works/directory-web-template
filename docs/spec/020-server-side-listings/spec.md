@@ -139,6 +139,7 @@ Spec 020 inverts the model:
 | #1324 | `tags/[tag]/page.tsx`, `tags/[tag]/cached/page.tsx`, `tags/[tag]/layout.tsx`, `lib/tag-listing-page.ts`, `(listing)/tags/[...tag]/page.tsx`, `next.config.ts`, `proxy.ts`, `useFilterURLSync`, `lib/utils/filter-url-writes.ts`, `FilterURLParser` | `/tags/<id>` ships page 1 of the tag instead of the whole catalogue (`/tags/gtd`: 610 KB of HTML instead of 3.1 MB). It reads `q`, `sort` and `categories`, a cached twin serves the plain URL, and a layout keeps the filter state across the switch. A filter edit on a tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) writes the URL without the path's tag, so the sort control, the search box and the category filter go through the server there; on `/tags/<id>/<n>` the sort control used to change its label only. A tag selection other than the path's tag opens the main listing with it (`/?tags=gtd,free`). |
 | #1326 | `lib/utils/listing-page-href.ts`, `usePaginationLogic`, `shared-card/index.tsx`, `categories/[category]/page.tsx`, `listing.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | The numbered bar of `/categories/<id>` opens `?page=<n>` (page 1: the plain URL), keeping `q` / `sort` / `tags`. It built `/categories/<id>/<n>`, which has no route: every page number answered 404, on HOME_ONE and HOME_TWO. The category route also hands the grid its canonical path (`/categories/<encoded id>`), not the spelling the request used. The bar navigates with the locale-aware router, so `/fr/...` listings (discover and tags too) page within French. |
 | #1327 | `categories/[category]/page.tsx`, `categories/[category]/layout.tsx`, `categories/[category]/cached/[page]/page.tsx`, `lib/category-listing-page.ts`, `next.config.ts`, `proxy.ts`, `useFilterURLSync`, `useFilterState`, `lib/utils/filter-url-writes.ts`, `FilterURLParser` | A filter edit on `/categories/<id>` (search, sort, tags) writes the URL without the path's category (`/categories/<id>?tags=open-source`), so the server filters, the numbered bar counts the filtered pages and infinite scroll appends them; the browser narrowed only the 12 items the page shipped. Another category selection opens the main listing with it, and an edit on `?page=<n>` opens page 1. The cached twin moves to `categories/[category]/cached/[page]`, under a layout that keeps the filter state across the switch to the dynamic route, and a query key given twice no longer answers HTTP 500. |
+| #1339 | `useServerInfiniteLoading`, `shared-card/index.tsx` | Infinite scroll keeps the pages a visitor loaded when the engagement counts or the featured items arrive late. Both give the first page's items new objects, and the hook started over on every new `initialItems` array: with the popularity sort the grid went 12, 24, 30 items and back to 12, and a next page still on its way was dropped. It now starts over when the first page's slugs, the page number, the total, the language or the filters (`filterKey`: the query, category and tag the server listed the items for) change. |
 
 ## 5. Trade-offs and rejected options
 
@@ -473,6 +474,10 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   items) and `open-source` tag (30 items), written by
   `apps/web-e2e/scripts/seed-ci-content.sh`; on the earlier three-item
   catalogue no category or tag had a second page and they skipped.
+  "engagement counts that arrive after scrolling keep the loaded pages
+  and show on the cards" holds the answer of `/api/items/engagement`
+  back until every item of the tag is on the page; the grid fell back
+  to 12 items before #1339.
 - `listing-home-two-per-page.spec.ts` — on HOME_TWO with 24 and with 6
   items per page (`localStorage`), the standard bar of `/`, of a category
   and of `/tags/<id>/1` ends at the server's last page, and the tag's
@@ -563,6 +568,12 @@ page sizes 1, 6, 12, 24 and 100: the bar ends at the last non-empty
 server page and scrolling from page 1 or 2 shows the rest of the
 listing once; wiring checks pin the grid and the hooks' formulas, and
 that both collection layouts hand the grid `listingGridTotal`.
+`apps/web/lib/__tests__/infinite-scroll-late-engagement.spec.ts` runs
+the real `useItemEngagement`, `applyFeaturedFlags` and
+`useServerInfiniteLoading` in React DOM: the loaded pages, and a page
+still on its way, stay when the counts or the featured items arrive
+late, and the first page's cards get them; other first-page items,
+another order, page, total, language or filters start the list over.
 `apps/web/lib/__tests__/tag-route-server-slice.spec.ts` covers
 `tagListingPage` (pages, sort and default sort, search and categories),
 checks that page 1 of `/tags/<id>` followed by the pages the real
