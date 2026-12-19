@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ItemData } from '@/lib/content';
 
 interface UseServerInfiniteLoadingProps {
@@ -13,6 +13,12 @@ interface UseServerInfiniteLoadingProps {
   buildPageUrl: (page: number) => string;
   /** Locale to send through the API. */
   locale: string;
+  /**
+   * Names the filters the server listed `initialItems` for. Two listings can open with the same
+   * items and the same total (a sort that only reorders the later pages), so the items alone do
+   * not tell them apart.
+   */
+  filterKey: string;
 }
 
 interface UseServerInfiniteLoadingResult {
@@ -30,7 +36,10 @@ interface UseServerInfiniteLoadingResult {
  *
  * `initialItems` is the SSR-rendered first page. `loadMore` fetches the
  * next page from the JSON API and appends to the displayed list. The
- * accumulated buffer resets when `initialItems` / filters change.
+ * accumulated buffer resets when the listing changes: other items on the
+ * first page, another page, total, locale or filters. New objects for the
+ * same items (engagement counts or featured flags that arrive late) only
+ * update the first page's cards.
  */
 export function useServerInfiniteLoading({
   initialItems,
@@ -39,6 +48,7 @@ export function useServerInfiniteLoading({
   perPage,
   buildPageUrl,
   locale,
+  filterKey,
 }: UseServerInfiniteLoadingProps): UseServerInfiniteLoadingResult {
   const [extraItems, setExtraItems] = useState<ItemData[]>([]);
   const [nextPage, setNextPage] = useState(initialPage + 1);
@@ -49,15 +59,18 @@ export function useServerInfiniteLoading({
   // filters and must not be appended to the new list.
   const generation = useRef(0);
 
-  // Reset accumulated buffer whenever the SSR slice changes (filters /
-  // sort / first-page navigation). React's identity check on `initialItems`
-  // handles the trigger.
+  const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
+
+  // Reset accumulated buffer whenever the listing changes (filters / sort /
+  // first-page navigation). Not on a new `initialItems` array alone: the
+  // engagement counts and featured flags give the same items new objects when
+  // they arrive, and a reset then took away the pages the visitor had loaded.
   useEffect(() => {
     generation.current += 1;
     setExtraItems([]);
     setNextPage(initialPage + 1);
     setError(null);
-  }, [initialItems, initialPage]);
+  }, [initialSlugs, initialPage, total, locale, filterKey]);
 
   const displayedItems = extraItems.length === 0 ? initialItems : [...initialItems, ...extraItems];
   const totalPages = Math.max(1, Math.ceil(total / perPage));

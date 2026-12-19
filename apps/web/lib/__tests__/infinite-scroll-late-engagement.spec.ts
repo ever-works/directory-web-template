@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, afterEach, beforeEach, describe, it } from 'node:test';
+import { act, createElement, useMemo } from 'react';
+
+import { useServerInfiniteLoading } from '../../components/shared-card/hooks/use-server-infinite-loading';
+import { useItemEngagement, type ItemWithEngagement } from '../../hooks/use-item-engagement';
+import type { ItemData } from '../content';
+import { PER_PAGE } from '../paginate';
+import { applyFeaturedFlags, type FeaturedItem } from '../utils/featured-items';
+
+/**
+ * Run with: `pnpm --filter @ever-works/web test:unit`
+ *
+ * With the popularity sort (the default), the listing asks for the engagement counts and the
+ * featured items in the browser. Their answers give the first page's items new objects, and
+ * `useServerInfiniteLoading` dropped every page the visitor had scrolled to whenever the
+ * `initialItems` array was a new one. On a production build with those answers 9 s late, the grid
+ * of `/tags/open-source` went 12, 24, 30 items and back to 12, and stayed there.
+ *
+ * These tests run the real `useItemEngagement`, `applyFeaturedFlags` and `useServerInfiniteLoading`,
+ * wired as `globals-client.tsx` and `shared-card/index.tsx` wire them, in React DOM. The component
+ * renders nothing, so the root is a plain object with the few members React reads (the repo has no
+ * DOM library); `fetch` is replaced, and the test decides when each engagement answer arrives.
+ */
+type ListingProps = {
+	items: ItemData[];
+	total: number;
+	page: number;
+	locale: string;
+	filterKey: string;
+	featured: FeaturedItem[];
+};
+type Grid = Omit<ReturnType<typeof useServerInfiniteLoading>, 'displayedItems'> & {
+	displayedItems: ItemWithEngagement[];
+};
+
+const TOTAL = 30;
+
+/** Page `page` of a listing whose slugs start with `name`. */
+function pageOf(name: string, page: number, total = TOTAL): ItemData[] {
+	const start = (page - 1) * PER_PAGE;
+	return Array.from(
+		{ length: Math.max(0, Math.min(PER_PAGE, total - start)) },
+		(_, index) => ({ slug: `${name}-${start + index + 1}`, name: `${name} ${start + index + 1}` }) as ItemData
+	);
+}
+
+/** Slugs of pages 1 to `pages` of a listing, in order. */
+function slugsOf(name: string, pages: number): string[] {
+	return Array.from({ length: pages }, (_, index) => pageOf(name, index + 1))
+		.flat()
+		.map((item) => item.slug);
+}
+
+const browser = globalThis as unknown as Record<string, unknown>;
+const originals = {
+	window: browser.window,
+	fetch: browser.fetch,
+	IS_REACT_ACT_ENVIRONMENT: browser.IS_REACT_ACT_ENVIRONMENT
+};
+browser.window = { event: undefined, HTMLIFrameElement: class {} };
+browser.IS_REACT_ACT_ENVIRONMENT = true;
+
+/** The listing `/api/items/listing` serves: which items, under the filters the URL shows. */
+let served = 'popular';
+/** Every `/api/items/listing` page asked for. */
+let requestedPages: number[] = [];
+/** Holds the next listing answers back until called. */
+let releaseListing: (() => void) | null = null;
+let listingGate: Promise<void> | null = null;
+/** Sends the engagement answers that wait: every item of the page gets `views` views. */
+let answerEngagement: ((views: number) => void)[] = [];
+
+browser.fetch = async (input: string) => {
+	const url = new URL(input, 'http://localhost');
+	if (url.pathname === '/api/items/engagement') {
+		const slugs = (url.searchParams.get('slugs') ?? '').split(',');
+		const views = await new Promise<number>((resolve) => answerEngagement.push(resolve));
+		return Response.json({ metrics: Object.fromEntries(slugs.map((slug) => [slug, { views }])) });
+	}
+	const page = Number(url.searchParams.get('page'));
+	const name = served;
+	requestedPages.push(page);
+	if (listingGate) await listingGate;
+	return Response.json({ items: pageOf(name, page), total: TOTAL, page, perPage: PER_PAGE });
+};
+
+let grid: Grid;
+
+function ListingHarness({ items, total, page, locale, filterKey, featured }: ListingProps): null {
+	const { items: itemsWithEngagement } = useItemEngagement(items);
+	const initialItems = useMemo(
+		() => (featured.length > 0 ? applyFeaturedFlags(itemsWithEngagement, featured) : itemsWithEngagement),
+		[itemsWithEngagement, featured]
+	);
+	grid = useServerInfiniteLoading({
+		initialItems,
+		total,
+		initialPage: page,
+		perPage: PER_PAGE,
+		buildPageUrl: (next) => `/api/items/listing?page=${next}`,
+		locale,
+		filterKey
+	});
+	return null;
+}
+
+const shownSlugs = () => grid.displayedItems.map((item) => item.slug);
+
+describe('useServerInfiniteLoading: which changes drop the loaded pages', () => {
+	const base: ListingProps = {
+		items: pageOf('popular', 1),
+		total: TOTAL,
+		page: 1,
+		locale: 'en',
+		filterKey: '',
+		featured: []
+	};
+	let root: { render: (node: unknown) => void; unmount: () => void };
+
+	const show = (props: Partial<ListingProps> = {}) =>
+		act(async () => root.render(createElement(ListingHarness, { ...base, ...props })));
+	const loadMore = () => act(async () => grid.loadMore());
+
+	beforeEach(async () => {
+		served = 'popular';
+		requestedPages = [];
+		answerEngagement = [];
+		listingGate = null;
+		releaseListing = null;
+		// After `window` is set: React DOM reads it while it commits.
+		const { createRoot } = await import('react-dom/client');
+		root = createRoot({
+			nodeType: 1,
+			nodeName: 'DIV',
+			tagName: 'DIV',
+			ownerDocument: null,
+			addEventListener: () => undefined,
+			removeEventListener: () => undefined
+		} as unknown as Element) as unknown as typeof root;
+	});
+
+	afterEach(() => act(async () => root.unmount()));
+
+	after(() => Object.assign(browser, originals));
+
+	it('keeps the loaded pages when the engagement counts arrive late, and shows the counts', async () => {
+		await show();
+		await loadMore();
+		await loadMore();
+		assert.deepEqual(shownSlugs(), slugsOf('popular', 3));
+		assert.equal(grid.displayedItems[0].engagement, undefined);
+
+		assert.equal(answerEngagement.length, 1);
+		await act(async () => answerEngagement[0](7));
+
+		assert.deepEqual(shownSlugs(), slugsOf('popular', 3));
+		assert.equal(grid.hasMore, false);
+		for (const item of grid.displayedItems.slice(0, PER_PAGE)) assert.equal(item.engagement?.views, 7, item.slug);
+	});
+
+	it('keeps the loaded pages when the featured items arrive late, and flags them', async () => {
+		await show();
+		await loadMore();
+
+		await show({ featured: [{ itemSlug: 'popular-3', isActive: true } as FeaturedItem] });
+
+		assert.deepEqual(shownSlugs(), slugsOf('popular', 2));
+		assert.equal(grid.displayedItems[2].featured, true);
+	});
+
+	it('appends a page that was on its way when the engagement counts arrived', async () => {
+		await show();
+		listingGate = new Promise((resolve) => (releaseListing = resolve));
+		let loading: Promise<void> | undefined;
+		await act(async () => {
+			loading = grid.loadMore();
+		});
+		await act(async () => answerEngagement[0](7));
+		assert.equal(grid.displayedItems.length, PER_PAGE);
+
+		await act(async () => {
+			releaseListing?.();
+			await loading;
+		});
+
+		assert.deepEqual(shownSlugs(), slugsOf('popular', 2));
+		await loadMore();
+		assert.deepEqual(requestedPages, [2, 3]);
+		assert.deepEqual(shownSlugs(), slugsOf('popular', 3));
+	});
+
+	const changes: [string, Partial<ListingProps>][] = [
+		['the first page lists other items', { items: pageOf('filtered', 1) }],
+		['the first page lists the same items in another order', { items: [...base.items].reverse() }],
+		['the page number changes', { page: 2 }],
+		['the total changes', { total: TOTAL - 1 }],
+		['the language changes', { locale: 'fr' }],
+		['the filters change but the first page and the total do not', { filterKey: 'sort=name-asc' }]
+	];
+	for (const [name, change] of changes) {
+		it(`starts over when ${name}`, async () => {
+			await show();
+			await loadMore();
+			assert.equal(grid.displayedItems.length, 2 * PER_PAGE);
+
+			await show(change);
+
+			const { items, page } = { ...base, ...change };
+			assert.deepEqual(
+				shownSlugs(),
+				items.map((item) => item.slug)
+			);
+			requestedPages = [];
+			await loadMore();
+			assert.deepEqual(requestedPages, [page + 1]);
+		});
+	}
+
+	it('drops a page that was on its way when the filters changed', async () => {
+		await show();
+		listingGate = new Promise((resolve) => (releaseListing = resolve));
+		let loading: Promise<void> | undefined;
+		await act(async () => {
+			loading = grid.loadMore();
+		});
+		served = 'by-name';
+		await show({ filterKey: 'sort=name-asc' });
+
+		await act(async () => {
+			releaseListing?.();
+			await loading;
+		});
+
+		assert.deepEqual(shownSlugs(), slugsOf('popular', 1));
+		await loadMore();
+		assert.deepEqual(shownSlugs().slice(PER_PAGE), slugsOf('by-name', 2).slice(PER_PAGE));
+	});
+});
+
+describe('the listing grid names its filters to useServerInfiniteLoading', () => {
+	it('by the query and the path scope the server listed the items for', () => {
+		const source = readFileSync(join(__dirname, '../../components/shared-card/index.tsx'), 'utf8').replace(
+			/\s+/g,
+			' '
+		);
+		const call = source.slice(source.indexOf('useServerInfiniteLoading({'));
+		assert.match(
+			call.slice(0, call.indexOf('});')),
+			/filterKey: JSON\.stringify\(\[props\.search \?\? '', initialCategory \?\? '', initialTag \?\? ''\]\)/
+		);
+	});
+});
