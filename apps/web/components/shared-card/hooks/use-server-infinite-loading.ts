@@ -65,6 +65,12 @@ export function useServerInfiniteLoading({
   // Bumped whenever the listing changes: a page requested before that answers for the old
   // filters and must not be appended to the new list.
   const generation = useRef(0);
+  // Read when a page arrives: the visitor can pick another sort while it is on its way, before
+  // the server has listed the items for it.
+  const loadEngagementNow = useRef(loadEngagement);
+  useEffect(() => {
+    loadEngagementNow.current = loadEngagement;
+  }, [loadEngagement]);
 
   const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
 
@@ -115,7 +121,7 @@ export function useServerInfiniteLoading({
       if (requestGeneration !== generation.current) return;
       setExtraItems((prev) => [...prev, ...payload.items]);
       setNextPage((prev) => prev + 1);
-      if (loadEngagement && payload.items.length > 0) void addEngagement(payload.items, requestGeneration);
+      if (loadEngagementNow.current && payload.items.length > 0) void addEngagement(payload.items, requestGeneration);
     } catch (err) {
       if (requestGeneration !== generation.current) return;
       setError(err instanceof Error ? err : new Error('Failed to load more items'));
@@ -123,7 +129,7 @@ export function useServerInfiniteLoading({
       setIsLoading(false);
       inFlight.current = false;
     }
-  }, [buildPageUrl, locale, nextPage, hasMore, isLoading, loadEngagement, addEngagement]);
+  }, [buildPageUrl, locale, nextPage, hasMore, isLoading, addEngagement]);
 
   return { displayedItems, hasMore, isLoading, error, loadMore };
 }

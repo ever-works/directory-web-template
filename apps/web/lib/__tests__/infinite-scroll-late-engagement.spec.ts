@@ -246,6 +246,24 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 		assert.deepEqual(askedCounts, []);
 	});
 
+	it('asks for no counts of a page that arrives after the listing stopped loading them', async () => {
+		await show();
+		listingGate = new Promise((resolve) => (releaseListing = resolve));
+		let loading: Promise<void> | undefined;
+		await act(async () => {
+			loading = grid.loadMore();
+		});
+		// Another sort is picked, and the server has not listed the items for it yet.
+		await show({ loadEngagement: false });
+		await act(async () => {
+			releaseListing?.();
+			await loading;
+		});
+
+		assert.deepEqual(shownSlugs(), slugsOf('popular', 2));
+		assert.equal(askedCounts.length, 1);
+	});
+
 	it('keeps a loaded page, and loads the next one, when its counts fail', async (t) => {
 		const logged = t.mock.method(console, 'error', () => undefined);
 		await show();
