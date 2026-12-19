@@ -187,10 +187,14 @@ url: https://example.com/e2e-author
 ---
 MD
 
-# write_item <slug> <name> <description> <category> <tags, comma-separated> <status> <date>
+# write_item <slug> <name> <description> <category> <tags, comma-separated> <status> <date> [icon]
 # One item file with every renderable field set. <date> is the submitted, reviewed and updated time.
+# The default icon is a file of the app, for which a card shows the fallback symbol: an icon on
+# another host makes every card wait for the network of the test machine, and dozens of slow icons
+# held back the pages the browser specs measure. The sample items pass an address on another host,
+# so a card and a detail page with a real `<img>` stay covered.
 write_item() {
-	local slug=$1 name=$2 description=$3 category=$4 tags=$5 status=$6 date=$7
+	local slug=$1 name=$2 description=$3 category=$4 tags=$5 status=$6 date=$7 icon=${8:-/logo-symbol.png}
 	local tag
 	local -a tag_list
 	IFS=',' read -ra tag_list <<<"$tags"
@@ -199,7 +203,7 @@ write_item() {
 		printf 'name: %s\n' "$name"
 		printf 'description: %s\n' "$description"
 		printf 'source_url: https://example.com/%s\n' "$slug"
-		printf 'icon_url: https://example.com/%s/icon.png\n' "$slug"
+		printf 'icon_url: %s\n' "$icon"
 		printf 'category: %s\n' "$category"
 		printf 'tags:\n'
 		for tag in "${tag_list[@]}"; do printf '  - %s\n' "$tag"; done
@@ -217,7 +221,8 @@ write_item() {
 for entry in 'sample-item-one|approved' 'sample-item-two|approved' 'sample-item-three|pending'; do
 	slug="${entry%%|*}"
 	status="${entry##*|}"
-	write_item "$slug" "Sample $slug" "CI placeholder item $slug" productivity 'e2e,sample' "$status" '2026-01-01 00:00'
+	write_item "$slug" "Sample $slug" "CI placeholder item $slug" productivity 'e2e,sample' "$status" '2026-01-01 00:00' \
+		"https://example.com/$slug/icon.png"
 done
 
 # The infinite-scroll fixture: 30 approved items sharing one category and one tag, one per day of

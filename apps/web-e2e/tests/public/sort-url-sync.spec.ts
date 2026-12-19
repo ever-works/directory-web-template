@@ -139,10 +139,9 @@ test.describe('Public: Sort `?sort=` URL sync', () => {
 		// the currently-selected one ("Popularity") and click the second
 		// (likely "Name (A-Z)" or similar).
 		await items.nth(1).click();
-		await page.waitForTimeout(DEBOUNCE_TIMEOUT);
 
-		// `useFilterURLSync` should have written `?sort=` by now.
-		expect(page.url(), `URL after sort click: ${page.url()}`).toMatch(/[?&]sort=/);
+		// `useFilterURLSync` writes `?sort=` after its debounce; a busy machine takes longer.
+		await expect(page).toHaveURL(/[?&]sort=/, { timeout: 10_000 });
 	});
 
 	test('clearing sort back to popularity removes ?sort= from the URL', async ({ page }) => {
@@ -173,10 +172,9 @@ test.describe('Public: Sort `?sort=` URL sync', () => {
 		test.skip(!popVisible, 'Popularity option not present');
 
 		await popularityOption.click();
-		await page.waitForTimeout(DEBOUNCE_TIMEOUT);
 
 		// Default sort omits the param entirely — keeps bookmarks clean.
-		expect(page.url(), `URL after switching back to Popularity: ${page.url()}`).not.toContain('sort=');
+		await expect(page).toHaveURL((url) => !url.searchParams.has('sort'), { timeout: 10_000 });
 	});
 
 	test("picking the site's default sort drops ?sort=, and any other sort keeps it", async ({ page }) => {
