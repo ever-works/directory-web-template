@@ -51,12 +51,26 @@ Found on a local production build with that data repo:
 **Cached pages**
 
 - **R1.** Item and tag pages are ISR for every slug (`generateStaticParams` returns `[]`).
+  Since Spec 020's tag slice (#1324) the tag page reads `q`, `sort` and `categories`, so its
+  plain URL is served by the cached twin `tags/[tag]/cached` (R2) and filtered URLs by the
+  dynamic `tags/[tag]`.
 - **R2.** Plain home / `/discover` / `/discover/<n>` and category / `?page=<n>` URLs are
   rewritten (`next.config.ts`, `missing` query conditions) to cached twin routes. URLs with
   `q`, `sort`, `tags` or `categories` (discover), or `q`, `sort`, `tags` (category, which
   reads no other filter), reach the existing dynamic routes unchanged, as do page numbers
-  that are not 1-999999 without a leading zero. `proxy.ts` answers direct requests for
-  the twin paths with 404, and the twins 404 on anything but a page number.
+  that are not 1-999999 without a leading zero. A plain `/tags/<id>` goes to
+  `tags/[tag]/cached`; with `q`, `sort` or `categories` (the filters it reads) it reaches
+  `tags/[tag]`. `proxy.ts` answers direct requests for the twin paths with 404
+  (`isCachedListingTwinPath`; its matcher names `/tags/:tag/cached` too, since the page
+  matcher skips a tag id with a dot such as `node.js`, and `/tags/tag/cached` stays with
+  the alias route `tags/tag/[...tags]`, which is also why a tag whose id is `tag` is not
+  rewritten: its twin path would reach the alias), and the listing twins 404 on anything but
+  a page number. The category twin is `categories/[category]/cached/[page]` (it was
+  `cached-category/[category]/[page]` until Spec 020's category filter writes, #1327), so the
+  filter scope in `categories/[category]/layout.tsx` wraps it and the dynamic route; the
+  `proxy.ts` matcher names `/categories/:category/cached/:page` as it does the tag twin, and a
+  category whose id is `category` is not rewritten, since `categories/category/...` is the
+  alias route.
 - **R3.** Nothing in a cached page reads the request: the document shell
   (`<html lang dir>`, fonts, providers) moves from the root layout into `[locale]/layout.tsx`
   (`components/layout/document-shell.tsx`), with `[locale]/not-found.tsx` so localized 404s
@@ -181,11 +195,54 @@ Found on a local production build with that data repo:
   from the query string on the server, and a cached copy would answer every query with the first,
   unfiltered page; `/blog` was per request before R17 too. `build-time-prerender.spec.ts` checks both.
   Q-061g.
+- **R19.** The search box keeps its focus, caret and text when a filter edit moves the listing
+  between a cached twin and its dynamic route. `/` is served by `discover/1/cached` and `/?q=…`
+  by `discover/1`: two route segments, so the first edit's debounced `router.replace('/?q=…')`
+  (and the clear back to `/`) replaced the whole listing. The box lost the focus to `<body>`, the
+  next keystrokes were lost ("tes" + "t" stayed "tes"), and the new `FilterProvider` started
+  empty until its `FilterURLParser` read the URL. The filter scope (`FilterProvider` and
+  `FilterURLParser`, `(listing)/listing-filter-scope.tsx`) now lives in
+  `discover/[page]/layout.tsx`, above both routes, and `Listing` renders its own scope only
+  elsewhere; the layout reads no request, so the twin stays cached. The box is still a new
+  element (the sidebar that holds it shows the filtered total, which only the page has): while it
+  unmounts it records its caret in the scope, and the visible box that mounts in the same React
+  commit takes the focus and caret back (`lib/utils/search-focus-handoff.ts`, layout effects, so
+  no keystroke falls in between; a record nobody takes in that commit is dropped). A tag's
+  page (#1324) and a category's page (#1327) switch too: their scope lives in
+  `tags/[tag]/layout.tsx` and `categories/[category]/layout.tsx`, above the twin and the
+  dynamic route, as discover's does. The category alias routes (`/categories/category/<id>`)
+  write no filter URL, so they never switch.
+  A new page number is a new `[page]` segment and a new filter scope, as before.
+  Because the scope now outlives the switch, its state has to follow every URL that lands, as
+  a fresh scope did: the filter setters compute the new value before the URL write reads it
+  (a state updater ran too late and wrote `?tags=x` back after a link to `/`); a URL that
+  lands while `FilterURLParser` is still applying the previous one is parsed once that is done
+  instead of being dropped, at once if the user edits a filter meanwhile, and that replay
+  leaves alone every filter the user changed after the URL landed; and a URL that loses `sort=`
+  (or "clear all") restores the configured `homepage.default_sort` without writing the URL, as
+  a fresh load shows it. When the same URL change also cleared a tag or the search, whose write
+  was scheduled with the old sort, that write is replaced by one without a sort (else
+  `?sort=<old>` came back).
+  Every filter setter's URL write carries the other filters from the scope's refs, the sort
+  included (`getExtraFilterStateFields`; the write leaves out the site's default sort,
+  `homepage.default_sort`, which a URL without `sort=` shows, Spec 020). The
+  location setters (near me, radius, city, country, clear) built their own field list without
+  `sort`, so on `/?sort=name-desc` picking a city wrote `/?city=x` and the parser reset the
+  listing to the default sort; clearing the location wrote `/`, which the cached twin serves
+  with the default sort. The parser still parses `sort=` last: a sort restore has to replace the
+  write a location change on the same URL scheduled with the old sort.
+  The default left out of the URL is the site's, not always popularity: with
+  `homepage.default_sort: name-asc`, every filter edit wrote `sort=name-asc`, so clearing the
+  last filter left `/?sort=name-asc`, which the rewrite sends to the dynamic route instead of the
+  cached twin. A URL that loses `sort=` restores that default (`?sort=popularity` going away on
+  such a site means `name-asc`), and the restore does nothing when the sort already is it.
 
 ## 4. Out of scope
 
-- The tag page still sends the whole catalogue (6.3 MB of HTML in this data set): its
-  in-page tag filter is a client-side multi-select over those items (Q-061d).
+- The tag page sent the whole catalogue (6.3 MB of HTML in this data set): its in-page tag
+  filter was a client-side multi-select over those items (Q-061d). Spec 020 (#1324) now
+  ships page 1 of the tag, and a tag selection other than the page's tag opens the main
+  listing with it.
 - On the cached twins the server renders with the internal path, so `usePathname()`-based
   active states (header) can differ until the first client navigation (Q-061e).
 - Sending only the message namespaces client components use (a page carries the whole
@@ -255,3 +312,15 @@ faster in the same test (5.3 GB: more pages served per second, each leaving its 
 - `apps/web/lib/auth/__tests__/shared-render-tenant.spec.ts` — the shared-render tenant pick.
 - `apps/web/lib/seo/__tests__/item-rating-wiring.spec.ts` — updated for the shared-render
   tenant.
+- `apps/web/lib/utils/__tests__/search-focus-handoff.spec.ts` — R19: the focus handoff (same
+  commit only, shown box only, caret kept inside the value) and its wiring (the discover layout
+  holds the filter scope, `Listing` skips its own there, the box hands over in layout effects),
+  and the kept scope following the URL (setters, parse replay, silent default-sort restore,
+  every setter write, the location ones included, carrying the sort, which `buildFilterSearch`
+  leaves out when it is the site's default: `filter-url-writes.spec.ts`).
+- `apps/web-e2e/tests/public/search.spec.ts` — R19: on a production build, typing "tes", waiting
+  for `?q=tes`, then typing "t" gives "test" in the still focused box; a caret moved to the start
+  stays there; clearing back to `/` keeps the focus; the Home link right after `/?tags=x` or
+  `/?tags=x&sort=name-desc` lands on `/` with no query and shows the unfiltered listing; with
+  the page clock paused, a search typed while that link's URL waits for its replay is kept and
+  written without the tag.

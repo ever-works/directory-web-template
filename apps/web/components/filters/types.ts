@@ -40,6 +40,12 @@ export interface FilterContextType {
   setSelectedCategories: Dispatch<SetStateAction<CategoryId[]>>;
   sortBy: SortOption;
   setSortBy: Dispatch<SetStateAction<SortOption>>;
+  /**
+   * Put the sort back to the configured default without a URL write of its own (nothing to do
+   * when it already is the default). With `rewritePending`, a write the caller already
+   * scheduled from the old sort is replaced by one with the default, which leaves `sort=` out.
+   */
+  restoreDefaultSort: (rewritePending?: boolean) => void;
   clearAllFilters: () => void;
   removeSelectedTag: (tagId: TagId) => void;
   addSelectedTag: (tagId: TagId) => void;
@@ -60,6 +66,23 @@ export interface FilterContextType {
   setLocationCity: (city: string | null) => void;
   setLocationCountry: (country: string | null) => void;
   clearLocationFilter: () => void;
+  /**
+   * Whether `FilterURLParser` should copy the URL's query string into the filter state.
+   * False for one of the provider's own URL writes that a newer edit has replaced.
+   */
+  acceptURLChange: (search: string) => boolean;
+  /**
+   * The id of the tag a tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) resolved its path to, as
+   * its route passes it to the filter scope; null elsewhere. A path naming the tag by its display
+   * name (`/tags/Open%20Source/2`) selects this id, the one the items carry.
+   */
+  pathTag: string | null;
+  /**
+   * The id of the category a category's listing (`/categories/<id>`) resolved its path to, as its
+   * route passes it to the filter scope; null elsewhere. A path naming the category by its display
+   * name (`/categories/Time%20Tracking`) selects this id.
+   */
+  pathCategory: string | null;
 }
 
 /**

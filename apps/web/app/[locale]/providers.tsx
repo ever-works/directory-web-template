@@ -3,6 +3,7 @@
 import type { Config } from '@/lib/content';
 import { HeroUIProvider } from '@heroui/react';
 import { usePathname } from 'next/navigation';
+import { ChatMemory } from '@/components/ai/ChatMemory';
 import { ConfigProvider } from './config';
 import {
 	ConfirmProvider,
@@ -102,7 +103,7 @@ export function Providers({ config, children, dehydratedState }: ProvidersProps)
 	return (
 		<NavigationProvider>
 			<QueryClientProvider dehydratedState={dehydratedState}>
-				{renderProviders()}
+				<ChatMemory>{renderProviders()}</ChatMemory>
 			</QueryClientProvider>
 		</NavigationProvider>
 	);

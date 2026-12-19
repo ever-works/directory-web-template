@@ -129,7 +129,7 @@ server-rendered body.
 |---|---|---|
 | Item | `/[locale]/items/[slug]` | `generateStaticParams() { return [] }`: ISR for every slug |
 | Home, `/discover`, `/discover/<n>` | `/[locale]/discover/[page]/cached` | `next.config.ts` rewrite when no `q` / `sort` / `tags` / `categories` |
-| Category, `?page=<n>` | `/[locale]/cached-category/[category]/[page]` | rewrite when no `q` / `sort` / `tags` |
+| Category, `?page=<n>` | `/[locale]/categories/[category]/cached/[page]` | rewrite when no `q` / `sort` / `tags` (not for a category whose id is `category`) |
 | Tag | `/[locale]/tags/[tag]` | ISR for every tag (the page still carries the whole catalogue, Q-061d) |
 | About, FAQ, legal, help, comparisons, pages | their routes | static, prerendered for the default locale |
 
@@ -144,7 +144,7 @@ every page: keep those at 600 s or key them by the content revision, as
 `getCachedConfig` is. Cloudflare caches HTML only when a Cache Rule makes it
 eligible; with one, it honours `s-maxage`. Cached responses carry no `Set-Cookie`.
 Direct requests for the twin paths (`/<locale>/discover/<n>/cached`,
-`/<locale>/cached-category/...`) answer 404 from `proxy.ts`.
+`/<locale>/categories/<c>/cached/<n>`) answer 404 from `proxy.ts`.
 
 The runtime page cache is kept in memory (LRU, `NEXT_CACHE_MAX_MEMORY_MB`,
 default 256, ~390 item pages) and not written to disk unless `NEXT_ISR_FLUSH_TO_DISK=true`: a

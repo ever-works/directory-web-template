@@ -7,6 +7,7 @@ import { getSiteDescription, getSiteName, getSiteTagline } from "@/lib/seo/site-
 import { CollectionJsonLd } from "@/components/seo/collection-json-ld";
 import { filterItems } from "@/lib/utils";
 import { sortItems, parseCsv } from "@/lib/listing-server";
+import { getListingDefaultSort } from "@/lib/utils/settings";
 import Listing from "../../listing";
 import { toSearchString } from '@/lib/utils/search-string';
 
@@ -161,7 +162,10 @@ export default async function DiscoverListing({
     selectedTags: parseCsv(first(sp.tags)),
     selectedCategories: parseCsv(first(sp.categories)),
   });
-  const sorted = sortItems(filtered, first(sp.sort));
+  // Without `sort=` the listing shows the site's default sort (`homepage.default_sort`), as the
+  // filter state does: the filter URL writes leave the default out (`buildFilterSearch`), and
+  // the cached twin renders `/` with no search params at all.
+  const sorted = sortItems(filtered, first(sp.sort) || getListingDefaultSort());
   const total = sorted.length;
   const pageItems = sorted.slice(start, start + PER_PAGE);
 
@@ -181,6 +185,8 @@ export default async function DiscoverListing({
       total={total}
       basePath="/discover"
       search={toSearchString(sp)}
+      // `layout.tsx` holds the filter state, shared with the cached twin (Spec 061).
+      filterScopeInLayout
     />
     </>
   );

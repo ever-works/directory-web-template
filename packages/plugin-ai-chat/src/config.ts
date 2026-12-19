@@ -6,13 +6,23 @@ import { z } from 'zod';
  *
  * Defaults are chosen so a brand-new template that does **not** set
  * the `aiChat` block at all parses successfully with `enabled: true`,
- * i.e. the chat is **on** by default. Operators who do not provision
+ * i.e. the chat is **on** by default. In template mode operators without
  * `AI_CHAT_API_KEY` get a silent no-op (the layout mount in
  * `apps/web` skips the launcher when the key is missing) — never a
  * broken launcher.
  */
 
-export const CHAT_POSITIONS = ['floating', 'hero-takeover', 'sidebar'] as const;
+export const CHAT_POSITIONS = [
+	'floating',
+	'hero-takeover',
+	'sidebar',
+	'floating-left',
+	'floating-right',
+	'sidebar-left',
+	'sidebar-right',
+	'page',
+	'canvas'
+] as const;
 export type ChatPosition = (typeof CHAT_POSITIONS)[number];
 
 /**
@@ -57,10 +67,25 @@ const authenticatedPersonaSchema = z.object({
 		.default([...AUTHENTICATED_SCENARIOS])
 });
 
+/** A published visitor service, never a provider URL with credentials. */
+function isPublicEndpoint(endpoint: string): boolean {
+	if (/[\\\s?#\p{Cc}]/u.test(endpoint)) return false;
+	if (/^\/(?!\/).+/.test(endpoint)) return true;
+	if (!/^https:\/\/[^/]/i.test(endpoint) || endpoint.split('/')[2]?.includes('@')) return false;
+	try {
+		const url = new URL(endpoint);
+		return url.protocol === 'https:' && !url.username && !url.password;
+	} catch {
+		return false;
+	}
+}
+
 export const AiChatConfigSchema = z
 	.object({
 		enabled: z.boolean().default(true),
 		position: z.enum(CHAT_POSITIONS).default('floating'),
+		connection: z.enum(['template', 'work-si', 'custom']).default('template'),
+		endpoint: z.string().max(2048).refine(isPublicEndpoint).optional(),
 		provider: z.string().min(1).default('openrouter'),
 		// Default to an OpenRouter free-tier model so a directory operator
 		// who just pastes a free OpenRouter API key gets a working chat
@@ -80,7 +105,11 @@ export const AiChatConfigSchema = z
 			scenarios: [...AUTHENTICATED_SCENARIOS]
 		})
 	})
-	.strict();
+	.strict()
+	.refine((config) => !config.enabled || config.connection === 'template' || !!config.endpoint, {
+		path: ['endpoint'],
+		message: 'A public visitor endpoint is required for this connection'
+	});
 
 export type AiChatConfig = z.infer<typeof AiChatConfigSchema>;
 

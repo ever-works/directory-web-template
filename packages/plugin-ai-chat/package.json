@@ -10,7 +10,10 @@
 	"types": "./src/index.ts",
 	"exports": {
 		".": "./src/index.ts",
+		"./release": "./src/release.ts",
+		"./discovery": "./src/discovery.ts",
 		"./config": "./src/config.ts",
+		"./visitor": "./src/visitor.ts",
 		"./tools": "./src/tools/index.ts",
 		"./prompts": "./src/prompts/index.ts",
 		"./agent": "./src/agent.ts"

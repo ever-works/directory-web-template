@@ -2,6 +2,7 @@ import type { ItemData } from "@/lib/content";
 import type { SortOption } from "@/components/filters/types";
 import type { ItemEngagementMetrics } from "@/lib/db/queries/engagement.queries";
 import { itemDateMs } from "@/lib/item-updated-at";
+import { itemNameText } from "@/lib/listing-server";
 
 export const SORT_OPTIONS = {
   POPULARITY: "popularity",
@@ -28,17 +29,18 @@ function getTime(date: Date | string | undefined): number {
 }
 
 /**
- * Sort items by name (ascending)
+ * Sort items by name (ascending). Item YAML is not validated, so a name can arrive as a number
+ * (`name: 1984`): itemNameText reads it as text instead of throwing on `.localeCompare`.
  */
 function sortByNameAsc(a: ItemData, b: ItemData): number {
-  return a.name.localeCompare(b.name);
+  return itemNameText(a.name).localeCompare(itemNameText(b.name));
 }
 
 /**
  * Sort items by name (descending)
  */
 function sortByNameDesc(a: ItemData, b: ItemData): number {
-  return b.name.localeCompare(a.name);
+  return itemNameText(b.name).localeCompare(itemNameText(a.name));
 }
 
 /**
@@ -125,7 +127,8 @@ function calculatePopularityScore(item: ItemWithEngagement): number {
     }
 
     // Name quality: shorter, cleaner names might indicate more polished items
-    const nameLength = item.name.length;
+    // (itemNameText: a YAML `name: 1984` arrives as a number)
+    const nameLength = itemNameText(item.name).length;
     if (nameLength < 20) {
       score += 50;
     } else if (nameLength < 40) {
@@ -177,7 +180,7 @@ function sortByPopularity(a: ItemWithEngagement, b: ItemWithEngagement): number 
   }
   
   // If scores are equal, fall back to alphabetical by name
-  return a.name.localeCompare(b.name);
+  return itemNameText(a.name).localeCompare(itemNameText(b.name));
 }
 
 /**

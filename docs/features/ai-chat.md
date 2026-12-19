@@ -13,17 +13,14 @@ account-aware assistant that can answer "what did I submit last
 week?", surface their favourites, and guide them through completing
 their profile.
 
-> **Status:** Shipped. `aiChat.enabled` defaults to `true`; the only
-> action a directory operator must take is set `AI_CHAT_API_KEY`. If
-> the key is missing, the launcher silently no-ops (a server-side
-> warning is logged once per process).
+> **Status:** Shipped. Chat is enabled by default. The native template provider requires
+> `AI_CHAT_API_KEY`. Work SI and custom connections use a public visitor endpoint instead.
 > **Spec:** [`docs/spec/023-ai-chat/`](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md)
 > **Jira:** [EW-132](https://evertech.atlassian.net/browse/EW-132)
 
 ## What it does
 
-When enabled, a floating chat launcher appears on every public page
-of your directory. Visitors can:
+When enabled, chat is available from every public directory header and in the layout you select. Visitors can
 
 - **Browse and search** items conversationally ("show me popular
   open-source tools tagged with billing").
@@ -31,10 +28,10 @@ of your directory. Visitors can:
   a human in the loop.
 - **Navigate** — the chat can take them to a specific item,
   category, tag, or the submission form.
-- **(Signed-in only)** ask about their own submissions, favourites,
+- **(Signed-in, template provider only)** ask about their own submissions, favourites,
   and profile.
 
-The chat is built on the [Vercel AI SDK](https://ai-sdk.dev/) and
+The built-in provider uses the [Vercel AI SDK](https://ai-sdk.dev/) and
 streams completions from any OpenAI-compatible provider. OpenRouter
 is the default, but you can point it at OpenAI, Anthropic-via-OpenRouter,
 Groq, Together, or any other OpenAI-shaped endpoint.
@@ -50,22 +47,55 @@ Groq, Together, or any other OpenAI-shaped endpoint.
 | App (route)              | `apps/web/app/api/chat/route.ts`                | Session, rate-limit, provider, dispatch          |
 | App (DI seam)            | `apps/web/lib/services/chat-context.service.ts` | Wires `AiChatToolContext` to repos + Git-CMS     |
 | App (persistence)        | `apps/web/lib/repositories/chat.repository.ts`  | Opt-in conversation history (Drizzle)            |
-| App (UI)                 | `apps/web/components/ai/`                       | 7 React components for the floating layout       |
+| App (UI)                 | `apps/web/components/ai/`                       | Shared launcher, conversation and canvas       |
 | App (mount)              | `apps/web/components/ai/AiChatMount.tsx`        | Server-gates by `aiChat.enabled`                 |
 
 ## Enabling it
 
-The chat is **on by default** — every field of the `aiChat` block has
-a default value, and `aiChat.enabled` itself defaults to `true`. The
-only action a directory operator must take to activate the chat is
-set `AI_CHAT_API_KEY` (step 2 below).
+Choose a connection in the top-level `aiChat` block in `.works/works.yml`. Placement is independent of the connection. Set `enabled: false` to turn chat off.
+
+### Work SI or a custom visitor service
+
+Use the public endpoint issued for this Work. Select `work-si` for Work SI or `custom` for a service implementing the same contract. This example assumes a same-origin route provided by the operator.
+
+```yaml
+aiChat:
+    enabled: true
+    position: canvas
+    connection: work-si
+    endpoint: /api/work-si/ask
+```
+
+The endpoint must be a public HTTPS URL or a route starting with a single slash. Limit it to 2,048 characters and free of user information, secrets, whitespace, backslashes, query strings and fragments. The template does not create that route. For a different origin, enable CORS for the directory origin, POST and the JSON content type. Supply rate limits, public-only data access and any upstream credentials on the service. Never put a provider API key or an administrator URL in this setting.
+
+The browser sends a JSON POST only when a visitor asks a question. The first request contains just `question` and `locale`. A follow-up includes the last opaque `cursor` if present. No browser credentials, referrer, account ID, private transcript or current page are sent. The directory server never fetches this address. For example, a service could reply with
+
+```json
+{
+    "answer": "Here is one time tracker.",
+    "cursor": "opaque-turn-id",
+    "canvas": {
+        "type": "list",
+        "title": "Time trackers",
+        "items": [{ "title": "Clockify", "description": "Track project hours", "path": "/item/clockify" }]
+    }
+}
+```
+
+Only `answer` is required. The template displays plain text up to 32,000 characters and keeps an optional cursor of at most 4,096 characters in memory. Lists show up to 20 cards. Descriptions and paths are optional. To open a directory item directly, return `"canvas": { "type": "page", "path": "/item/clockify" }`. Only public item paths with a valid slug are eligible for previews. Other destinations are ignored.
+
+These modes treat every visitor as anonymous, even after sign-in. They disable the native `/api/chat` route, account tools and local history persistence. A missing or invalid endpoint or a disabled anonymous persona hides the chat. The service controls its own data retention.
+
+### Built-in template provider
+
+Omit `connection` or use `connection: template` to keep the existing provider setup. The remaining setup steps apply to this mode only.
 
 ### 1. (Optional) Tune the `aiChat` block in your `works.yml`
 
 ```yaml
 aiChat:
     enabled: true # default; set false to hide the launcher entirely
-    position: floating # floating | hero-takeover | sidebar
+    position: floating # See the placement table below
     provider: openrouter
     model: meta-llama/llama-3.3-70b-instruct:free
     defaultLocale: en
@@ -82,7 +112,7 @@ You only need to add this block to override a default. To turn the
 chat off, set `aiChat.enabled: false`. The schema lives at
 [`packages/plugin-ai-chat/src/config.ts`](https://github.com/ever-works/directory-web-template/blob/develop/packages/plugin-ai-chat/src/config.ts).
 
-### 2. Set the API key (required)
+### 2. Set the template API key (required)
 
 The chat needs a server-side OpenAI-compatible API key. Add to
 `apps/web/.env.local`:
@@ -124,16 +154,30 @@ question, and you should see a streaming reply.
 
 ## Configuration reference
 
-### `aiChat.enabled` (boolean, default `false`)
+### `aiChat.enabled` (boolean, default `true`)
 
-Master switch. When `false`, **no chat JS, CSS, or DOM ships** on
-public routes — the launcher import is gated server-side.
+Set this to `false` to hide the launcher and chat commands and return 404 from chat pages and the chat API. In template mode the public interface also stays hidden without a provider key.
 
-### `aiChat.position` (`'floating'` | `'hero-takeover'` | `'sidebar'`)
+### `aiChat.position`
 
-Where the chat surface lives. Only `floating` is fully implemented
-in v1; the other two fall back to `floating` until their dedicated
-layouts ship (tracked under T-005d in the spec).
+Choose one default in the top-level `aiChat` block in `.works/works.yml`. Set `enabled: false` to disable every chat surface and the chat API. Keep provider credentials in server environment variables.
+
+| Value | What visitors see |
+| --- | --- |
+| `sidebar-left` | Chat, then the existing listing with its optional categories, then the page content. |
+| `sidebar-right` | The existing listing and its optional categories, then chat on the right. |
+| `floating-left` or `floating-right` | A button in the selected lower corner opens a dismissible dialog. |
+| `page` | A header button opens the full conversation at `/chat`. |
+| `canvas` | A header button opens `/chat/canvas` with chat on the left and a workspace on the right. |
+| `floating` (default) | The original corner button follows the language direction. |
+| `sidebar` | Alias for `sidebar-right`. |
+| `hero-takeover` | Preserves its existing floating fallback. |
+
+On screens narrower than 1280 px, a sidebar becomes a corner button. Below 768 px the canvas uses separate chat and preview controls. Existing listing layouts still decide whether the category list appears.
+
+Open **Search** from the sticky header or press **Ctrl+K** or **Cmd+K**. Type an item name, use the arrow keys and Enter, or choose a navigation command. Escape closes the palette. Search stays available when chat is disabled or the provider key is missing. When chat is available, choose **Open chat**, **Full-page chat** or **Chat with canvas** from any public directory page. Choosing **Ask** copies the query to the composer for review. Only sending it starts a chat request.
+
+The canvas turns public `searchItems` results into links. Asking to open a specific item lets `getItemDetails` display its actual directory page in the right pane. The app builds the route from the returned item slug. It accepts no model-provided URLs or HTML. The provider must support tool calls for automatic previews. The conversation and draft stay in memory while switching views within a locale. A reload starts a fresh UI session.
 
 ### `aiChat.provider`, `aiChat.model`
 
@@ -253,21 +297,11 @@ All six locales (en / fr / es / de / ar / zh) ship 29 keys each:
 - Message decoration (`ASSISTANT_LABEL`, `YOU_LABEL`,
   `TOOL_RESULT_LABEL`, `TOOL_RESULT_FROM`).
 
-Arabic is RTL — the launcher anchors to bottom-left automatically
-via the existing `rtl:left-6 rtl:right-auto` Tailwind utilities.
+The legacy `floating` setting follows the reading direction and opens on the left in Arabic. Explicit left and right placements keep the chosen physical side.
 
 ## Bundle impact
 
-- **When disabled:** zero chat-related JS, CSS, or DOM on public
-  routes. `AiChatMount` short-circuits server-side and never imports
-  the launcher.
-- **When enabled:** the launcher button is small (~few KB). The
-  heavy panel (`ai`, `@ai-sdk/react`, message components, HeroUI
-  Modal subtree) is lazy-loaded via `next/dynamic` only when the
-  visitor opens the chat for the first time.
-
-This preserves the Article V performance budget (Spec 018) — the
-public listing bundle does not regress when chat is enabled.
+The server supplies the validated position or `null` to the directory shell. A disabled directory still has search and navigation commands. Its shell skips the dynamic chat launcher. The launcher loads the AI SDK and panel on first open, including when a wide sidebar or a dedicated route is initially visible.
 
 ## Analytics
 
@@ -289,12 +323,12 @@ Five PostHog events are tracked via the typed `AnalyticsEvent` enum
     aiChat:
         enabled: true
     ```
-2. Set `AI_CHAT_API_KEY` in `apps/web/.env.local`.
+2. For the template provider, set `AI_CHAT_API_KEY` in `apps/web/.env.local`. For Work SI or a custom service, configure the public endpoint instead.
 3. `pnpm dev`, open `http://localhost:3000`.
 4. Click the chat launcher in the bottom-right.
-5. Ask `"What can I find here?"` — expect a streamed reply.
-6. (Signed in) ask `"What did I submit?"` — expect a list (with links)
-   if you have prior submissions.
+5. Ask "What can I find here?" and check the reply.
+6. With the template provider, sign in and ask "What did I submit?" Check that earlier submissions appear with links.
+7. With Work SI or a custom endpoint, confirm the chat stays anonymous even after sign-in. Account shortcuts and private submissions must stay hidden.
 
 ## Troubleshooting
 
@@ -314,3 +348,19 @@ Five PostHog events are tracked via the typed `AnalyticsEvent` enum
 - Internationalisation: [Spec 005](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/005-internationalisation/spec.md)
 - Typed analytics events: [Spec 016](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/016-typed-analytics-events/spec.md)
 - Performance budget: [Spec 018](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/018-performance-budget/spec.md)
+
+## Optional hosted discovery
+
+For a public Work SI directory, configure `aiChat.enabled: true`, `connection: work-si` and `endpoint: https://service.example/api/work-si/ask` inside the chat settings. In the deployment environment, set `WORK_SI_SERVICE_ORIGIN=https://service.example` and `WORK_SI_DIRECTORY_ORIGIN=https://directory.example` with no path or trailing slash. The directory origin must be the one approved by the publisher. Both values are public origins. Do not supply tokens or private URLs. Leave both unset for the existing behavior, including a chat service without public discovery.
+
+The service must support anonymous CORS for that exact directory origin. It returns an approved publication at `GET /api/work-si/manifest` with `origin`, `work_si_release` and `sources`. Each source has a slug, title, description, item path and digest. An answer must name that release and carry a `claims` array matching its sources by slug, item path and digest. Only the exact answer `The published directory does not have enough evidence to answer this question.` may have empty claims. It has no preview. The template checks the current release before continuing and again before showing results. Withdrawal, malformed data or service failure blocks hosted content. The directory and local search remain usable.
+
+### Deploy and test a hosted directory
+
+Use HTTPS for both origins. Literal loopback origins are supported for local tests. The browser sends the service only a question, locale and optional continuation cursor. Hosted chat shows a numbered list of links to local item pages. The preview uses only the approved title and description. The directory can continue to serve its ordinary public pages and search during a chat outage.
+
+Server routes read the manifest with the configured directory origin. They never derive the service address from a request, item, chat message or YAML field. `/llms.txt`, `/llms-full.txt`, `/.well-known/mcp.json` and `/mcp` observe the public release without using the local catalog cache. The short summary lists approved links. The longer summary includes their public descriptions. The read-only tools include `work_si_release` in structured results. Keep private records out of local site content. Bypass CDN caching on these routes and purge older summaries when changing modes.
+
+To run the hosted Playwright test, use the public canvas fixture with `endpoint: https://fixture.example/api/work-si/ask`, `WORK_SI_SERVICE_ORIGIN=https://fixture.example` and `WORK_SI_DIRECTORY_ORIGIN` set to the exact local site origin. Run `hosted-directory.spec.ts` with `E2E_HOSTED_CHAT_FIXTURE=true`. The test intercepts the public endpoints, changes the release and then revokes access. It makes no model requests.
+
+[Desktop source link and preview](../spec/023-ai-chat/screenshots/hosted.png) · [Mobile source link](../spec/023-ai-chat/screenshots/hosted-mobile.png)

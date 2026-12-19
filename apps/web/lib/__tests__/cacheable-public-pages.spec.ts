@@ -42,7 +42,8 @@ describe('cacheable public pages (spec 061)', () => {
 	});
 
 	it('the item and tag pages are ISR for every slug and set the request locale', () => {
-		for (const page of ['app/[locale]/items/[slug]/page.tsx', 'app/[locale]/tags/[tag]/page.tsx']) {
+		// `/tags/<tag>` is served by its cached twin (`tags/[tag]/cached`) when its query names no filter.
+		for (const page of ['app/[locale]/items/[slug]/page.tsx', 'app/[locale]/tags/[tag]/cached/page.tsx']) {
 			const source = flat(page);
 			assert.ok(source.includes('export async function generateStaticParams() { return []; }'), page);
 			assert.ok(source.includes('setRequestLocale(locale);'), page);
@@ -60,14 +61,18 @@ describe('cacheable public pages (spec 061)', () => {
 		const config = flat('next.config.ts');
 		assert.ok(config.includes("destination: '/:locale/discover/1/cached'"));
 		assert.ok(config.includes("destination: '/:locale/discover/:page/cached'"));
-		assert.ok(config.includes("destination: '/:locale/cached-category/:category/1'"));
+		assert.ok(config.includes("destination: '/:locale/categories/:category/cached/1'"));
+		assert.ok(config.includes("destination: '/:locale/categories/:category/cached/:page'"));
 		assert.ok(config.includes("const discoverFilters = ['q', 'sort', 'tags', 'categories'].map(query);"));
 		assert.ok(config.includes("const categoryFilters = ['q', 'sort', 'tags'].map(query);"));
+		assert.ok(config.includes("destination: '/:locale/tags/:tag/cached'"));
+		assert.ok(config.includes("const tagFilters = ['q', 'sort', 'categories', 'city', 'country', 'near_lat', 'near_lng', 'radius'].map(query);"));
 		// Every cached rule must be conditioned on the filter parameters being absent.
 		const rules = config.slice(config.indexOf('const cachedListings = ['), config.indexOf('return [ ...mdMirrors'));
 		const destinations = rules.match(/destination: '[^']+'/g) ?? [];
-		const missing = rules.match(/missing: (discoverFilters|categoryFilters|\[\.\.\.categoryFilters, query\('page'\)\])/g) ?? [];
-		assert.equal(destinations.length, 5, 'expected five cached listing rules');
+		const missing =
+			rules.match(/missing: (discoverFilters|categoryFilters|tagFilters|\[\.\.\.categoryFilters, query\('page'\)\])/g) ?? [];
+		assert.equal(destinations.length, 6, 'expected six cached listing rules');
 		assert.equal(missing.length, destinations.length, 'a cached rule without its missing filters would cache filtered URLs');
 		// Only canonical page numbers go to the twins; /discover/0 or ?page=abc stay dynamic.
 		// (next.config.ts holds the regex escaped in a string: `\\d`.)
@@ -92,6 +97,7 @@ describe('cacheable public pages (spec 061)', () => {
 		for (const page of [
 			'app/[locale]/(listing)/discover/[page]/page.tsx',
 			'app/[locale]/(listing)/tags/[...tag]/page.tsx',
+			'app/[locale]/tags/[tag]/page.tsx',
 			'app/[locale]/categories/[category]/page.tsx'
 		]) {
 			assert.ok(code(page).includes('search={toSearchString(sp)}'), page);

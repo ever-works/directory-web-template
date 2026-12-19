@@ -48,9 +48,14 @@ test.describe('Public: Categories — landing page (/categories)', () => {
 		const visible = await firstCard.isVisible().catch(() => false);
 		test.skip(!visible, 'No clickable category cards present');
 
-		await firstCard.click();
-		// Lands on home (root or `/discover/1`) with `?categories=` set.
-		await page.waitForURL((url) => url.searchParams.has('categories'), { timeout: PAGE_READY_TIMEOUT });
+		// Lands on home (root or `/discover/1`) with `?categories=` set. The card navigates from its
+		// React click handler, so a click that lands before hydration (the page is only at
+		// `domcontentloaded` here) does nothing: click again until the URL changes.
+		const onListing = () => new URL(page.url()).searchParams.has('categories');
+		await expect(async () => {
+			if (!onListing()) await firstCard.click({ timeout: 5_000 });
+			await expect.poll(onListing, { timeout: 5_000 }).toBe(true);
+		}).toPass({ timeout: PAGE_READY_TIMEOUT * 2 });
 		expect(page.url()).toMatch(/[?&]categories=/);
 	});
 

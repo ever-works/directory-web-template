@@ -18,6 +18,8 @@ import { useItemFiltering } from "./hooks/use-item-filtering";
 import { useItemSorting } from "./hooks/use-item-sorting";
 import { usePaginationLogic, useFilterChangeDetection } from "./hooks/use-pagination-logic";
 import { useServerInfiniteLoading } from "./hooks/use-server-infinite-loading";
+import { buildListingPageUrl, listingGridPerPage } from "@/lib/utils/listing-page-url";
+import type { ListingPageStyle } from "@/lib/utils/listing-page-href";
 import { SharedCardHeader, EmptyState } from "./shared-card-header";
 import { SharedCardGrid } from "./shared-card-grid";
 import { SharedCardPagination } from "./shared-card-pagination";
@@ -35,6 +37,12 @@ export interface BaseCardProps {
   totalCount?: number;
   /** Query string (without `?`) the page was rendered for, on listings rendered per request. */
   search?: string;
+  /** The category `/categories/<id>` lists by its path; infinite scroll asks the API for it too. */
+  initialCategory?: string | null;
+  /** The tag `/tags/<id>/<n>` lists by its path; infinite scroll asks the API for it too. */
+  initialTag?: string | null;
+  /** Where a server-sliced listing's route reads its page number (default: a path segment). */
+  pageStyle?: ListingPageStyle;
 }
 
 export interface CardConfigOptions {
@@ -70,6 +78,7 @@ interface FilterState {
   setSortBy: (sort: SortOption) => void;
   selectedTag: TagId | null;
   setSelectedTag: (tag: TagId | null) => void;
+  selectedCategories: string[];
 }
 
 // ===================== Constants =====================
@@ -160,15 +169,17 @@ export function SharedCard(props: ExtendedCardProps) {
     page,
     total,
     basePath,
+    initialCategory,
+    initialTag,
+    pageStyle,
   } = props;
 
   // Merge config with defaults
-  const config = useMemo(() => ({ ...DEFAULT_CONFIG, ...rawConfig }), [rawConfig]);
-  const perPage = config.perPage ?? PER_PAGE;
+  const mergedConfig = useMemo(() => ({ ...DEFAULT_CONFIG, ...rawConfig }), [rawConfig]);
 
   // Get theme and filter state
   const { layoutKey, setLayoutKey, paginationType, isMapView, setIsMapView } = useLayoutTheme();
-  const { searchTerm, selectedTags, sortBy, selectedTag } = useFilters();
+  const { searchTerm, selectedTags, sortBy, selectedTag, selectedCategories } = useFilters();
   const t = useTranslations("listing");
   const locale = useLocale();
   // Not useSearchParams(): this grid renders on cached (ISR) listing pages, where that
@@ -181,6 +192,11 @@ export function SharedCard(props: ExtendedCardProps) {
   // would otherwise compute `totalPages = ceil(items.length / perPage) = 1`
   // and silently hide the pagination controls.
   const isServerSliced = typeof total === 'number' && total > items.length;
+
+  // A server-sliced listing comes in the server's pages of PER_PAGE; the page size the caller asked
+  // for (HOME_TWO: the visitor's `itemsPerPage`) only pages a listing the browser holds whole.
+  const perPage = listingGridPerPage(isServerSliced, mergedConfig.perPage);
+  const config = useMemo(() => ({ ...mergedConfig, perPage }), [mergedConfig, perPage]);
 
   // Map view availability
   const { settings: locationSettings } = useLocationSettings();
@@ -221,8 +237,9 @@ export function SharedCard(props: ExtendedCardProps) {
       page,
       basePath,
       search: sp ? `?${sp}` : '',
+      pageStyle,
     };
-  }, [isServerSliced, total, page, basePath, searchParams]);
+  }, [isServerSliced, total, page, basePath, searchParams, pageStyle]);
 
   // Handle pagination
   const {
@@ -232,7 +249,7 @@ export function SharedCard(props: ExtendedCardProps) {
     handlePageChange,
     resetToFirstPage,
   } = usePaginationLogic(sortedItems, {
-    perPage: config.perPage,
+    perPage,
     showPagination: config.showPagination ?? true,
     serverPagination,
   });
@@ -243,22 +260,23 @@ export function SharedCard(props: ExtendedCardProps) {
     selectedTags,
     selectedTag,
     sortBy,
-    resetToFirstPage
+    resetToFirstPage,
+    selectedCategories
   );
 
   // Build the JSON-listing URL for the next page in server-paginated infinite
-  // mode. Filters / sort live in the current URL; we only swap the `page`.
+  // mode. Filters / sort live in the current URL, and a category or tag page's
+  // own category or tag in its path (`buildListingPageUrl`).
   const buildPageUrl = useCallback(
-    (nextPage: number) => {
-      // Read the query when the request is made: the context value is '' until the
-      // browser has reported it, and an early fetch would drop the filters.
-      const params = new URLSearchParams(
-        typeof window === 'undefined' ? searchParams?.toString() ?? '' : window.location.search
-      );
-      params.set('page', String(nextPage));
-      return `/api/items/listing?${params.toString()}`;
-    },
-    [searchParams]
+    (nextPage: number) =>
+      buildListingPageUrl(
+        // Read the query when the request is made: the context value is '' until the
+        // browser has reported it, and an early fetch would drop the filters.
+        typeof window === 'undefined' ? searchParams?.toString() ?? '' : window.location.search,
+        nextPage,
+        { category: initialCategory, tag: initialTag }
+      ),
+    [searchParams, initialCategory, initialTag]
   );
 
   // Client-side infinite loading (legacy path — full catalogue in memory).
@@ -373,7 +391,7 @@ export function SharedCard(props: ExtendedCardProps) {
         filteredCount={filteredCount}
         totalCount={totalCount}
         isInfinite={paginationType === "infinite"}
-        start={paginationType === "infinite" ? 0 : (currentPage - 1) * (config.perPage || PER_PAGE)}
+        start={paginationType === "infinite" ? 0 : (currentPage - 1) * perPage}
         hasActiveFilters={hasActiveFilters}
         config={config}
         tags={props.tags}
