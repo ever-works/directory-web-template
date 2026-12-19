@@ -189,6 +189,8 @@ MD
 
 # write_item <slug> <name> <description> <category> <tags, comma-separated> <status> <date>
 # One item file with every renderable field set. <date> is the submitted, reviewed and updated time.
+# The icon is a file of the app itself: an icon on another host makes every card wait for the
+# network of the test machine, and slow icons held back the pages the browser specs measure.
 write_item() {
 	local slug=$1 name=$2 description=$3 category=$4 tags=$5 status=$6 date=$7
 	local tag
@@ -199,7 +201,7 @@ write_item() {
 		printf 'name: %s\n' "$name"
 		printf 'description: %s\n' "$description"
 		printf 'source_url: https://example.com/%s\n' "$slug"
-		printf 'icon_url: https://example.com/%s/icon.png\n' "$slug"
+		printf 'icon_url: /logo-symbol.png\n'
 		printf 'category: %s\n' "$category"
 		printf 'tags:\n'
 		for tag in "${tag_list[@]}"; do printf '  - %s\n' "$tag"; done
