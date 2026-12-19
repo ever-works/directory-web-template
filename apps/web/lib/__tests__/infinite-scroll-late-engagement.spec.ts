@@ -13,14 +13,15 @@ import { applyFeaturedFlags, type FeaturedItem } from '../utils/featured-items';
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
- * With the popularity sort (the default), the listing asks for the engagement counts and the
- * featured items in the browser. Their answers give the first page's items new objects, and
+ * The listing asks for the engagement counts in the browser and, with the popularity sort (the
+ * default), for the featured items. Their answers give the first page's items new objects, and
  * `useServerInfiniteLoading` dropped every page the visitor had scrolled to whenever the
  * `initialItems` array was a new one. On a production build with those answers 9 s late, the grid
  * of `/tags/open-source` went 12, 24, 30 items and back to 12, and stayed there.
  *
  * The counts were asked for the first page's items only, so every card scrolled to showed 0 views,
- * votes and comments. Each loaded page now asks for its own items' counts (`loadEngagement`).
+ * votes and comments. Each loaded page now asks for its own items' counts. The listing also asked
+ * with the popularity sort only, so in every other order all cards showed 0; now it always asks.
  *
  * These tests run the real `useItemEngagement`, `applyFeaturedFlags` and `useServerInfiniteLoading`,
  * wired as `globals-client.tsx` and `shared-card/index.tsx` wire them, in React DOM. The component
@@ -34,8 +35,6 @@ type ListingProps = {
 	locale: string;
 	filterKey: string;
 	featured: FeaturedItem[];
-	/** The sort is popularity, the only one the listing asks for counts in. */
-	loadEngagement: boolean;
 };
 type Grid = Omit<ReturnType<typeof useServerInfiniteLoading>, 'displayedItems'> & {
 	displayedItems: ItemWithEngagement[];
@@ -100,9 +99,12 @@ browser.fetch = async (input: string) => {
 };
 
 let grid: Grid;
+/** Whether the first page's counts are loading, which the listing's loading bar shows. */
+let countsLoading = false;
 
-function ListingHarness({ items, total, page, locale, filterKey, featured, loadEngagement }: ListingProps): null {
-	const { items: itemsWithEngagement } = useItemEngagement(items, { enabled: loadEngagement });
+function ListingHarness({ items, total, page, locale, filterKey, featured }: ListingProps): null {
+	const { items: itemsWithEngagement, isLoading } = useItemEngagement(items);
+	countsLoading = isLoading;
 	const initialItems = useMemo(
 		() => (featured.length > 0 ? applyFeaturedFlags(itemsWithEngagement, featured) : itemsWithEngagement),
 		[itemsWithEngagement, featured]
@@ -114,8 +116,7 @@ function ListingHarness({ items, total, page, locale, filterKey, featured, loadE
 		perPage: PER_PAGE,
 		buildPageUrl: (next) => `/api/items/listing?page=${next}`,
 		locale,
-		filterKey,
-		loadEngagement
+		filterKey
 	});
 	return null;
 }
@@ -138,8 +139,7 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 		page: 1,
 		locale: 'en',
 		filterKey: '',
-		featured: [],
-		loadEngagement: true
+		featured: []
 	};
 	let root: { render: (node: unknown) => void; unmount: () => void };
 
@@ -238,32 +238,6 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 		assert.equal(askedCounts.length, 3);
 	});
 
-	it('asks for no counts when the listing loads none', async () => {
-		await show({ loadEngagement: false });
-		await loadMore();
-
-		assert.deepEqual(shownSlugs(), slugsOf('popular', 2));
-		assert.deepEqual(askedCounts, []);
-	});
-
-	it('asks for no counts of a page that arrives after the listing stopped loading them', async () => {
-		await show();
-		listingGate = new Promise((resolve) => (releaseListing = resolve));
-		let loading: Promise<void> | undefined;
-		await act(async () => {
-			loading = grid.loadMore();
-		});
-		// Another sort is picked, and the server has not listed the items for it yet.
-		await show({ loadEngagement: false });
-		await act(async () => {
-			releaseListing?.();
-			await loading;
-		});
-
-		assert.deepEqual(shownSlugs(), slugsOf('popular', 2));
-		assert.equal(askedCounts.length, 1);
-	});
-
 	it('keeps a loaded page, and loads the next one, when its counts fail', async (t) => {
 		const logged = t.mock.method(console, 'error', () => undefined);
 		await show();
@@ -275,6 +249,17 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 		assert.deepEqual(shownSlugs(), slugsOf('popular', 2));
 		await loadMore();
 		assert.deepEqual(shownSlugs(), slugsOf('popular', 3));
+	});
+
+	it('stops loading when the listing becomes empty before its counts arrive', async () => {
+		await show();
+		assert.equal(countsLoading, true);
+		await show({ items: [], total: 0, filterKey: 'q=nothing' });
+		assert.equal(countsLoading, false);
+
+		await act(async () => answerEngagement[0](1));
+		assert.deepEqual(shownSlugs(), []);
+		assert.equal(countsLoading, false);
 	});
 
 	it('drops counts asked for before the listing changed', async () => {
@@ -352,11 +337,13 @@ describe('what the listing hands useServerInfiniteLoading', () => {
 		);
 	});
 
-	it('loads the counts of the next pages when it loads those of the first, in both layouts', () => {
+	it('asks for the counts in every order, and for the featured items in the popularity order only', () => {
 		const listing = flat('app/[locale]/(listing)/globals-client.tsx');
-		assert.ok(options.includes('loadEngagement,'));
-		assert.ok(listing.includes('useItemEngagement(props.items, { enabled: shouldLoadPopularityData })'));
-		assert.equal(listing.split('loadEngagement={shouldLoadPopularityData}').length - 1, 2);
-		assert.ok(flat('components/home-two/home-two-layout.tsx').includes('loadEngagement={props.loadEngagement}'));
+		assert.ok(listing.includes('= useItemEngagement(props.items);'));
+		assert.ok(
+			listing.includes(
+				'useFeaturedItemsSection({ limit: 6, enabled: sortBy === SORT_OPTIONS.POPULARITY && !locationFilter.sortByDistance })'
+			)
+		);
 	});
 });

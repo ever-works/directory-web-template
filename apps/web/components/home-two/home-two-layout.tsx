@@ -53,8 +53,6 @@ type Home2LayoutProps = {
   enableSorting?: boolean;
   /** Where the route reads its page number (`'query'`: `/categories/<id>?page=<n>`). */
   pageStyle?: ListingPageStyle;
-  /** `true` when the items carry engagement counts, so infinite scroll loads the next pages' too. */
-  loadEngagement?: boolean;
 };
 
 export function HomeTwoLayout(props: Home2LayoutProps) {
@@ -103,7 +101,6 @@ export function HomeTwoLayout(props: Home2LayoutProps) {
           initialCategory={props.initialCategory}
           initialTag={props.initialTag}
           pageStyle={props.pageStyle}
-          loadEngagement={props.loadEngagement}
         />
       </Container>
     </div>

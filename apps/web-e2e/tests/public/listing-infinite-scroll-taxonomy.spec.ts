@@ -22,10 +22,11 @@ import { SearchBar } from '../../page-objects/public/search-bar.page';
  * the route reads; they used to work on the catalogue in the browser. A tag selection other than
  * the page's tag opens the main listing with it (`/?tags=<id>,<other>`).
  *
- * With the popularity sort the page asks for the engagement counts after it opened. When they came
+ * The page asks for the engagement counts after it opened. When they came
  * after the reader had scrolled, the grid dropped every page but the first: 12, 24, 30 items, then
  * back to 12 for good. The counts now only fill in the cards. They were asked for the first page's
- * items only, so the cards of later pages showed 0; each loaded page now asks for its own.
+ * items only, so the cards of later pages showed 0; each loaded page now asks for its own. They
+ * were also asked for with the popularity sort only, so in any other order every card showed 0.
  */
 
 const PAGE_READY_TIMEOUT = 30_000;
@@ -249,49 +250,51 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		for (const url of requests) expect(new URL(url).searchParams.get('tag')).toBe(id);
 	});
 
-	test('engagement counts that arrive after scrolling keep the loaded pages and show on every card', async ({
-		page,
-		request
-	}) => {
-		const tag = await findListing(request, 'tags', 'tags', 2, 60);
-		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
-		const id = tag as string;
-		const { total } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
+	for (const [order, query] of [
+		['in the default order', ''],
+		['sorted by name', '?sort=name-asc']
+	]) {
+		test(`engagement counts that arrive after scrolling keep the loaded pages and show on every card, ${order}`, async ({
+			page,
+			request
+		}) => {
+			const tag = await findListing(request, 'tags', 'tags', 2, 60);
+			test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+			const id = tag as string;
+			const { total } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
 
-		// Every count is 734, sent when the test says so.
-		let sendCounts: () => void = () => undefined;
-		const countsSent = new Promise<void>((resolve) => (sendCounts = resolve));
-		let countsAsked = 0;
-		await page.route('**/api/items/engagement?**', async (route) => {
-			countsAsked++;
-			const slugs = (new URL(route.request().url()).searchParams.get('slugs') ?? '').split(',');
-			await countsSent;
-			const counts = { views: 734, votes: 734, favorites: 734, comments: 734, avgRating: 0 };
-			await route.fulfill({ json: { metrics: Object.fromEntries(slugs.map((slug) => [slug, counts])) } });
+			// Every count is 734, sent when the test says so.
+			let sendCounts: () => void = () => undefined;
+			const countsSent = new Promise<void>((resolve) => (sendCounts = resolve));
+			await page.route('**/api/items/engagement?**', async (route) => {
+				const slugs = (new URL(route.request().url()).searchParams.get('slugs') ?? '').split(',');
+				await countsSent;
+				const counts = { views: 734, votes: 734, favorites: 734, comments: 734, avgRating: 0 };
+				await route.fulfill({ json: { metrics: Object.fromEntries(slugs.map((slug) => [slug, counts])) } });
+			});
+
+			await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}${query}`);
+			await expect
+				.poll(
+					async () => {
+						await scrollToEnd(page);
+						return cardCount(page);
+					},
+					{ timeout: 60_000 }
+				)
+				.toBe(total);
+			const loaded = await gridSlugs(page);
+			const cardsWithCounts = page
+				.locator('.listing-client [data-testid="listing-card"]')
+				.filter({ has: page.getByText('734', { exact: true }) });
+			await expect(cardsWithCounts).toHaveCount(0);
+
+			sendCounts();
+
+			await expect(cardsWithCounts).toHaveCount(total);
+			expect(await gridSlugs(page)).toEqual(loaded);
 		});
-
-		await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}`);
-		await expect
-			.poll(
-				async () => {
-					await scrollToEnd(page);
-					return cardCount(page);
-				},
-				{ timeout: 60_000 }
-			)
-			.toBe(total);
-		test.skip(countsAsked === 0, 'The default sort is not popularity, so the page asks for no counts');
-		const loaded = await gridSlugs(page);
-		const cardsWithCounts = page
-			.locator('.listing-client [data-testid="listing-card"]')
-			.filter({ has: page.getByText('734', { exact: true }) });
-		await expect(cardsWithCounts).toHaveCount(0);
-
-		sendCounts();
-
-		await expect(cardsWithCounts).toHaveCount(total);
-		expect(await gridSlugs(page)).toEqual(loaded);
-	});
+	}
 });
 
 test.describe('Public: /tags/<id> in standard pagination', () => {
