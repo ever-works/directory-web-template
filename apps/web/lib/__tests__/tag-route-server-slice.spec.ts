@@ -76,7 +76,7 @@ class StubNextResponse extends Response {
 
 let indexOffline = false;
 async function unavailableIndex(): Promise<never> {
-	throw new Error('test index unavailable');
+	throw new Error('test index unavailable\nparams: 40.4168,-3.7038');
 }
 
 const routeStubs: Record<string, unknown> = {
@@ -154,6 +154,16 @@ describe('location on a paged tag', () => {
 			assert.deepEqual(slugs(body.items), slugs(RED_ITEMS.slice(12, 24)));
 			assert.deepEqual(slugs(page.items), slugs(body.items));
 		}
+	});
+
+	it('logs a failed lookup without the coordinates of the visitor', async (t) => {
+		indexOffline = true;
+		const log = t.mock.method(console, 'error', () => {});
+		await listingLocation(new URLSearchParams('near_lat=40.4168&near_lng=-3.7038&radius=50'));
+		assert.equal(log.mock.callCount(), 1);
+		const line = log.mock.calls[0].arguments.join(' ');
+		assert.match(line, /test index unavailable/);
+		assert.doesNotMatch(line, /40\.4168|3\.7038/);
 	});
 
 	it('preserves empty matches and rejects invalid coordinates even during an outage', async () => {

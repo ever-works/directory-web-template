@@ -34,9 +34,17 @@ export async function listingLocation(query: TagListingQuery | URLSearchParams):
 		}
 		const slugs = city ? await index.queryByCity(city) : await index.queryByCountry(country!);
 		return { matches: new Set(slugs) };
-	} catch {
+	} catch (error) {
 		// The optional index can be offline during migrations. Keep the tag usable.
 		// A successful lookup with no hits still returns an empty match set above.
+		console.error('[listingLocation] Location lookup failed, showing the tag without it:', failureReason(error));
 		return undefined;
 	}
+}
+
+/** Why a lookup failed, without the query's values: a database error repeats the visitor's coordinates after its first line. */
+function failureReason(error: unknown): string {
+	if (!(error instanceof Error)) return 'unknown error';
+	const cause = error.cause instanceof Error ? ` (${error.cause.message})` : '';
+	return error.message.split('\n')[0] + cause;
 }
