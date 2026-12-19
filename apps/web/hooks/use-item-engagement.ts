@@ -91,6 +91,8 @@ export function useItemEngagement(
   // Fetch engagement data when items change
   useEffect(() => {
     if (!enabled || slugs.length === 0) {
+      // A request cut off by this change no longer clears the flag itself.
+      setIsLoading(false);
       return;
     }
 

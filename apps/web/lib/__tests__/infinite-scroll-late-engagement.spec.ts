@@ -99,9 +99,12 @@ browser.fetch = async (input: string) => {
 };
 
 let grid: Grid;
+/** Whether the first page's counts are loading, which the listing's loading bar shows. */
+let countsLoading = false;
 
 function ListingHarness({ items, total, page, locale, filterKey, featured }: ListingProps): null {
-	const { items: itemsWithEngagement } = useItemEngagement(items);
+	const { items: itemsWithEngagement, isLoading } = useItemEngagement(items);
+	countsLoading = isLoading;
 	const initialItems = useMemo(
 		() => (featured.length > 0 ? applyFeaturedFlags(itemsWithEngagement, featured) : itemsWithEngagement),
 		[itemsWithEngagement, featured]
@@ -246,6 +249,17 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 		assert.deepEqual(shownSlugs(), slugsOf('popular', 2));
 		await loadMore();
 		assert.deepEqual(shownSlugs(), slugsOf('popular', 3));
+	});
+
+	it('stops loading when the listing becomes empty before its counts arrive', async () => {
+		await show();
+		assert.equal(countsLoading, true);
+		await show({ items: [], total: 0, filterKey: 'q=nothing' });
+		assert.equal(countsLoading, false);
+
+		await act(async () => answerEngagement[0](1));
+		assert.deepEqual(shownSlugs(), []);
+		assert.equal(countsLoading, false);
 	});
 
 	it('drops counts asked for before the listing changed', async () => {
