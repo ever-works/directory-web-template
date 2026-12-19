@@ -7,6 +7,10 @@ sidebar_position: 99
 
 # Documentation & Specs Change Log
 
+## 2026-12-19
+
+- `apps/web/package.json` `pnpm-lock.yaml`: Update `next` and `@next/env` from `^16.4.5` to `^16.5.3` for the [December 2026 security release](https://nextjs.org/blog/december-2026-security-release). No application code changed.
+
 ## 2026-12-15
 
 - [Directory chat](spec/023-ai-chat/): Add anonymous Work SI and custom connections with validated previews ([#1328](https://github.com/ever-works/directory-web-template/pull/1328)).
