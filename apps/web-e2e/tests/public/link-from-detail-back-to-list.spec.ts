@@ -58,8 +58,10 @@ test.describe('Navigation forward + back', () => {
 		await page.goto('/discover/1?sort=newest', { waitUntil: 'domcontentloaded' });
 		await page.goto('/about', { waitUntil: 'domcontentloaded' });
 		await page.goBack({ waitUntil: 'domcontentloaded' });
-		expect(page.url(), 'back should preserve sort param').toContain('sort=newest');
+		// Next.js rewrites the history entry of `/about` once the page is interactive, and `goBack()`
+		// can take that for the navigation. So wait for the address instead of reading it at once.
+		await expect(page, 'back should preserve sort param').toHaveURL(/[?&]sort=newest/);
 		await page.goForward({ waitUntil: 'domcontentloaded' });
-		expect(page.url()).toContain('/about');
+		await expect(page).toHaveURL(/\/about/);
 	});
 });
