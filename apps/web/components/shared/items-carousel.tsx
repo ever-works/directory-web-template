@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useInView } from 'react-intersection-observer';
+import { useItemEngagement } from '@/hooks/use-item-engagement';
 import type { ItemData } from '@/lib/content';
 import Item from '../item';
 
@@ -34,6 +36,10 @@ export function ItemsCarousel({
 
 	const carouselItems = useMemo(() => items.slice(0, max), [items, max]);
 	const carouselItemsTotal = carouselItems.length;
+
+	// The rail closes a long page (an item's), so its counts are asked for when it comes near.
+	const { ref: railRef, inView } = useInView({ triggerOnce: true, rootMargin: '200px' });
+	const { items: itemsWithEngagement } = useItemEngagement(carouselItems, { enabled: inView });
 
 	const carouselRef = useRef<HTMLDivElement>(null);
 	const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
@@ -75,7 +81,7 @@ export function ItemsCarousel({
 	if (carouselItemsTotal === 0) return null;
 
 	return (
-		<div className={`relative ${className ?? ''}`}>
+		<div ref={railRef} className={`relative ${className ?? ''}`}>
 			{isOverflowing && (
 				<button
 					onClick={handlePrev}
@@ -94,7 +100,7 @@ export function ItemsCarousel({
 					className="flex gap-3 transition-transform duration-300 ease-out"
 					style={{ transform: `translateX(-${position}px)` }}
 				>
-					{carouselItems.map((item) => (
+					{itemsWithEngagement.map((item) => (
 						<div key={item.slug} className="flex-shrink-0 w-80">
 							<Item {...item} layout={itemLayout} />
 						</div>

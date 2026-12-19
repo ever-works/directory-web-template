@@ -142,6 +142,7 @@ Spec 020 inverts the model:
 | #1339 | `useServerInfiniteLoading`, `shared-card/index.tsx` | Infinite scroll keeps the pages a visitor loaded when the engagement counts or the featured items arrive late. Both give the first page's items new objects, and the hook started over on every new `initialItems` array: with the popularity sort the grid went 12, 24, 30 items and back to 12, and a next page still on its way was dropped. It now starts over when the first page's slugs, the page number, the total, the language or the filters (`filterKey`: the query, category and tag the server listed the items for) change. |
 | #1340 | `useServerInfiniteLoading`, `useItemEngagement`, `shared-card/index.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | Cards loaded by infinite scroll show their views, votes and comments. The listing asked for the counts of the first page's items only, so every later card showed 0. Each loaded page now shows at once and asks `/api/items/engagement` for its own items (`loadEngagement`), under the rule of the first page: only with the popularity sort, and not while sorting by distance. |
 | #1341 | `globals-client.tsx`, `useServerInfiniteLoading`, `shared-card/index.tsx`, `home-two-layout.tsx` | The cards show their views, votes and comments in every sort order, and while sorting by distance. The listing asked `/api/items/engagement` for them with the popularity sort only (#651), so in any other order every card showed 0. It now asks for each page it shows, which costs those orders one request per page, as the default order already made. The `loadEngagement` switch of #1340 is gone. The featured items are still asked for with the popularity sort only. |
+| #1342 | `collection-detail.tsx`, `alternatives-grid.tsx`, `items-carousel.tsx`, `favorites-client.tsx` | The item cards outside the listing show their views, votes and comments too: on collection and alternatives pages, in the similar items of an item page and in the three lists of the favorites page. None of them asked `/api/items/engagement`, so every card there showed 0. The browser sorts a collection and the favorites, so their popularity order now follows the counts instead of the guess made without them. The similar items' request waits until the rail is within 200px of the screen. The popular items shown to a visitor with no favorites come from the whole catalogue: each page asks for its own 12, and their order does not follow the counts. |
 
 ## 5. Trade-offs and rejected options
 
@@ -482,6 +483,16 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   and sorted by name; the grid fell back to 12 items before #1339, only
   the first 12 cards got counts before #1340, and no card did when
   sorted by name before #1341.
+- `card-engagement-counts.spec.ts` and
+  `tests/client/favorites-engagement-counts.spec.ts` — every card of a
+  collection page, of both groups of an alternatives page, of an item
+  page's similar items and of the favorites page (the favorites, the
+  items recommended under them and, with no favorites, two pages of
+  popular items) shows its own item's views; a collection and the
+  favorites sorted by popularity follow them; the item and favorites
+  pages ask only for the items they show. All six failed before #1342.
+  They use the `scroll-collection` collection and the `grid-maker`
+  alternatives of `seed-ci-content.sh`.
 - `listing-home-two-per-page.spec.ts` — on HOME_TWO with 24 and with 6
   items per page (`localStorage`), the standard bar of `/`, of a category
   and of `/tags/<id>/1` ends at the server's last page, and the tag's
@@ -582,7 +593,9 @@ It also checks that each loaded page asks for its own items' counts
 once and shows them, whatever order the answers come in, that a failed
 answer keeps the page, and that counts asked for before the listing
 changed are dropped; a wiring check pins that the listing asks for them
-in every order.
+in every order. `apps/web/lib/__tests__/card-engagement-wiring.spec.ts`
+reads every component that draws an item card and fails on one that
+does not ask for the counts, since such a card shows 0 without an error.
 `apps/web/lib/__tests__/tag-route-server-slice.spec.ts` covers
 `tagListingPage` (pages, sort and default sort, search and categories),
 checks that page 1 of `/tags/<id>` followed by the pages the real
