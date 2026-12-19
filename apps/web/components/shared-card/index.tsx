@@ -43,8 +43,6 @@ export interface BaseCardProps {
   initialTag?: string | null;
   /** Where a server-sliced listing's route reads its page number (default: a path segment). */
   pageStyle?: ListingPageStyle;
-  /** The caller asked for the engagement counts of `items`; infinite scroll asks for the next pages' too. */
-  loadEngagement?: boolean;
 }
 
 export interface CardConfigOptions {
@@ -174,7 +172,6 @@ export function SharedCard(props: ExtendedCardProps) {
     initialCategory,
     initialTag,
     pageStyle,
-    loadEngagement = false,
   } = props;
 
   // Merge config with defaults
@@ -299,7 +296,6 @@ export function SharedCard(props: ExtendedCardProps) {
     locale,
     // The query and path scope the server sliced `items` for, so it changes together with them.
     filterKey: JSON.stringify([props.search ?? '', initialCategory ?? '', initialTag ?? '']),
-    loadEngagement,
   });
 
   const { displayedItems, hasMore, isLoading, error, loadMore } = isServerSliced

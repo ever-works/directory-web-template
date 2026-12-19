@@ -65,16 +65,14 @@ export default function GlobalsClient(props: ListingProps) {
 	const { selectedCategories, searchTerm, selectedTags, sortBy, isFiltersLoading, locationFilter } = useFilters();
 	const sortedTags = useMemo(() => sortByNumericProperty(props.tags), [props.tags]);
 	const sortedCategories = useMemo(() => sortByNumericProperty(props.categories), [props.categories]);
-	const shouldLoadPopularityData = sortBy === SORT_OPTIONS.POPULARITY && !locationFilter.sortByDistance;
 
 	const { featuredItems } = useFeaturedItemsSection({
 		limit: 6,
-		enabled: shouldLoadPopularityData
+		enabled: sortBy === SORT_OPTIONS.POPULARITY && !locationFilter.sortByDistance
 	});
 
-	const { items: itemsWithEngagement, isLoading: isEngagementLoading } = useItemEngagement(props.items, {
-		enabled: shouldLoadPopularityData
-	});
+	// In every order: the cards show the counts.
+	const { items: itemsWithEngagement, isLoading: isEngagementLoading } = useItemEngagement(props.items);
 
 	const { matchingSlugs, distances, isLoading: isLocationLoading } = useLocationItems(locationFilter);
 
@@ -111,7 +109,7 @@ export default function GlobalsClient(props: ListingProps) {
 
 	const containerWidth = useContainerWidth();
 	const isFluid = containerWidth === 'fluid';
-	const isLoading = isFiltersLoading || isLocationLoading || (shouldLoadPopularityData && isEngagementLoading);
+	const isLoading = isFiltersLoading || isLocationLoading || isEngagementLoading;
 
 	const listingConfig = useMemo(
 		() => ({
@@ -186,7 +184,6 @@ export default function GlobalsClient(props: ListingProps) {
 										// `props.total` is the server-computed filtered total.
 										totalCount={props.total}
 										config={listingConfig}
-										loadEngagement={shouldLoadPopularityData}
 										headerActions={<ExportButton />}
 									/>
 								</div>
@@ -211,7 +208,6 @@ export default function GlobalsClient(props: ListingProps) {
 					filteredAndSortedItems={filteredItems}
 					// Off while the items are in distance order, as in the HOME_ONE grid above.
 					enableSorting={listingConfig.enableSorting}
-					loadEngagement={shouldLoadPopularityData}
 					searchEnabled={props.searchEnabled}
 				/>
 			</div>

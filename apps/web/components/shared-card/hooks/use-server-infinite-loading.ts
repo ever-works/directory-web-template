@@ -20,8 +20,6 @@ interface UseServerInfiniteLoadingProps {
    * not tell them apart.
    */
   filterKey: string;
-  /** Whether to ask for the engagement counts of each page loaded here, as the parent does for `initialItems`. */
-  loadEngagement: boolean;
 }
 
 interface UseServerInfiniteLoadingResult {
@@ -44,8 +42,9 @@ interface UseServerInfiniteLoadingResult {
  * same items (engagement counts or featured flags that arrive late) only
  * update the first page's cards.
  *
- * With `loadEngagement`, each loaded page shows at once and its counts
- * follow in a request for that page's items only.
+ * Each loaded page shows at once and its engagement counts follow in a
+ * request for that page's items only, as the parent asks for those of
+ * `initialItems`.
  */
 export function useServerInfiniteLoading({
   initialItems,
@@ -55,7 +54,6 @@ export function useServerInfiniteLoading({
   buildPageUrl,
   locale,
   filterKey,
-  loadEngagement,
 }: UseServerInfiniteLoadingProps): UseServerInfiniteLoadingResult {
   const [extraItems, setExtraItems] = useState<ItemWithEngagement[]>([]);
   const [nextPage, setNextPage] = useState(initialPage + 1);
@@ -65,12 +63,6 @@ export function useServerInfiniteLoading({
   // Bumped whenever the listing changes: a page requested before that answers for the old
   // filters and must not be appended to the new list.
   const generation = useRef(0);
-  // Read when a page arrives: the visitor can pick another sort while it is on its way, before
-  // the server has listed the items for it.
-  const loadEngagementNow = useRef(loadEngagement);
-  useEffect(() => {
-    loadEngagementNow.current = loadEngagement;
-  }, [loadEngagement]);
 
   const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
 
@@ -121,7 +113,7 @@ export function useServerInfiniteLoading({
       if (requestGeneration !== generation.current) return;
       setExtraItems((prev) => [...prev, ...payload.items]);
       setNextPage((prev) => prev + 1);
-      if (loadEngagementNow.current && payload.items.length > 0) void addEngagement(payload.items, requestGeneration);
+      if (payload.items.length > 0) void addEngagement(payload.items, requestGeneration);
     } catch (err) {
       if (requestGeneration !== generation.current) return;
       setError(err instanceof Error ? err : new Error('Failed to load more items'));
