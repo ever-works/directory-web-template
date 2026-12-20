@@ -45,7 +45,7 @@ Returns a list of active featured items for public display. Automatically filter
       "itemDescription": "Boost your productivity with this amazing tool",
       "itemIconUrl": "https://example.com/icons/tool.png",
       "itemImageUrl": "https://example.com/featured/tool-banner.jpg",
-      "featuredOrder": 10,
+      "featuredOrder": 1,
       "isActive": true,
       "featuredAt": "2024-01-20T10:30:00.000Z",
       "featuredUntil": "2024-02-20T10:30:00.000Z",

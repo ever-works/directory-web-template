@@ -149,7 +149,11 @@ test.describe('Public: the popularity order of the listing', () => {
 			expect((await admin.put(`${api}/${ids[0]}`, { data: { featuredOrder: 0 } })).status()).toBe(200);
 			await expectLeading(a, b);
 		} finally {
-			for (const id of ids) expect((await admin.delete(`${api}/${id}`)).status()).toBe(200);
+			// Each one, also when another fails: a row that stays changes the order for the other tests.
+			const removed = await Promise.allSettled(ids.map((id) => admin.delete(`${api}/${id}`)));
+			expect(
+				removed.map((result) => (result.status === 'fulfilled' ? result.value.status() : result.reason))
+			).toEqual(ids.map(() => 200));
 		}
 		const first = (await ranking()).slice(0, perPage).map((item) => item.slug);
 		for (const slugs of homeByPopularity ? [first, await home()] : [first]) {

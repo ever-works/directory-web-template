@@ -26,7 +26,8 @@ export interface FeaturedItem {
 }
 
 /**
- * The items with `featured` and the admin's "Display Order" set on those an admin features.
+ * The items with `featured` and the admin's "Display Order" set on those an admin features. An order
+ * that is already there stays: it is the server's, and the list the browser holds can be older.
  */
 export function applyFeaturedFlags<T extends ItemData>(
 	items: T[],
@@ -39,10 +40,8 @@ export function applyFeaturedFlags<T extends ItemData>(
 	if (orders.size === 0) return items;
 
 	return items.map((item) => {
-		if (!orders.has(item.slug)) return item;
-		const featuredOrder = orders.get(item.slug);
-		if (item.featured && item.featuredOrder === featuredOrder) return item;
-		return { ...item, featured: true, featuredOrder };
+		if (!orders.has(item.slug) || item.featuredOrder !== undefined) return item;
+		return { ...item, featured: true, featuredOrder: orders.get(item.slug) };
 	});
 }
 

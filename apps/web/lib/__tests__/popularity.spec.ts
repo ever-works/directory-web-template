@@ -106,12 +106,12 @@ describe('the "Popularity" order', () => {
 		assert.deepEqual(order(marked), expected);
 	});
 
-	it('marks an item as featured once: the same marks again change nothing', () => {
-		const marks = [{ itemSlug: 'new-2', featuredOrder: 0, isActive: true }];
-		const once = applyFeaturedFlags(catalogue(dated(4)), marks);
-		applyFeaturedFlags(once, marks).forEach((item, i) => assert.equal(item, once[i]));
-		const [moved] = applyFeaturedFlags([once[2]], [{ ...marks[0], featuredOrder: 5 }]);
-		assert.equal(moved.featuredOrder, 5);
+	it("keeps the server's Display Order when the browser adds its own, older list", () => {
+		const mark = (itemSlug: string, featuredOrder: number) => ({ itemSlug, featuredOrder, isActive: true });
+		const fromServer = applyFeaturedFlags(catalogue(dated(4)), [mark('new-1', 1), mark('new-2', 2)]);
+		const inBrowser = applyFeaturedFlags(fromServer, [mark('new-2', 0), mark('new-1', 1)]);
+		assert.deepEqual(order(inBrowser), ['new-1', 'new-2', 'new-0', 'new-3']);
+		inBrowser.forEach((item, i) => assert.equal(item, fromServer[i]));
 	});
 
 	it('a `featuredOrder` in an item or translation file does not count', () => {

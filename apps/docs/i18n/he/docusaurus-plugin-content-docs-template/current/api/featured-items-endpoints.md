@@ -21,7 +21,7 @@ sidebar_position: 18
 
 ## GET `/api/featured-items`
 
-Returns a list of active featured items for public display. Automatically filters out inactive items and optionally excludes expired items based on their `featuredUntil` date. Items are sorted by featured order (descending) and featured date (descending) for optimal presentation.
+Returns a list of active featured items for public display. Automatically filters out inactive items and optionally excludes expired items based on their `featuredUntil` date. Items are sorted by featured order (lowest number first), then by featured date (most recent first).
 
 ### Query Parameters
 
@@ -85,7 +85,7 @@ Items are sorted by two fields:
       "itemDescription": "Boost your productivity with this amazing tool",
       "itemIconUrl": "https://example.com/icons/tool.png",
       "itemImageUrl": "https://example.com/featured/tool-banner.jpg",
-      "featuredOrder": 10,
+      "featuredOrder": 1,
       "isActive": true,
       "featuredAt": "2024-01-20T10:30:00.000Z",
       "featuredUntil": "2024-02-20T10:30:00.000Z",
@@ -99,7 +99,7 @@ Items are sorted by two fields:
       "itemDescription": "Create stunning designs effortlessly",
       "itemIconUrl": "https://example.com/icons/design.png",
       "itemImageUrl": "https://example.com/featured/design-banner.jpg",
-      "featuredOrder": 8,
+      "featuredOrder": 2,
       "isActive": true,
       "featuredAt": "2024-01-19T15:20:00.000Z",
       "featuredUntil": null,

@@ -118,7 +118,7 @@ import { getTenantId } from '@/lib/auth/tenant';
  *                   itemDescription: "Boost your productivity with this amazing tool"
  *                   itemIconUrl: "https://example.com/icons/tool.png"
  *                   itemImageUrl: "https://example.com/featured/tool-banner.jpg"
- *                   featuredOrder: 10
+ *                   featuredOrder: 1
  *                   isActive: true
  *                   featuredAt: "2024-01-20T10:30:00.000Z"
  *                   featuredUntil: "2024-02-20T10:30:00.000Z"
@@ -130,7 +130,7 @@ import { getTenantId } from '@/lib/auth/tenant';
  *                   itemDescription: "Create stunning designs effortlessly"
  *                   itemIconUrl: "https://example.com/icons/design.png"
  *                   itemImageUrl: "https://example.com/featured/design-banner.jpg"
- *                   featuredOrder: 8
+ *                   featuredOrder: 2
  *                   isActive: true
  *                   featuredAt: "2024-01-19T15:20:00.000Z"
  *                   featuredUntil: null
@@ -142,7 +142,7 @@ import { getTenantId } from '@/lib/auth/tenant';
  *                   itemDescription: "A handy utility for everyday tasks"
  *                   itemIconUrl: "https://example.com/icons/utility.png"
  *                   itemImageUrl: null
- *                   featuredOrder: 5
+ *                   featuredOrder: 3
  *                   isActive: true
  *                   featuredAt: "2024-01-18T09:15:00.000Z"
  *                   featuredUntil: "2024-03-18T09:15:00.000Z"
