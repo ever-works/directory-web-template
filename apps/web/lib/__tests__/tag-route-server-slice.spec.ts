@@ -602,11 +602,11 @@ describe('wiring', () => {
 
 	it('infinite scroll drops a page that answers after the listing changed', () => {
 		const infinite = flat('components/shared-card/hooks/use-server-infinite-loading.ts');
-		assert.ok(infinite.includes('useEffect(() => { generation.current += 1; movedUp.current = 0; rereadFailed.current = false; setExtraItems([]);'));
+		assert.ok(infinite.includes('useEffect(() => { generation.current += 1; movedUp.current = 0; setRereadPending(false); setExtraItems([]);'));
 		assert.ok(infinite.includes('const requestGeneration = generation.current;'));
 		assert.ok(
 			infinite.includes(
-				'const items = await fetchPage(nextPage); if (requestGeneration !== generation.current) return;'
+				'const items = nextPage <= totalPages ? await fetchPage(nextPage) : []; if (requestGeneration !== generation.current) return;'
 			)
 		);
 		assert.ok(infinite.includes('} catch (err) { if (requestGeneration !== generation.current) return; setError('));

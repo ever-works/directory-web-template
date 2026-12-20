@@ -363,6 +363,26 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 			);
 			assert.deepEqual(requestedPages, [2, 1, 3, 1, 2]);
 		});
+
+		it('tries a page that failed again after the last one too', async () => {
+			await show();
+			await loadMore();
+			reordered = withOnTop(30);
+			failing = [1];
+			await loadMore();
+			assert.deepEqual(numbers(), upTo(29));
+			assert.equal(grid.hasMore, true);
+
+			failing = [];
+			requestedPages = [];
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(TOTAL)
+			);
+			assert.deepEqual(requestedPages, [1, 3, 2]);
+			assert.equal(grid.hasMore, false);
+		});
 	});
 
 	const changes: [string, Partial<ListingProps>][] = [

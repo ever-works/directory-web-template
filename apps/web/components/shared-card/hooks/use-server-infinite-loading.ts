@@ -74,8 +74,9 @@ export function useServerInfiniteLoading({
   const generation = useRef(0);
   // Items that came again, less those found for them: how many moved up and are not shown yet.
   const movedUp = useRef(0);
-  // Whether a page could not be read again: the next `loadMore` then tries once more.
-  const rereadFailed = useRef(false);
+  // A page could not be read again and an item is still missing: the next `loadMore` tries once
+  // more, also when the last page is loaded.
+  const [rereadPending, setRereadPending] = useState(false);
 
   const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
 
@@ -86,7 +87,7 @@ export function useServerInfiniteLoading({
   useEffect(() => {
     generation.current += 1;
     movedUp.current = 0;
-    rereadFailed.current = false;
+    setRereadPending(false);
     setExtraItems([]);
     setNextPage(initialPage + 1);
     setError(null);
@@ -97,7 +98,7 @@ export function useServerInfiniteLoading({
     [initialItems, extraItems]
   );
   const totalPages = Math.max(1, Math.ceil(total / perPage));
-  const hasMore = nextPage <= totalPages && displayedItems.length < total;
+  const hasMore = displayedItems.length < total && (nextPage <= totalPages || rereadPending);
 
   const addEngagement = useCallback(async (items: ItemData[], requestGeneration: number) => {
     try {
@@ -145,13 +146,13 @@ export function useServerInfiniteLoading({
           return true;
         });
 
-      const items = await fetchPage(nextPage);
+      const items = nextPage <= totalPages ? await fetchPage(nextPage) : [];
       if (requestGeneration !== generation.current) return;
       let added = takeNew(items);
       const repeated = items.length - added.length;
       movedUp.current += repeated;
-      if (repeated > 0 || rereadFailed.current) {
-        rereadFailed.current = false;
+      let failed = false;
+      if (repeated > 0 || rereadPending) {
         // The first page, which the page cache can hold longest, then from the last one back: most
         // items move by a few places.
         const earlier = [initialPage];
@@ -163,11 +164,12 @@ export function useServerInfiniteLoading({
           movedUp.current -= found.length;
           added = [...found, ...added];
           // The visitor still gets the page they scrolled to.
-          if (answers.some((answer) => answer.status === 'rejected')) rereadFailed.current = true;
+          if (answers.some((answer) => answer.status === 'rejected')) failed = true;
         }
       }
       setExtraItems((prev) => [...prev, ...added]);
-      setNextPage((prev) => prev + 1);
+      setNextPage(Math.min(nextPage, totalPages) + 1);
+      setRereadPending(failed && movedUp.current > 0);
       if (added.length > 0) void addEngagement(added, requestGeneration);
     } catch (err) {
       if (requestGeneration !== generation.current) return;
@@ -176,7 +178,17 @@ export function useServerInfiniteLoading({
       setIsLoading(false);
       inFlight.current = false;
     }
-  }, [fetchPage, displayedItems, initialPage, nextPage, hasMore, isLoading, addEngagement]);
+  }, [
+    fetchPage,
+    displayedItems,
+    initialPage,
+    nextPage,
+    totalPages,
+    rereadPending,
+    hasMore,
+    isLoading,
+    addEngagement,
+  ]);
 
   return { displayedItems, hasMore, isLoading, error, loadMore };
 }
