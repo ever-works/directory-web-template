@@ -250,6 +250,43 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		for (const url of requests) expect(new URL(url).searchParams.get('tag')).toBe(id);
 	});
 
+	test('when the order changes after the page opened, each item still shows once', async ({ page, request }) => {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		const { total, perPage, items } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
+		for (let next = 2; items.length < total; next++) {
+			const { items: more } = await listing(request, `tags=${encodeURIComponent(id)}&page=${next}`);
+			expect(more.length, `items on page ${next}`).toBeGreaterThan(0);
+			items.push(...more);
+		}
+
+		// The last item is the first by now, as after a new popularity count: page 2 starts with the
+		// last item of page 1, and the one that moved up is on a page the visitor already has.
+		const changed = [items[total - 1], ...items.slice(0, total - 1)];
+		await page.route('**/api/items/listing?**', (route) => {
+			const asked = Number(new URL(route.request().url()).searchParams.get('page'));
+			return route.fulfill({
+				json: { items: changed.slice((asked - 1) * perPage, asked * perPage), total, page: asked, perPage }
+			});
+		});
+
+		const first = await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}`);
+		await expect
+			.poll(
+				async () => {
+					await scrollToEnd(page);
+					return cardCount(page);
+				},
+				{ timeout: 60_000 }
+			)
+			.toBe(total);
+
+		const shown = await gridSlugs(page);
+		expect(shown.slice(0, first.length)).toEqual(first);
+		expect([...shown].sort()).toEqual(items.map((item) => item.slug).sort());
+	});
+
 	for (const [order, query] of [
 		['in the default order', ''],
 		['sorted by name', '?sort=name-asc']

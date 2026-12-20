@@ -167,7 +167,7 @@ export default async function DiscoverListing({
   // filter state does: the filter URL writes leave the default out (`buildFilterSearch`), and
   // the cached twin renders `/` with no search params at all.
   // "Popularity" mixes the newest items with the most active ones (`lib/popularity.ts`).
-  const sorted = sortItems(await withActivity(filtered), first(sp.sort) || getListingDefaultSort());
+  const sorted = sortItems(await withActivity(filtered, sp.sort), first(sp.sort) || getListingDefaultSort());
   const total = sorted.length;
   const pageItems = sorted.slice(start, start + PER_PAGE);
 

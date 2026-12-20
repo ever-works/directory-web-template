@@ -109,7 +109,7 @@ export default async function TagListing({
   // `/tags/<id>` builds its page 1 the same way (`tagListingPage`).
   const { items: allItems, categories, tags, tag } = listing;
   const { items: pageItems, total, page, start } = tagListingPage(
-    await withActivity(allItems),
+    await withActivity(allItems, sp.sort),
     sp,
     listing.page,
     getListingDefaultSort(),

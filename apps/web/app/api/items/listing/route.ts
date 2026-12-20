@@ -54,7 +54,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<ListingRes
   // Without `sort=`, the site's default sort, as on the SSR route.
   const location = tag ? await listingLocation(sp) : undefined;
   const sorted = atListingLocation(
-    sortItems(await withActivity(filtered), sp.get('sort') || getListingDefaultSort()),
+    sortItems(await withActivity(filtered, sp.get('sort')), sp.get('sort') || getListingDefaultSort()),
     location
   );
   const total = sorted.length;

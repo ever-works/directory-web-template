@@ -174,6 +174,24 @@ describe('the lists that use it', () => {
 		assert.ok(place > 0 && place <= 5, `place ${place}`);
 	});
 
+	it("an `activity` in an item's own file does not replace its counts", () => {
+		const counts = { views: 900, votes: 40, favorites: 12, comments: 6, avgRating: 5 };
+		const items = catalogue([]).concat(
+			dated(30).map(({ slug, age }) => ({
+				slug,
+				name: slug,
+				updatedAt: new Date(NOW - age * DAY),
+				...(age === 29 && { activity: 'hiking', engagement: counts })
+			})) as unknown as ItemData[]
+		);
+		assert.ok(order(items).indexOf('new-29') < 3, order(items).slice(0, 5).join());
+	});
+
+	it('an item named like a built-in property has no activity of its own', () => {
+		const [item] = attachActivity([{ slug: 'constructor', name: 'Constructor' } as ItemData], { other: 2 });
+		assert.equal(item.activity, 0);
+	});
+
 	it('the counts do not move a list the server already ordered', () => {
 		const items = catalogue(fixtures);
 		const withCounts = items.map((item, i) => ({

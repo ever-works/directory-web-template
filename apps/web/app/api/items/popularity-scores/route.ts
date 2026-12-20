@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ items: [], message: 'No items found' });
     }
 
-    const ranking = rankByPopularity(await withActivity(items)).slice(0, limit);
+    const ranking = rankByPopularity(await withActivity(items, 'popularity')).slice(0, limit);
     const metricsMap = await getEngagementMetricsPerItem(ranking.map(({ item }) => item.slug));
 
     const rankedItems = ranking.map(({ item, score, activity, datePlace, activityPlace }, index) => ({

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchEngagementMetrics, type ItemWithEngagement } from '@/hooks/use-item-engagement';
 import type { ItemData } from '@/lib/content';
 
+/** How many of the last loaded pages are read again when the order changed, next to the first one. */
+const LAST_PAGES_TO_REREAD = 3;
+
 interface UseServerInfiniteLoadingProps {
   /** Initial page slice (server-rendered). */
   initialItems: ItemData[];
@@ -45,6 +48,11 @@ interface UseServerInfiniteLoadingResult {
  * Each loaded page shows at once and its engagement counts follow in a
  * request for that page's items only, as the parent asks for those of
  * `initialItems`.
+ *
+ * The order can change between the first page, which comes from the page
+ * cache, and the next ones (the hourly popularity order, a content sync). An
+ * item already shown is then not shown twice, and as each one that comes
+ * again stands for one that moved up, the pages before are read again for it.
  */
 export function useServerInfiniteLoading({
   initialItems,
@@ -63,6 +71,8 @@ export function useServerInfiniteLoading({
   // Bumped whenever the listing changes: a page requested before that answers for the old
   // filters and must not be appended to the new list.
   const generation = useRef(0);
+  // Items that came again, less those found for them: how many moved up and are not shown yet.
+  const movedUp = useRef(0);
 
   const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
 
@@ -72,12 +82,16 @@ export function useServerInfiniteLoading({
   // they arrive, and a reset then took away the pages the visitor had loaded.
   useEffect(() => {
     generation.current += 1;
+    movedUp.current = 0;
     setExtraItems([]);
     setNextPage(initialPage + 1);
     setError(null);
   }, [initialSlugs, initialPage, total, locale, filterKey]);
 
-  const displayedItems = extraItems.length === 0 ? initialItems : [...initialItems, ...extraItems];
+  const displayedItems = useMemo(
+    () => (extraItems.length === 0 ? initialItems : [...initialItems, ...extraItems]),
+    [initialItems, extraItems]
+  );
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   const hasMore = nextPage <= totalPages && displayedItems.length < total;
 
@@ -94,15 +108,12 @@ export function useServerInfiniteLoading({
     }
   }, []);
 
-  const loadMore = useCallback(async () => {
-    if (inFlight.current || isLoading || !hasMore) return;
-    inFlight.current = true;
-    const requestGeneration = generation.current;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const url = `${buildPageUrl(nextPage)}${buildPageUrl(nextPage).includes('?') ? '&' : '?'}lang=${encodeURIComponent(locale)}`;
-      const response = await fetch(url, { cache: 'no-store' });
+  const fetchPage = useCallback(
+    async (page: number): Promise<ItemData[]> => {
+      const url = buildPageUrl(page);
+      const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}lang=${encodeURIComponent(locale)}`, {
+        cache: 'no-store',
+      });
       if (!response.ok) {
         throw new Error(`Listing API ${response.status}`);
       }
@@ -110,10 +121,47 @@ export function useServerInfiniteLoading({
       if (!Array.isArray(payload.items)) {
         throw new Error('Listing API returned malformed items');
       }
+      return payload.items;
+    },
+    [buildPageUrl, locale]
+  );
+
+  const loadMore = useCallback(async () => {
+    if (inFlight.current || isLoading || !hasMore) return;
+    inFlight.current = true;
+    const requestGeneration = generation.current;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const shown = new Set(displayedItems.map((item) => item.slug));
+      const takeNew = (items: ItemData[]) =>
+        items.filter((item) => {
+          if (shown.has(item.slug)) return false;
+          shown.add(item.slug);
+          return true;
+        });
+
+      const items = await fetchPage(nextPage);
       if (requestGeneration !== generation.current) return;
-      setExtraItems((prev) => [...prev, ...payload.items]);
+      let added = takeNew(items);
+      const repeated = items.length - added.length;
+      if (repeated > 0) {
+        movedUp.current += repeated;
+        if (movedUp.current > 0) {
+          const first = Math.max(initialPage + 1, nextPage - LAST_PAGES_TO_REREAD);
+          const earlier = [initialPage];
+          for (let page = first; page < nextPage; page++) earlier.push(page);
+          // A page that fails is left out: the visitor still gets the one they scrolled to.
+          const answers = await Promise.allSettled(earlier.map(fetchPage));
+          if (requestGeneration !== generation.current) return;
+          const found = takeNew(answers.flatMap((answer) => (answer.status === 'fulfilled' ? answer.value : [])));
+          movedUp.current -= found.length;
+          added = [...found, ...added];
+        }
+      }
+      setExtraItems((prev) => [...prev, ...added]);
       setNextPage((prev) => prev + 1);
-      if (payload.items.length > 0) void addEngagement(payload.items, requestGeneration);
+      if (added.length > 0) void addEngagement(added, requestGeneration);
     } catch (err) {
       if (requestGeneration !== generation.current) return;
       setError(err instanceof Error ? err : new Error('Failed to load more items'));
@@ -121,7 +169,7 @@ export function useServerInfiniteLoading({
       setIsLoading(false);
       inFlight.current = false;
     }
-  }, [buildPageUrl, locale, nextPage, hasMore, isLoading, addEngagement]);
+  }, [fetchPage, displayedItems, initialPage, nextPage, hasMore, isLoading, addEngagement]);
 
   return { displayedItems, hasMore, isLoading, error, loadMore };
 }

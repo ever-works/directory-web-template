@@ -227,6 +227,9 @@ Spec 020 inverts the model:
   on busy sites; it is the date order when there is no activity or no
   database. Page 1, the pages infinite scroll appends and the grids sorted
   in the browser order by the same rule (#1343).
+- [x] Infinite scroll shows each item once when the order changes between
+  the first page, which can come from the page cache, and the next ones,
+  and it shows the item that moved up in its place (#1343).
 - [x] Infinite scroll on a category page (`/categories/<id>`) and on a
   paged tag page (`/tags/<id>/<n>`) appends that listing's next page:
   the items the route's own next page lists (`?page=2`, `/tags/<id>/3`),
@@ -494,7 +497,8 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   first; the page shows the API's order and keeps it once the counts are
   in. Unit tests cover the order itself (`lib/__tests__/popularity.spec.ts`)
   and where its activity comes from, with the fallbacks to the date order
-  (`popularity-listing.spec.ts`).
+  (`popularity-listing.spec.ts`), and an order that changes while a
+  visitor scrolls (`infinite-scroll-late-engagement.spec.ts`).
 - `card-engagement-counts.spec.ts` and
   `tests/client/favorites-engagement-counts.spec.ts` — every card of a
   collection page, of both groups of an alternatives page, of an item

@@ -4,6 +4,7 @@ import { CACHE_TTL } from '@/lib/cache-config';
 import type { ItemData } from '@/lib/content';
 import { getItemSignals } from '@/lib/db/queries/engagement.queries';
 import { activityScores, attachActivity } from '@/lib/popularity';
+import { getListingDefaultSort } from '@/lib/utils/settings';
 
 /** A listing does not wait longer for the database: it shows the date order instead. */
 const MAX_WAIT_MS = 2000;
@@ -66,7 +67,15 @@ export async function getItemActivity(): Promise<Activity> {
 	return latest.activity;
 }
 
-/** The items with the activity the "Popularity" order needs (`sortItems`). */
-export async function withActivity<T extends ItemData>(items: T[]): Promise<T[]> {
-	return attachActivity(items, await getItemActivity());
+/**
+ * The items with the activity the "Popularity" order needs (`sortItems`). `sort` is the order the
+ * visitor asked for, if any, else the site's default counts. The other orders do not use the
+ * activity, so they do not wait for it.
+ */
+export async function withActivity<T extends ItemData>(
+	items: T[],
+	sort: string | string[] | null | undefined
+): Promise<T[]> {
+	const order = (Array.isArray(sort) ? sort[0] : sort) || getListingDefaultSort();
+	return order === 'popularity' ? attachActivity(items, await getItemActivity()) : items;
 }

@@ -478,7 +478,7 @@ describe('wiring', () => {
 		assert.ok(page.includes('searchParams: Promise<TagListingQuery>;'));
 		assert.ok(page.includes('const tagItems = filterItems(items, { selectedTags: [matchedTag.id] });'));
 		assert.ok(
-			page.includes('tagListingPage( await withActivity(tagItems), sp, 1, getListingDefaultSort(), await listingLocation(sp) );'),
+			page.includes('tagListingPage( await withActivity(tagItems, sp.sort), sp, 1, getListingDefaultSort(), await listingLocation(sp) );'),
 			'page 1, as /tags/<id>/1 builds it'
 		);
 		assert.ok(page.includes('items={pageItems} total={total} start={start} page={page}'));
@@ -496,7 +496,7 @@ describe('wiring', () => {
 
 	it('/tags/<id>/<n> builds its pages the same way', () => {
 		const page = flat('app/[locale]/(listing)/tags/[...tag]/page.tsx');
-		assert.ok(page.includes('tagListingPage( await withActivity(allItems), sp, listing.page, getListingDefaultSort(), await listingLocation(sp) );'));
+		assert.ok(page.includes('tagListingPage( await withActivity(allItems, sp.sort), sp, listing.page, getListingDefaultSort(), await listingLocation(sp) );'));
 		// Its page links encode the tag id too: `/tags/a%2Fb/3`, not `/tags/a/b/3`.
 		assert.ok(page.includes('basePath={`/tags/${encodeURIComponent(tag)}`}'));
 		assert.doesNotMatch(page, /sortItems\(/);
@@ -602,11 +602,11 @@ describe('wiring', () => {
 
 	it('infinite scroll drops a page that answers after the listing changed', () => {
 		const infinite = flat('components/shared-card/hooks/use-server-infinite-loading.ts');
-		assert.ok(infinite.includes('useEffect(() => { generation.current += 1; setExtraItems([]);'));
+		assert.ok(infinite.includes('useEffect(() => { generation.current += 1; movedUp.current = 0; setExtraItems([]);'));
 		assert.ok(infinite.includes('const requestGeneration = generation.current;'));
 		assert.ok(
 			infinite.includes(
-				'if (requestGeneration !== generation.current) return; setExtraItems((prev) => [...prev, ...payload.items]);'
+				'const items = await fetchPage(nextPage); if (requestGeneration !== generation.current) return;'
 			)
 		);
 		assert.ok(infinite.includes('} catch (err) { if (requestGeneration !== generation.current) return; setError('));

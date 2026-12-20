@@ -123,7 +123,7 @@ export default async function CategoryListing({
   // previously this route shipped the full ~992-item catalogue (~3.7 MB) on
   // every request.
   const { items: pageItems, total, page, start } = categoryListingPage(
-    await withActivity(allItems),
+    await withActivity(allItems, sp.sort),
     resolvedCategory,
     sp,
     getListingDefaultSort()

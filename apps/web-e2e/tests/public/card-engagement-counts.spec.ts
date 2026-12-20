@@ -45,8 +45,13 @@ test.describe('Public: engagement counts on item cards', () => {
 			.filter({ hasText: /^(Popularity|Name A-Z|Name Z-A|Newest|Oldest)$/ })
 			.first();
 		await trigger.scrollIntoViewIfNeeded();
-		await trigger.click();
-		await page.getByRole('menuitem', { name: 'Popularity' }).click();
+		// A click before the page is hydrated is lost, so click again until the menu is open.
+		const popularity = page.getByRole('menuitem', { name: 'Popularity' });
+		await expect(async () => {
+			if (!(await popularity.isVisible())) await trigger.click();
+			await expect(popularity).toBeVisible({ timeout: 2_000 });
+		}).toPass({ timeout: PAGE_READY_TIMEOUT });
+		await popularity.click();
 
 		// 06 is the newest and 01 the oldest: by date alone the collection runs from 06 to 01, by views
 		// alone it starts with 03. The order adds up both places (docs/features/popularity-order.md).

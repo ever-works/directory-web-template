@@ -121,7 +121,7 @@ export default async function TagListing({
   // `/tags/<id>/1` lists it (`tagListingPage`).
   const tagItems = filterItems(items, { selectedTags: [matchedTag.id] });
   const { items: pageItems, total, page, start } = tagListingPage(
-    await withActivity(tagItems),
+    await withActivity(tagItems, sp.sort),
     sp,
     1,
     getListingDefaultSort(),

@@ -108,8 +108,9 @@ describe('GET /api/items/listing sorted by popularity', () => {
 		}
 	});
 
-	it('the other orders do not follow it', async () => {
+	it('the other orders do not follow it, nor wait for it', async () => {
 		assert.deepEqual(await slugsOf(loadRoute(), 'sort=date-desc&page=1'), byDate(0, 12));
+		assert.deepEqual(asked, []);
 	});
 
 	it("reads the deployment's tenant once for the requests of a minute, through a cache of one hour", async () => {
@@ -163,11 +164,14 @@ describe('wiring', () => {
 
 	it('every page that sorts on the server loads the activity before it sorts', () => {
 		for (const [file, call] of [
-			['app/api/items/listing/route.ts', 'sortItems(await withActivity(filtered)'],
-			['app/[locale]/(listing)/discover/[page]/page.tsx', 'sortItems(await withActivity(filtered)'],
-			['app/[locale]/categories/[category]/page.tsx', 'categoryListingPage( await withActivity(allItems)'],
-			['app/[locale]/(listing)/tags/[...tag]/page.tsx', 'tagListingPage( await withActivity(allItems)'],
-			['app/[locale]/tags/[tag]/page.tsx', 'tagListingPage( await withActivity(tagItems)']
+			['app/api/items/listing/route.ts', "sortItems(await withActivity(filtered, sp.get('sort'))"],
+			['app/[locale]/(listing)/discover/[page]/page.tsx', 'sortItems(await withActivity(filtered, sp.sort)'],
+			[
+				'app/[locale]/categories/[category]/page.tsx',
+				'categoryListingPage( await withActivity(allItems, sp.sort)'
+			],
+			['app/[locale]/(listing)/tags/[...tag]/page.tsx', 'tagListingPage( await withActivity(allItems, sp.sort)'],
+			['app/[locale]/tags/[tag]/page.tsx', 'tagListingPage( await withActivity(tagItems, sp.sort)']
 		]) {
 			assert.ok(web(file).includes(call), file);
 		}
