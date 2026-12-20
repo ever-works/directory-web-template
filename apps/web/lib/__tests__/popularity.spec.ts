@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { SORT_OPTIONS, sortItems as sortGridItems } from '@/components/shared-card/utils/sort-utils';
@@ -6,7 +8,14 @@ import type { ItemData } from '@/lib/content';
 
 import { parseItemTranslationYaml, parseItemYaml } from '../item-yaml';
 import { sortItems } from '../listing-server';
-import { activityScores, attachActivity, type ItemSignals, rankByPopularity, sortByPopularity } from '../popularity';
+import {
+	activityOfItems,
+	activityScores,
+	attachActivity,
+	type ItemSignals,
+	rankByPopularity,
+	sortByPopularity
+} from '../popularity';
 
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
@@ -217,6 +226,15 @@ describe('the lists that use it', () => {
 	it('an item named like a built-in property has no activity of its own', () => {
 		const [item] = attachActivity([{ slug: 'constructor', name: 'Constructor' } as ItemData], { other: 2 });
 		assert.equal(item.popularityActivity, 0);
+	});
+
+	it('a page sends the browser the activity of its own items only, not that of hidden ones', () => {
+		const items = [{ slug: 'shown' }, { slug: 'quiet' }, { slug: 'constructor' }];
+		assert.deepEqual(activityOfItems(items, { shown: 2, hidden: 5 }), { shown: 2 });
+		assert.equal(activityOfItems(items, undefined), undefined);
+
+		const page = readFileSync(join(__dirname, '../../app/[locale]/favorites/page.tsx'), 'utf8');
+		assert.ok(page.includes('activity={activityOfItems(items, activity)}'));
 	});
 
 	it('the counts do not move a list the server already ordered', () => {

@@ -145,6 +145,7 @@ Spec 020 inverts the model:
 | #1342 | `collection-detail.tsx`, `alternatives-grid.tsx`, `items-carousel.tsx`, `favorites-client.tsx` | The item cards outside the listing show their views, votes and comments too: on collection and alternatives pages, in the similar items of an item page and in the three lists of the favorites page. None of them asked `/api/items/engagement`, so every card there showed 0. The browser sorts a collection and the favorites, so their popularity order now follows the counts instead of the guess made without them. The similar items' request waits until the rail is within 200px of the screen. The popular items shown to a visitor with no favorites come from the whole catalogue: each page asks for its own 12, and their order does not follow the counts. |
 | #1343 | `lib/popularity.ts`, `lib/popularity.server.ts`, `lib/listing-server.ts`, `engagement.queries.ts`, `shared-card/utils/sort-utils.ts`, the listing pages, `/api/items/listing`, `/api/items/popularity-scores`, `favorites/page.tsx` | "Popularity" follows what people do. The server's listings put featured items first and the rest by date, whatever their views and votes; the browser's grids had a points formula of their own. Both now use one rule: featured items first, then every item by its place by date and its place by activity, added up ([Popularity Order](../../features/popularity-order.md)). The activity is made of views (against the site's average), votes, favorites and comments, fades by half in 180 days, and is read for the whole site once an hour. Without a database or any activity the order is the date order, as before. A collection and the favorites use the same rule with the counts on their cards. |
 | #1345 | `lib/popularity.server.ts`, `featured-item.queries.ts`, `lib/cache-invalidation.ts`, `/api/admin/featured-items`, `favorites/page.tsx`, `collections/[slug]/page.tsx` | Items an admin features lead the "Popularity" order. Only `featured: true` in an item's file did; the `featured_items` table reached the browser alone, which put a badge on the first six if they were on the page. The server now marks them before it sorts, every listing and the cached home page follow at the next visit after a change, and an item goes back when its end date passes. Moving an item up or down in the panel erased that date, which would now keep it first for good: it stays. |
+| #1346 | `useServerInfiniteLoading`, `shared-card-pagination.tsx`, `lib/popularity.ts`, `favorites/page.tsx` | Two findings of the review of #1344. The load marker asks for a page when it comes into view, so after a page whose items were all shown already it stayed in view and nothing loaded until the visitor scrolled away and back. It now has the next page's number as its key: the new marker reports at once whether it is in view. The favorites page sent the activity of every item ever viewed or voted for to the browser, hidden and deleted ones included; it sends that of the items it lists (`activityOfItems`). |
 
 ## 5. Trade-offs and rejected options
 
@@ -234,7 +235,11 @@ Spec 020 inverts the model:
   in the panel keeps that date (#1345).
 - [x] Infinite scroll shows each item once when the order changes between
   the first page, which can come from the page cache, and the next ones,
-  and it shows the item that moved up in its place (#1343).
+  and it shows the item that moved up in its place (#1343). After a page
+  that added no card, or too few to move the load marker out of view, it
+  loads the next one without another scroll (#1346).
+- [x] The favorites page sends the browser the activity of the items it
+  lists, not of hidden or deleted ones (#1346).
 - [x] Infinite scroll on a category page (`/categories/<id>`) and on a
   paged tag page (`/tags/<id>/<n>`) appends that listing's next page:
   the items the route's own next page lists (`?page=2`, `/tags/<id>/3`),
