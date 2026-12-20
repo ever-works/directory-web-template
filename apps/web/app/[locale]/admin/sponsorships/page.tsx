@@ -202,7 +202,7 @@ export default function AdminSponsorshipsPage() {
 			/>
 
 			{/* Force Approve Modal */}
-			<Modal isOpen={forceApproveModalOpen} onClose={handleCloseForceApproveModal} size="md">
+			<Modal isOpen={forceApproveModalOpen} onClose={handleCloseForceApproveModal} size="md" scrollBehavior="inside">
 				<ModalContent>
 					<ModalHeader className="flex items-center gap-2">
 						<AlertTriangle className="w-5 h-5 text-amber-500" />

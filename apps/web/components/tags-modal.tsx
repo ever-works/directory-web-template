@@ -34,6 +34,7 @@ export function TagsModal({
       isOpen={isOpen}
       onClose={onClose}
       size="md"
+      scrollBehavior="inside"
       classNames={{
         backdrop: "bg-black/50",
         base: "bg-white dark:bg-white/5 text-gray-900 dark:text-white",

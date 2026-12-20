@@ -127,7 +127,7 @@ import { useTranslations } from 'next-intl';
         </div>
 
         {/* Save Filter Modal */}
-        <Modal isOpen={isOpen} onClose={onClose} size="md">
+        <Modal isOpen={isOpen} onClose={onClose} size="md" scrollBehavior="inside">
           <ModalContent>
             <ModalHeader>{t('SAVE_FILTER_PRESET')}</ModalHeader>
             <ModalBody>
