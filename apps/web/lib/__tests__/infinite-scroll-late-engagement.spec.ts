@@ -364,14 +364,16 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 			assert.deepEqual(requestedPages, [2, 1, 3, 1, 2]);
 		});
 
-		it('tries a page that failed again after the last one too', async () => {
+		it('offers a retry when a page fails after the last one was loaded', async () => {
 			await show();
 			await loadMore();
 			reordered = withOnTop(30);
 			failing = [1];
 			await loadMore();
 			assert.deepEqual(numbers(), upTo(29));
+			// Both together show the Retry button (`InfiniteScrollPagination`), which calls `loadMore`.
 			assert.equal(grid.hasMore, true);
+			assert.ok(grid.error);
 
 			failing = [];
 			requestedPages = [];
@@ -382,6 +384,7 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 			);
 			assert.deepEqual(requestedPages, [1, 3, 2]);
 			assert.equal(grid.hasMore, false);
+			assert.equal(grid.error, null);
 		});
 	});
 

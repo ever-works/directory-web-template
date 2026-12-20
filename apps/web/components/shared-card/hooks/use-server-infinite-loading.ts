@@ -169,7 +169,11 @@ export function useServerInfiniteLoading({
       }
       setExtraItems((prev) => [...prev, ...added]);
       setNextPage(Math.min(nextPage, totalPages) + 1);
-      setRereadPending(failed && movedUp.current > 0);
+      const pending = failed && movedUp.current > 0;
+      setRereadPending(pending);
+      // Further up the next page tries again. After the last one nothing loads by itself, so the
+      // visitor gets the Retry button.
+      if (pending && nextPage >= totalPages) setError(new Error('Failed to load more items'));
       if (added.length > 0) void addEngagement(added, requestGeneration);
     } catch (err) {
       if (requestGeneration !== generation.current) return;
