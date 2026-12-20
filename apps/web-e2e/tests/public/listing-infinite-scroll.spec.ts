@@ -112,6 +112,32 @@ test.describe('Public: Listing — infinite scroll mode', () => {
 		expect(finalCount, `expected item count to grow (was ${initialCount}, now ${finalCount})`).toBeGreaterThan(initialCount);
 	});
 
+	test('a page without new items is followed by the next one, without another scroll', async ({ page }) => {
+		// When the order changes while somebody scrolls, page 2 can list the items of page 1 again.
+		const asked: string[] = [];
+		await page.route('**/api/items/listing?**', async (route) => {
+			const url = new URL(route.request().url());
+			const asksFor = url.searchParams.get('page') ?? '';
+			asked.push(asksFor);
+			if (asksFor === '2') url.searchParams.set('page', '1');
+			await route.continue({ url: url.toString() });
+		});
+		await enableInfiniteMode(page);
+		const cards = page.locator('a[href*="/items/"]');
+		const initialCount = await cards.count();
+		expect(initialCount).toBeGreaterThan(0);
+
+		// The one scroll of this test: the end of the list in the middle of the screen. The load marker
+		// follows it and stays in view as long as no card is added.
+		await cards.last().evaluate((card) => {
+			window.scrollBy(0, card.getBoundingClientRect().bottom - window.innerHeight / 2);
+		});
+
+		await expect.poll(() => asked, { timeout: 20_000 }).toContain('3');
+		expect(asked[0]).toBe('2');
+		await expect.poll(() => cards.count(), { timeout: 20_000 }).toBeGreaterThan(initialCount);
+	});
+
 	test('URL does not change to /discover/2 in infinite mode', async ({ page }) => {
 		await enableInfiniteMode(page);
 		const urlBefore = page.url();

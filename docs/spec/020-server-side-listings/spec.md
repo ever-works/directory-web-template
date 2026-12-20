@@ -465,7 +465,8 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   paginate → click flow.
 - `listing-infinite-scroll.spec.ts` — toggle to infinite via
   `localStorage`, scroll triggers `/api/items/listing?page=2` fetch,
-  items append, URL doesn't advance.
+  items append, URL doesn't advance; after a page that
+  repeats the first one, the next loads without another scroll (#1346).
 - `listing-infinite-scroll-taxonomy.spec.ts` — in infinite mode,
   scrolling a category with two pages and `/tags/<id>/2` of a tag with
   three sends `category=<id>` / `tag=<id>`, every item returned is in
