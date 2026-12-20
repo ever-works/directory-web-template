@@ -25,7 +25,10 @@ export interface FeaturedItem {
 	featuredAt: string;
 }
 
-export function applyFeaturedFlags(items: ItemData[], featuredItems: FeaturedItem[]): ItemData[] {
+export function applyFeaturedFlags<T extends ItemData>(
+	items: T[],
+	featuredItems: Pick<FeaturedItem, 'itemSlug' | 'isActive'>[]
+): T[] {
 	const featuredSlugs = new Set(featuredItems.filter((item) => item.isActive).map((item) => item.itemSlug));
 
 	if (featuredSlugs.size === 0) return items;
@@ -101,7 +104,9 @@ export function isFeaturedItemExpiring(featuredItem: FeaturedItem): boolean {
 /**
  * Filter out expired featured items
  */
-export function filterActiveFeaturedItems(featuredItems: FeaturedItem[]): FeaturedItem[] {
+export function filterActiveFeaturedItems<T extends Pick<FeaturedItem, 'isActive' | 'featuredUntil'>>(
+	featuredItems: T[]
+): T[] {
 	const now = new Date();
 
 	return featuredItems.filter((item) => {

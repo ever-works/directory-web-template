@@ -27,6 +27,8 @@ function logScale(value: number, weight: number = 1000): number {
 /**
  * Calculate TRUE popularity score using real engagement metrics
  *
+ * @deprecated Nothing uses it. The "Popularity" order is `sortByPopularity` in `lib/popularity.ts`.
+ *
  * Uses LOGARITHMIC SCALING for performance at scale (1M+ users)
  * This ensures items continue to differentiate even with millions of interactions
  *

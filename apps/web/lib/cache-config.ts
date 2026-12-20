@@ -17,7 +17,12 @@ export const CACHE_TTL = {
 	/** Site config cache duration - 10 minutes (600 seconds) */
 	CONFIG: 600,
 	/** Static pages cache duration - 10 minutes (600 seconds) */
-	PAGES: 600
+	PAGES: 600,
+	/**
+	 * Item activity behind the "Popularity" order - 1 hour. Reading it goes over every view of the
+	 * site, and a listing's pages must agree on the order while somebody scrolls through them.
+	 */
+	ACTIVITY: 3600
 } as const;
 
 /**
@@ -73,6 +78,9 @@ export const CACHE_TAGS = {
 
 	/** Comparisons by locale */
 	COMPARISONS_LOCALE: (locale: string) => `comparisons:${locale}`,
+
+	/** Items an admin features (`featured_items`), which the "Popularity" order lists first */
+	FEATURED_ITEMS: 'featured-items',
 
 	/** Blog posts by locale */
 	POSTS_LOCALE: (locale: string) => `posts:${locale}`

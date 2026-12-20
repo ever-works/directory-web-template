@@ -35,5 +35,5 @@ export * from './use-geolocation';
 // User profile location hook
 export * from './use-user-location';
 
-// Item engagement hooks (for popularity sorting)
+// Item engagement hooks (counts on listing cards, popularity sorting)
 export * from './use-item-engagement';

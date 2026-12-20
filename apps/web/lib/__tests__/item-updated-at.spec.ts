@@ -82,6 +82,8 @@ describe('the item parser', () => {
 		const source = readFileSync(join(__dirname, '../content.ts'), 'utf8');
 		const parseItem = source.slice(source.indexOf('async function parseItem('), source.indexOf('async function parseTranslation('));
 		assert.ok(parseItem.includes('return parseItemYaml(content, '));
+		const parseTranslation = source.slice(source.indexOf('async function parseTranslation('));
+		assert.ok(parseTranslation.slice(0, parseTranslation.indexOf('\n}')).includes('return parseItemTranslationYaml(content);'));
 		assert.doesNotMatch(source, /from 'date-fns'/);
 	});
 });

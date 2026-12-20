@@ -65,16 +65,14 @@ export default function GlobalsClient(props: ListingProps) {
 	const { selectedCategories, searchTerm, selectedTags, sortBy, isFiltersLoading, locationFilter } = useFilters();
 	const sortedTags = useMemo(() => sortByNumericProperty(props.tags), [props.tags]);
 	const sortedCategories = useMemo(() => sortByNumericProperty(props.categories), [props.categories]);
-	const shouldLoadPopularityData = sortBy === SORT_OPTIONS.POPULARITY && !locationFilter.sortByDistance;
 
 	const { featuredItems } = useFeaturedItemsSection({
 		limit: 6,
-		enabled: shouldLoadPopularityData
+		enabled: sortBy === SORT_OPTIONS.POPULARITY && !locationFilter.sortByDistance
 	});
 
-	const { items: itemsWithEngagement, isLoading: isEngagementLoading } = useItemEngagement(props.items, {
-		enabled: shouldLoadPopularityData
-	});
+	// In every order: the cards show the counts.
+	const { items: itemsWithEngagement, isLoading: isEngagementLoading } = useItemEngagement(props.items);
 
 	const { matchingSlugs, distances, isLoading: isLocationLoading } = useLocationItems(locationFilter);
 
@@ -111,7 +109,7 @@ export default function GlobalsClient(props: ListingProps) {
 
 	const containerWidth = useContainerWidth();
 	const isFluid = containerWidth === 'fluid';
-	const isLoading = isFiltersLoading || isLocationLoading || (shouldLoadPopularityData && isEngagementLoading);
+	const isLoading = isFiltersLoading || isLocationLoading || isEngagementLoading;
 
 	const listingConfig = useMemo(
 		() => ({

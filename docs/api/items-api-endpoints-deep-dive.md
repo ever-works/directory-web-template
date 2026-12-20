@@ -738,7 +738,7 @@ curl -s "http://localhost:3000/api/items/engagement?slugs=awesome-tool,another-t
 
 ### Popularity Scores (Debug)
 
-A debug endpoint that returns items sorted by their calculated popularity score with a detailed breakdown of scoring factors.
+A debug endpoint that returns the items in the order of the listing's "Popularity" sort, with what decides each place.
 
 | Property | Value |
 |----------|-------|
@@ -769,16 +769,9 @@ A debug endpoint that returns items sorted by their calculated popularity score 
       "name": "Top Tool",
       "slug": "top-tool",
       "featured": true,
-      "score": 15234,
-      "scoreBreakdown": {
-        "featured": 10000,
-        "views": 2500,
-        "votes": 1200,
-        "rating": 2100,
-        "favorites": 900,
-        "comments": 234,
-        "recency": 300
-      },
+      "score": 0.15696,
+      "activity": 15.9,
+      "places": { "date": 4, "activity": 1 },
       "engagement": {
         "views": 5000,
         "votes": 50,
@@ -792,21 +785,9 @@ A debug endpoint that returns items sorted by their calculated popularity score 
 }
 ```
 
-#### Scoring Algorithm
+#### The order
 
-The popularity score uses logarithmic scaling to prevent outliers from dominating:
-
-| Factor | Weight | Formula |
-|--------|--------|---------|
-| Featured boost | 10000 | Flat bonus for featured items |
-| Views | 1000 | `log10(views + 1) * 1000` |
-| Votes | 1200 | `log10(max(votes, 0) + 1) * 1200` |
-| Average rating | 500 | `avgRating * 500` |
-| Favorites | 1100 | `log10(favorites + 1) * 1100` |
-| Comments | 1000 | `log10(comments + 1) * 1000` |
-| Recency | up to 1000 | Decaying bonus for items under 180 days old |
-
-Items without engagement data receive a small heuristic score based on metadata quality (tags count, name length, icon presence, promo code).
+The order is the listing's "Popularity" order: featured items first, then each item by its place by date and its place by activity. See [Popularity Order](../features/popularity-order.md).
 
 #### curl Example
 

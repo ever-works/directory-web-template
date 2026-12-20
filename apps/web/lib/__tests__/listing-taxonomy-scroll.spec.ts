@@ -278,15 +278,16 @@ describe("the grid's own sort, which a listing shipped whole now gets", () => {
 		);
 	});
 
-	it('breaks a popularity tie between numeric names by their text instead of throwing', () => {
-		// Same tags, no date, icon or promo code: equal scores, so the name decides.
+	it('keeps the given order on a popularity tie, as the server does, whatever the names are', () => {
+		// No date and no activity: they tie. The name decided here and not on the server, so a list
+		// of one page changed its order in the browser.
 		const items = [
 			{ ...item('later', 1985), tags: ['red'] },
 			{ ...item('earlier', 1984), tags: ['red'] }
 		] as ItemData[];
 		assert.deepEqual(
 			sortGridItems(items, SORT_OPTIONS.POPULARITY).map((i) => i.slug),
-			['earlier', 'later']
+			['later', 'earlier']
 		);
 	});
 });

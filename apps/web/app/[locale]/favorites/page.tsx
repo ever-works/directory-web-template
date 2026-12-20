@@ -5,6 +5,8 @@ import { FavoritesClient } from '@/components/favorites/favorites-client';
 import { FilterProvider } from '@/components/filters/context/filter-context';
 import { getTranslations } from 'next-intl/server';
 import { getCachedItems } from '@/lib/content';
+import { activityOfItems } from '@/lib/popularity';
+import { getItemActivity, withFeatured } from '@/lib/popularity.server';
 import { requireAuth } from '@/lib/auth/guards';
 import { getFeatureFlags } from '@/lib/config/feature-flags';
 import { notFound } from 'next/navigation';
@@ -66,6 +68,7 @@ export default async function FavoritesPage({
     const { items, categories, total, tags } = await getCachedItems({
         lang: locale,
     });
+    const [markedItems, activity] = await Promise.all([withFeatured(items), getItemActivity()]);
 
   return (
     
@@ -86,10 +89,11 @@ export default async function FavoritesPage({
           <FilterProvider>
             <Suspense fallback={<FavoritesSkeleton />}>
               <FavoritesClient 
-                items={items}
+                items={markedItems}
                 categories={categories}
                 total={total}
                 tags={tags}
+                activity={activityOfItems(items, activity)}
                 basePath={`/`}
               />
             </Suspense>

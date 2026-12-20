@@ -1,4 +1,6 @@
-import { test, expect, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { test, expect } from '../../fixtures';
+import { refreshListings } from '../../helpers/refresh-listings';
 import { SearchBar } from '../../page-objects/public/search-bar.page';
 
 /**
@@ -21,6 +23,12 @@ import { SearchBar } from '../../page-objects/public/search-bar.page';
  * (`tag=<id>`). Its sort control and search box write the URL (`/tags/<id>?sort=name-asc`), which
  * the route reads; they used to work on the catalogue in the browser. A tag selection other than
  * the page's tag opens the main listing with it (`/?tags=<id>,<other>`).
+ *
+ * The page asks for the engagement counts after it opened. When they came
+ * after the reader had scrolled, the grid dropped every page but the first: 12, 24, 30 items, then
+ * back to 12 for good. The counts now only fill in the cards. They were asked for the first page's
+ * items only, so the cards of later pages showed 0; each loaded page now asks for its own. They
+ * were also asked for with the popularity sort only, so in any other order every card showed 0.
  */
 
 const PAGE_READY_TIMEOUT = 30_000;
@@ -142,6 +150,9 @@ async function scrollUntilRequest(page: Page, nextPage: number): Promise<Request
 	return requestPromise;
 }
 
+// These tests compare the pages with the API.
+test.beforeEach(({ adminContext }) => refreshListings(adminContext.request));
+
 test.describe('Public: infinite scroll on category and tag pages', () => {
 	test.beforeEach(async ({ page }) => {
 		// `LayoutThemeContext` reads `paginationType` from localStorage after mount.
@@ -243,6 +254,119 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		expect(new Set(slugs).size).toBe(total);
 		for (const url of requests) expect(new URL(url).searchParams.get('tag')).toBe(id);
 	});
+
+	/**
+	 * A tag's listing whose last item becomes the first once page 1 is shown, as after a new popularity
+	 * count: page 2 starts with the last item of page 1, and the one that moved up is on a page the
+	 * visitor already has. The pages in `failing` answer with an error.
+	 */
+	async function changeOrderAfterPageOne(page: Page, request: APIRequestContext) {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		const { total, perPage, items } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
+		for (let next = 2; items.length < total; next++) {
+			const { items: more } = await listing(request, `tags=${encodeURIComponent(id)}&page=${next}`);
+			expect(more.length, `items on page ${next}`).toBeGreaterThan(0);
+			items.push(...more);
+		}
+
+		const failing = new Set<number>();
+		const changed = [items[total - 1], ...items.slice(0, total - 1)];
+		await page.route('**/api/items/listing?**', (route) => {
+			const asked = Number(new URL(route.request().url()).searchParams.get('page'));
+			if (failing.has(asked)) return route.fulfill({ status: 500, json: { error: 'test' } });
+			return route.fulfill({
+				json: { items: changed.slice((asked - 1) * perPage, asked * perPage), total, page: asked, perPage }
+			});
+		});
+		const first = await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}`);
+		return { first, total, slugs: items.map((item) => item.slug), failing };
+	}
+
+	async function scrollUntil(page: Page, cards: number): Promise<void> {
+		await expect
+			.poll(
+				async () => {
+					await scrollToEnd(page);
+					return cardCount(page);
+				},
+				{ timeout: 60_000 }
+			)
+			.toBe(cards);
+	}
+
+	test('when the order changes after the page opened, each item still shows once', async ({ page, request }) => {
+		const { first, total, slugs } = await changeOrderAfterPageOne(page, request);
+		await scrollUntil(page, total);
+
+		const shown = await gridSlugs(page);
+		expect(shown.slice(0, first.length)).toEqual(first);
+		expect([...shown].sort()).toEqual([...slugs].sort());
+	});
+
+	test('an item that moved up can still be loaded at the end when its page failed', async ({ page, request }) => {
+		const { total, slugs, failing } = await changeOrderAfterPageOne(page, request);
+		failing.add(1);
+		await scrollUntil(page, total - 1);
+		expect(await gridSlugs(page)).not.toContain(slugs[total - 1]);
+
+		const retry = page.getByRole('button', { name: 'Retry', exact: true });
+		await expect(retry).toBeVisible();
+		failing.clear();
+		// The click scrolls to the button, which can make the list try again itself and remove the button.
+		await expect(async () => {
+			if (await retry.isVisible()) await retry.click({ timeout: 1000 });
+			expect([...(await gridSlugs(page))].sort()).toEqual([...slugs].sort());
+		}).toPass({ timeout: 30_000 });
+		await expect(retry).toHaveCount(0);
+	});
+
+	for (const [order, query] of [
+		['in the default order', ''],
+		['sorted by name', '?sort=name-asc']
+	]) {
+		test(`engagement counts that arrive after scrolling keep the loaded pages and show on every card, ${order}`, async ({
+			page,
+			request
+		}) => {
+			const tag = await findListing(request, 'tags', 'tags', 2, 60);
+			test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+			const id = tag as string;
+			const { total } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
+
+			// Every count is 734, sent when the test says so.
+			let sendCounts: () => void = () => undefined;
+			const countsSent = new Promise<void>((resolve) => (sendCounts = resolve));
+			await page.route('**/api/items/engagement?**', async (route) => {
+				const slugs = (new URL(route.request().url()).searchParams.get('slugs') ?? '').split(',');
+				await countsSent;
+				const counts = { views: 734, votes: 734, favorites: 734, comments: 734, avgRating: 0 };
+				await route.fulfill({ json: { metrics: Object.fromEntries(slugs.map((slug) => [slug, counts])) } });
+			});
+
+			await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}${query}`);
+			await expect
+				.poll(
+					async () => {
+						await scrollToEnd(page);
+						return cardCount(page);
+					},
+					{ timeout: 60_000 }
+				)
+				.toBe(total);
+			const loaded = await gridSlugs(page);
+			const cardsWithCounts = page
+				.locator('.listing-client [data-testid="listing-card"]')
+				.filter({ has: page.getByText('734', { exact: true }) });
+			await expect(cardsWithCounts).toHaveCount(0);
+
+			sendCounts();
+
+			await expect(cardsWithCounts).toHaveCount(total);
+			expect(await gridSlugs(page)).toEqual(loaded);
+		});
+	}
 });
 
 test.describe('Public: /tags/<id> in standard pagination', () => {
@@ -424,6 +548,13 @@ test.describe('Public: a tag selection that reaches outside /tags/<id>', () => {
 			timeout: PAGE_READY_TIMEOUT
 		});
 		await expect.poll(async () => (await gridSlugs(page)).length, { timeout: PAGE_READY_TIMEOUT }).toBe(12);
+		// The cards are in the server's HTML: a click before React runs is lost, and the test clicks once.
+		const clearAll = page.getByRole('button', { name: 'Clear All', exact: true }).first();
+		await expect
+			.poll(() => clearAll.evaluate((el) => Object.keys(el).some((key) => key.startsWith('__reactProps$'))), {
+				timeout: PAGE_READY_TIMEOUT
+			})
+			.toBe(true);
 		return id;
 	}
 

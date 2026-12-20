@@ -184,20 +184,9 @@ Four parallel queries execute:
 3. Favorite counts from `favorites`
 4. Comment counts and average ratings from `comments` (excluding soft-deleted)
 
-### Popularity Scoring
+### Popularity Order
 
-Items are scored using a logarithmic algorithm:
-
-```ts
-// Approximate max scores at 1M interactions:
-// Featured: 10,000 points (base boost)
-// Views: ~6,000 points (weight: 1000)
-// Votes: ~7,200 points (weight: 1200)
-// Rating: 0-2,500 points (linear, 500 per star)
-// Favorites: ~6,600 points (weight: 1100)
-// Comments: ~6,000 points (weight: 1000)
-// Recency: 0-1,750 points (decay over 180 days)
-```
+The "Popularity" sort of the listings mixes new items with the most active ones, featured items first: see [Popularity Order](./popularity-order.md).
 
 ## Client-Side Analytics
 

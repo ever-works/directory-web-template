@@ -4,6 +4,7 @@ import { featuredItems } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { getTenantId } from '@/lib/auth/tenant';
 import { checkAdminAuth } from '@/lib/auth/admin-guard';
+import { invalidateFeaturedItems } from '@/lib/cache-invalidation';
 
 /**
  * @swagger
@@ -276,7 +277,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 				itemCategory,
 				itemDescription,
 				featuredOrder,
-				featuredUntil: featuredUntil ? new Date(featuredUntil) : null,
+				// The order buttons send only the order: the end date then stays as it is.
+				featuredUntil: featuredUntil === undefined ? undefined : featuredUntil ? new Date(featuredUntil) : null,
 				isActive,
 				updatedAt: new Date()
 			})
@@ -286,6 +288,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 		if (updatedItem.length === 0) {
 			return NextResponse.json({ success: false, error: 'Featured item not found' }, { status: 404 });
 		}
+		invalidateFeaturedItems();
 
 		return NextResponse.json({
 			success: true,
@@ -398,6 +401,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 		if (updatedItem.length === 0) {
 			return NextResponse.json({ success: false, error: 'Featured item not found' }, { status: 404 });
 		}
+		invalidateFeaturedItems();
 
 		return NextResponse.json({
 			success: true,

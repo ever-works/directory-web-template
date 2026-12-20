@@ -139,6 +139,13 @@ Spec 020 inverts the model:
 | #1324 | `tags/[tag]/page.tsx`, `tags/[tag]/cached/page.tsx`, `tags/[tag]/layout.tsx`, `lib/tag-listing-page.ts`, `(listing)/tags/[...tag]/page.tsx`, `next.config.ts`, `proxy.ts`, `useFilterURLSync`, `lib/utils/filter-url-writes.ts`, `FilterURLParser` | `/tags/<id>` ships page 1 of the tag instead of the whole catalogue (`/tags/gtd`: 610 KB of HTML instead of 3.1 MB). It reads `q`, `sort` and `categories`, a cached twin serves the plain URL, and a layout keeps the filter state across the switch. A filter edit on a tag's listing (`/tags/<id>`, `/tags/<id>/<n>`) writes the URL without the path's tag, so the sort control, the search box and the category filter go through the server there; on `/tags/<id>/<n>` the sort control used to change its label only. A tag selection other than the path's tag opens the main listing with it (`/?tags=gtd,free`). |
 | #1326 | `lib/utils/listing-page-href.ts`, `usePaginationLogic`, `shared-card/index.tsx`, `categories/[category]/page.tsx`, `listing.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | The numbered bar of `/categories/<id>` opens `?page=<n>` (page 1: the plain URL), keeping `q` / `sort` / `tags`. It built `/categories/<id>/<n>`, which has no route: every page number answered 404, on HOME_ONE and HOME_TWO. The category route also hands the grid its canonical path (`/categories/<encoded id>`), not the spelling the request used. The bar navigates with the locale-aware router, so `/fr/...` listings (discover and tags too) page within French. |
 | #1327 | `categories/[category]/page.tsx`, `categories/[category]/layout.tsx`, `categories/[category]/cached/[page]/page.tsx`, `lib/category-listing-page.ts`, `next.config.ts`, `proxy.ts`, `useFilterURLSync`, `useFilterState`, `lib/utils/filter-url-writes.ts`, `FilterURLParser` | A filter edit on `/categories/<id>` (search, sort, tags) writes the URL without the path's category (`/categories/<id>?tags=open-source`), so the server filters, the numbered bar counts the filtered pages and infinite scroll appends them; the browser narrowed only the 12 items the page shipped. Another category selection opens the main listing with it, and an edit on `?page=<n>` opens page 1. The cached twin moves to `categories/[category]/cached/[page]`, under a layout that keeps the filter state across the switch to the dynamic route, and a query key given twice no longer answers HTTP 500. |
+| #1339 | `useServerInfiniteLoading`, `shared-card/index.tsx` | Infinite scroll keeps the pages a visitor loaded when the engagement counts or the featured items arrive late. Both give the first page's items new objects, and the hook started over on every new `initialItems` array: with the popularity sort the grid went 12, 24, 30 items and back to 12, and a next page still on its way was dropped. It now starts over when the first page's slugs, the page number, the total, the language or the filters (`filterKey`: the query, category and tag the server listed the items for) change. |
+| #1340 | `useServerInfiniteLoading`, `useItemEngagement`, `shared-card/index.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | Cards loaded by infinite scroll show their views, votes and comments. The listing asked for the counts of the first page's items only, so every later card showed 0. Each loaded page now shows at once and asks `/api/items/engagement` for its own items (`loadEngagement`), under the rule of the first page: only with the popularity sort, and not while sorting by distance. |
+| #1341 | `globals-client.tsx`, `useServerInfiniteLoading`, `shared-card/index.tsx`, `home-two-layout.tsx` | The cards show their views, votes and comments in every sort order, and while sorting by distance. The listing asked `/api/items/engagement` for them with the popularity sort only (#651), so in any other order every card showed 0. It now asks for each page it shows, which costs those orders one request per page, as the default order already made. The `loadEngagement` switch of #1340 is gone. The featured items are still asked for with the popularity sort only. |
+| #1342 | `collection-detail.tsx`, `alternatives-grid.tsx`, `items-carousel.tsx`, `favorites-client.tsx` | The item cards outside the listing show their views, votes and comments too: on collection and alternatives pages, in the similar items of an item page and in the three lists of the favorites page. None of them asked `/api/items/engagement`, so every card there showed 0. The browser sorts a collection and the favorites, so their popularity order now follows the counts instead of the guess made without them. The similar items' request waits until the rail is within 200px of the screen. The popular items shown to a visitor with no favorites come from the whole catalogue: each page asks for its own 12, and their order does not follow the counts. |
+| #1343 | `lib/popularity.ts`, `lib/popularity.server.ts`, `lib/listing-server.ts`, `engagement.queries.ts`, `shared-card/utils/sort-utils.ts`, the listing pages, `/api/items/listing`, `/api/items/popularity-scores`, `favorites/page.tsx` | "Popularity" follows what people do. The server's listings put featured items first and the rest by date, whatever their views and votes; the browser's grids had a points formula of their own. Both now use one rule: featured items first, then every item by its place by date and its place by activity, added up ([Popularity Order](../../features/popularity-order.md)). The activity is made of views (against the site's average), votes, favorites and comments, fades by half in 180 days, and is read for the whole site once an hour. Without a database or any activity the order is the date order, as before. A collection and the favorites use the same rule with the counts on their cards. |
+| #1345 | `lib/popularity.server.ts`, `featured-item.queries.ts`, `lib/cache-invalidation.ts`, `/api/admin/featured-items`, `favorites/page.tsx`, `collections/[slug]/page.tsx` | Items an admin features lead the "Popularity" order. Only `featured: true` in an item's file did; the `featured_items` table reached the browser alone, which put a badge on the first six if they were on the page. The server now marks them before it sorts, every listing and the cached home page follow at the next visit after a change, and an item goes back when its end date passes, up to ten minutes later on a cached page. Moving an item up or down in the panel erased that date, which would now keep it first for good: it stays. |
+| #1346 | `useServerInfiniteLoading`, `shared-card-pagination.tsx`, `lib/popularity.ts`, `favorites/page.tsx` | Two findings of the review of #1344. The load marker asks for a page when it comes into view, so after a page whose items were all shown already it stayed in view and nothing loaded until the visitor scrolled away and back. It now has the next page's number as its key: the new marker reports at once whether it is in view. The favorites page sent the activity of every item ever viewed or voted for to the browser, hidden and deleted ones included; it sends that of the items it lists (`activityOfItems`). |
 
 ## 5. Trade-offs and rejected options
 
@@ -215,8 +222,25 @@ Spec 020 inverts the model:
   the server kept the content order there while the sort control showed
   the default (the browser does not re-sort a server-sliced page), so
   `/` itself was not in the configured order. Sites whose default is
-  popularity see no change: the server's popularity order is the content
-  order.
+  popularity see no change: the server's popularity order was the content
+  order (until #1343).
+- [x] The popularity order shows featured items first, then new items and
+  the most active ones, mixed, so both reach the first page on quiet and
+  on busy sites; it is the date order when there is no activity or no
+  database. Page 1, the pages infinite scroll appends and the grids sorted
+  in the browser order by the same rule (#1343).
+- [x] An item an admin features comes first in the popularity order, as
+  one with `featured: true` in its file does, from the next visit on and
+  until the admin removes it or its end date passes (a cached page can
+  follow that date up to ten minutes late); moving it up or down in the
+  panel keeps the date (#1345).
+- [x] Infinite scroll shows each item once when the order changes between
+  the first page, which can come from the page cache, and the next ones,
+  and it shows the item that moved up in its place (#1343). After a page
+  that added no card, or too few to move the load marker out of view, it
+  loads the next one without another scroll (#1346).
+- [x] The favorites page sends the browser the activity of the items it
+  lists, not of hidden or deleted ones (#1346).
 - [x] Infinite scroll on a category page (`/categories/<id>`) and on a
   paged tag page (`/tags/<id>/<n>`) appends that listing's next page:
   the items the route's own next page lists (`?page=2`, `/tags/<id>/3`),
@@ -447,7 +471,8 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   paginate → click flow.
 - `listing-infinite-scroll.spec.ts` — toggle to infinite via
   `localStorage`, scroll triggers `/api/items/listing?page=2` fetch,
-  items append, URL doesn't advance.
+  items append, URL doesn't advance; after a page that
+  repeats the first one, the next loads without another scroll (#1346).
 - `listing-infinite-scroll-taxonomy.spec.ts` — in infinite mode,
   scrolling a category with two pages and `/tags/<id>/2` of a tag with
   three sends `category=<id>` / `tag=<id>`, every item returned is in
@@ -473,6 +498,34 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   items) and `open-source` tag (30 items), written by
   `apps/web-e2e/scripts/seed-ci-content.sh`; on the earlier three-item
   catalogue no category or tag had a second page and they skipped.
+  "engagement counts that arrive after scrolling keep the loaded pages
+  and show on every card" holds the answers of `/api/items/engagement`
+  back until every item of the tag is on the page, in the default order
+  and sorted by name; the grid fell back to 12 items before #1339, only
+  the first 12 cards got counts before #1340, and no card did when
+  sorted by name before #1341.
+- `listing-popularity-order.spec.ts` — the listing's pages follow the order
+  `/api/items/popularity-scores` reports, each item once, featured items
+  first; the page shows the API's order and keeps it once the counts are
+  in. Unit tests cover the order itself (`lib/__tests__/popularity.spec.ts`)
+  and where its activity comes from, with the fallbacks to the date order
+  (`popularity-listing.spec.ts`), and an order that changes while a
+  visitor scrolls (`infinite-scroll-late-engagement.spec.ts`).
+  An item the admin features leads the reported order and the cached home
+  page at the next visit, and goes back when it is removed. Unit tests
+  cover the end date, the fallbacks and the cache
+  (`popularity-listing.spec.ts`) and the admin routes
+  (`admin-featured-items.spec.ts`).
+- `card-engagement-counts.spec.ts` and
+  `tests/client/favorites-engagement-counts.spec.ts` — every card of a
+  collection page, of both groups of an alternatives page, of an item
+  page's similar items and of the favorites page (the favorites, the
+  items recommended under them and, with no favorites, two pages of
+  popular items) shows its own item's views; a collection and the
+  favorites sorted by popularity follow them, mixed with the dates; the item and favorites
+  pages ask only for the items they show. All six failed before #1342.
+  They use the `scroll-collection` collection and the `grid-maker`
+  alternatives of `seed-ci-content.sh`.
 - `listing-home-two-per-page.spec.ts` — on HOME_TWO with 24 and with 6
   items per page (`localStorage`), the standard bar of `/`, of a category
   and of `/tags/<id>/1` ends at the server's last page, and the tag's
@@ -563,6 +616,19 @@ page sizes 1, 6, 12, 24 and 100: the bar ends at the last non-empty
 server page and scrolling from page 1 or 2 shows the rest of the
 listing once; wiring checks pin the grid and the hooks' formulas, and
 that both collection layouts hand the grid `listingGridTotal`.
+`apps/web/lib/__tests__/infinite-scroll-late-engagement.spec.ts` runs
+the real `useItemEngagement`, `applyFeaturedFlags` and
+`useServerInfiniteLoading` in React DOM: the loaded pages, and a page
+still on its way, stay when the counts or the featured items arrive
+late, and the first page's cards get them; other first-page items,
+another order, page, total, language or filters start the list over.
+It also checks that each loaded page asks for its own items' counts
+once and shows them, whatever order the answers come in, that a failed
+answer keeps the page, and that counts asked for before the listing
+changed are dropped; a wiring check pins that the listing asks for them
+in every order. `apps/web/lib/__tests__/card-engagement-wiring.spec.ts`
+reads every component that draws an item card and fails on one that
+does not ask for the counts, since such a card shows 0 without an error.
 `apps/web/lib/__tests__/tag-route-server-slice.spec.ts` covers
 `tagListingPage` (pages, sort and default sort, search and categories),
 checks that page 1 of `/tags/<id>` followed by the pages the real

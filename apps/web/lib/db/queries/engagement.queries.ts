@@ -1,7 +1,8 @@
-import { sql, inArray, isNull, count, and, eq } from 'drizzle-orm';
+import { sql, inArray, isNull, count, and, eq, type AnyColumn } from 'drizzle-orm';
 import { db } from '../drizzle';
 import { votes, comments, favorites, itemViews } from '../schema';
 import { getTenantId } from '@/lib/auth/tenant';
+import type { ItemSignals } from '@/lib/popularity';
 
 /**
  * Engagement metrics for popularity scoring
@@ -101,6 +102,73 @@ export async function getEngagementMetricsPerItem(itemSlugs: string[]): Promise<
 	}
 
 	return metricsMap;
+}
+
+/** What somebody did counts half after this many days, so old favorites make room (Spec 020). */
+const ACTIVITY_HALF_LIFE_DAYS = 180;
+
+/** 1 for something done now, 0.5 after `ACTIVITY_HALF_LIFE_DAYS`, and so on. */
+const faded = (doneAt: AnyColumn) =>
+	sql`power(0.5::float8, (extract(epoch from now() - ${doneAt}) / 86400.0 / ${ACTIVITY_HALF_LIFE_DAYS})::float8)`;
+
+/**
+ * The activity of every item of a tenant, for the "Popularity" order (`lib/popularity.ts`). Takes
+ * the tenant instead of resolving it, as its result is cached and shared: reading the session
+ * would make a cached page render per request.
+ */
+export async function getItemSignals(tenantId: string): Promise<Map<string, ItemSignals>> {
+	// One comment per person and item, the one that counts most: the same person commenting ten
+	// times is one opinion. The weight by stars is `commentWeight`.
+	const opinions = db
+		.select({
+			itemId: comments.itemId,
+			weight: sql<number>`max(case when ${comments.rating} > 0 then (${comments.rating} - 1) / 4.0 else 0.5 end * ${faded(comments.createdAt)})`.as(
+				'weight'
+			)
+		})
+		.from(comments)
+		.where(and(isNull(comments.deletedAt), eq(comments.tenantId, tenantId)))
+		.groupBy(comments.itemId, comments.userId)
+		.as('opinions');
+
+	const [viewRows, voteRows, favoriteRows, commentRows] = await Promise.all([
+		db
+			.select({ slug: itemViews.itemId, total: sql<number>`sum(${faded(itemViews.viewedAt)})` })
+			.from(itemViews)
+			.where(eq(itemViews.tenantId, tenantId))
+			.groupBy(itemViews.itemId),
+		db
+			.select({
+				slug: votes.itemId,
+				total: sql<number>`sum(case ${votes.voteType} when 'upvote' then 1 when 'downvote' then -1 else 0 end * ${faded(votes.createdAt)})`
+			})
+			.from(votes)
+			.where(eq(votes.tenantId, tenantId))
+			.groupBy(votes.itemId),
+		db
+			.select({ slug: favorites.itemSlug, total: sql<number>`sum(${faded(favorites.createdAt)})` })
+			.from(favorites)
+			.where(eq(favorites.tenantId, tenantId))
+			.groupBy(favorites.itemSlug),
+		db
+			.select({ slug: opinions.itemId, total: sql<number>`sum(${opinions.weight})` })
+			.from(opinions)
+			.groupBy(opinions.itemId)
+	]);
+
+	const signals = new Map<string, ItemSignals>();
+	const add = (rows: { slug: string; total: number }[], key: keyof ItemSignals) => {
+		for (const { slug, total } of rows) {
+			const signal = signals.get(slug) ?? { views: 0, votes: 0, favorites: 0, comments: 0 };
+			signal[key] = Number(total ?? 0);
+			signals.set(slug, signal);
+		}
+	};
+	add(viewRows, 'views');
+	add(voteRows, 'votes');
+	add(favoriteRows, 'favorites');
+	add(commentRows, 'comments');
+	return signals;
 }
 
 /**
