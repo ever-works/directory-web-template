@@ -74,8 +74,13 @@ test.describe('Public: the popularity order of the listing', () => {
 	test('an item the admin features comes first until it is removed, also on the cached home page', async ({
 		adminPage,
 		page,
-		request
+		request,
+		browserName
 	}) => {
+		test.skip(
+			browserName !== 'chromium',
+			'The server orders: once is enough, and two browsers would take the same item'
+		);
 		const { total, perPage, items } = await json<Listing>(request, '/api/items/listing?sort=popularity&page=1');
 		for (let next = 2; next <= Math.ceil(total / perPage); next++) {
 			items.push(...(await json<Listing>(request, `/api/items/listing?sort=popularity&page=${next}`)).items);
@@ -86,6 +91,14 @@ test.describe('Public: the popularity order of the listing', () => {
 		const target = items.slice(perPage).findLast((item) => groupsOf(item).every((group) => size(group) <= perPage));
 		test.skip(!target || total > 100, 'No item behind the first page to feature, or too many items');
 		const { slug, name } = target as Item;
+		// A site can open with another order, where a featured item does not lead.
+		const opened = (await json<Listing>(request, '/api/items/listing?page=1')).items.map((item) => item.slug);
+		const homeByPopularity =
+			opened.join() ===
+			items
+				.slice(0, perPage)
+				.map((item) => item.slug)
+				.join();
 		const home = async () => {
 			await page.goto('/', { waitUntil: 'domcontentloaded' });
 			const grid = page.locator('.listing-client').first();
@@ -105,11 +118,11 @@ test.describe('Public: the popularity order of the listing', () => {
 			expect(featured).toContain(slug);
 			expect(now.slice(0, featured.length).map((item) => item.slug)).toEqual(featured);
 			const leading = featured.slice(0, perPage);
-			expect((await home()).slice(0, leading.length)).toEqual(leading);
+			if (homeByPopularity) expect((await home()).slice(0, leading.length)).toEqual(leading);
 		} finally {
 			expect((await admin.delete(`/api/admin/featured-items/${id}`)).status()).toBe(200);
 		}
 		expect((await ranking()).slice(0, perPage).map((item) => item.slug)).not.toContain(slug);
-		expect(await home()).not.toContain(slug);
+		if (homeByPopularity) expect(await home()).not.toContain(slug);
 	});
 });
