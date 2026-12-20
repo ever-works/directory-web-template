@@ -2972,6 +2972,7 @@
 			"SELECT_ITEM_LABEL": "Element auswählen",
 			"CHOOSE_ITEM_PLACEHOLDER": "Wählen Sie ein Element zum Featuren aus",
 			"DISPLAY_ORDER_LABEL": "Anzeigereihenfolge",
+			"DISPLAY_ORDER_HINT": "Die niedrigste Zahl steht zuerst.",
 			"ITEM_NAME_LABEL": "Elementname",
 			"CATEGORY_LABEL": "Kategorie",
 			"ICON_URL_LABEL": "Icon-URL",

@@ -130,7 +130,7 @@ const toolAViews = metrics['tool-a']?.views ?? 0;
 
 ## GET `/api/items/popularity-scores`
 
-A debug/analytics endpoint that returns items sorted by their computed popularity score. The scoring algorithm uses logarithmic scaling and considers multiple engagement signals plus recency.
+A debug/analytics endpoint that returns the items in the order of the listing's "Popularity" sort, with what decides each place.
 
 ### Query Parameters
 
@@ -139,23 +139,9 @@ A debug/analytics endpoint that returns items sorted by their computed popularit
 | `limit` | integer | No | `20` | Number of items to return (max 100) |
 | `locale` | string | No | `"en"` | Locale for fetching item data. A value outside the supported locales (`LOCALES` in `lib/i18n/locales.ts`) reads `en` |
 
-### Scoring Algorithm
+### The order
 
-The popularity score is computed as a sum of weighted components:
-
-| Component | Weight | Formula |
-|-----------|--------|---------|
-| Featured boost | +10,000 | Flat bonus for featured items |
-| Views | 1,000x | `log10(views + 1) * 1000` |
-| Votes | 1,200x | `log10(max(votes, 0) + 1) * 1200` |
-| Average Rating | 500x | `avgRating * 500` |
-| Favorites | 1,100x | `log10(favorites + 1) * 1100` |
-| Comments | 1,000x | `log10(comments + 1) * 1000` |
-| Recency (under 30 days) | up to +1,000 | Linear decay over 30 days |
-| Recency (30-90 days) | up to +500 | Linear decay over next 60 days |
-| Recency (90-180 days) | up to +250 | Linear decay over next 90 days |
-
-Items without engagement data receive a heuristic fallback score based on tag count, name length, icon presence, and promo code existence.
+The order is the listing's "Popularity" order: featured items first, by the admin's "Display Order", then each item by its place by date and its place by activity. See [Popularity Order](../features/popularity-order.md).
 
 ### Response Shape
 
@@ -171,16 +157,10 @@ Items without engagement data receive a heuristic fallback score based on tag co
       "name": "Top Rated Tool",
       "slug": "top-rated-tool",
       "featured": true,
-      "score": 15230,
-      "scoreBreakdown": {
-        "featured": 10000,
-        "views": 3100,
-        "votes": 1200,
-        "rating": 430,
-        "favorites": 200,
-        "comments": 150,
-        "recency": 150
-      },
+      "featuredOrder": 1,
+      "score": 0.14844,
+      "activity": 17.3,
+      "places": { "date": 6, "activity": 1 },
       "engagement": {
         "views": 1250,
         "votes": 45,
@@ -208,10 +188,11 @@ items.forEach(item => {
 
 ### Notes
 
-- The scoring algorithm matches the production sorting logic in `sort-utils.ts`.
-- Logarithmic scaling prevents items with extremely high view counts from dominating the ranking.
-- The recency bonus ensures newly added items receive a temporary visibility boost.
-- Items are sorted by score descending; ties are broken alphabetically by name.
+- The order is computed by `lib/popularity.ts`, which the listings use too.
+- `featuredOrder` is the "Display Order" of an item an admin features, else `null`. It goes before the score. It is also `null` for every item while the admin's featured items cannot be read from the database.
+- `score` compares an item with the others, the featured ones among themselves: it means nothing outside this list.
+- `activity` is cached for an hour; `engagement` holds the counts as of now.
+- Items that tie keep the order of the catalogue, newest first.
 
 ### Related Source Files
 

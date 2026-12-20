@@ -10,6 +10,7 @@ import { FilterProvider } from "@/components/filters/context/filter-context";
 import { Tags } from "@/components/filters/components/tags/tags-section";
 import { sortByNumericProperty, filterItems } from "@/lib/utils";
 import { useFilters } from "@/hooks/use-filters";
+import { useItemEngagement } from "@/hooks/use-item-engagement";
 import { TopLoadingBar } from "@/components/ui/top-loading-bar";
 import Hero from "@/components/hero";
 import { LayoutHome, useLayoutTheme } from "@/components/context";
@@ -303,12 +304,17 @@ function CollectionHomeTwoLayout({
 }
 
 function CollectionDetailContent(props: CollectionDetailProps) {
-  const { collection, tags, items } = props;
+  const { collection, tags } = props;
   const t = useTranslations();
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const { layoutHome = LayoutHome.HOME_ONE } = useLayoutTheme();
   const { searchTerm, selectedTags, isFiltersLoading, sortBy, setSortBy } = useFilters();
-  
+
+  // The counts the cards show. The browser sorts the collection, so its popularity order
+  // follows them too.
+  const { items, isLoading: isEngagementLoading } = useItemEngagement(props.items);
+  const isLoading = isFiltersLoading || isEngagementLoading;
+
   const sortedTags = sortByNumericProperty(tags);
 
   // Filtering logic using shared utility
@@ -336,7 +342,7 @@ function CollectionDetailContent(props: CollectionDetailProps) {
   if (layoutHome === LayoutHome.HOME_TWO) {
     return (
       <>
-        <TopLoadingBar isLoading={isFiltersLoading} />
+        <TopLoadingBar isLoading={isLoading} />
         <CollectionHero
           badgeText={t("common.COLLECTION")}
           collection={collection}
@@ -364,7 +370,7 @@ function CollectionDetailContent(props: CollectionDetailProps) {
   // HOME_ONE layout (default)
   return (
     <>
-      <TopLoadingBar isLoading={isFiltersLoading} />
+      <TopLoadingBar isLoading={isLoading} />
       <CollectionHero
         badgeText={t("common.COLLECTION")}
         collection={collection}

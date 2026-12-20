@@ -13,6 +13,8 @@ The engagement and moderation services handle user interaction tracking, content
 
 **File:** `lib/services/engagement.service.ts`
 
+> **Not in use.** Nothing calls `calculatePopularityScore()` or `sortByPopularity()` of this service. The "Popularity" order of every list is `lib/popularity.ts`: see [Popularity Order](../features/popularity-order.md).
+
 The engagement service calculates true popularity scores using real engagement metrics with logarithmic scaling designed to handle millions of interactions.
 
 ### ItemWithEngagement Type

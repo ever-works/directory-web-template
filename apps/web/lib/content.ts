@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { itemDateMs } from './item-updated-at';
-import { parseItemYaml } from './item-yaml';
+import { parseItemTranslationYaml, parseItemYaml } from './item-yaml';
 import { dirExists, fsExists, getContentPath } from './lib';
 import { ItemFileCache } from './item-file-cache';
 import { isItemSlug } from './item-slug';
@@ -377,10 +377,12 @@ export interface ItemData {
 	collections?: string[] | Collection[];
 	collection?: string;
 	featured?: boolean;
+	featuredOrder?: number; // "Display Order" of an item an admin features, lowest first (`withFeatured`, lib/popularity.server.ts); not in the YAML
 	icon_url?: string;
 	updated_at?: string; // raw string timestamp; optional (an item without one is still listed)
 	updatedAt?: Date; // parsed `updated_at`; undefined when it is missing or not a date
 	promo_code?: PromoCode; // New field for promotional codes
+	popularityActivity?: number; // What people did with it, as one number (`withActivity`, lib/popularity.server.ts); not in the YAML
 	price?: string | number; // Optional price as display text ("$24.00", "Price on request"), spec 064; read through `itemPriceText`
 	markdown?: string; // Optional markdown content from YAML
 	// Used to drop the card link's manual `/${locale}` prefix. Card links are now always
@@ -733,7 +735,7 @@ async function parseTranslation(
 
 		// Use secure file reading function
 		const content = await safeReadFile(filepath, base);
-		return yaml.parse(content);
+		return parseItemTranslationYaml(content);
 	} catch (error) {
 		if (throwIoErrors && isIoError(error)) {
 			throw error;

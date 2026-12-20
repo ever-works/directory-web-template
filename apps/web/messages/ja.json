@@ -2938,6 +2938,7 @@
 			"SELECT_ITEM_LABEL": "Select Item",
 			"CHOOSE_ITEM_PLACEHOLDER": "Choose an item to feature",
 			"DISPLAY_ORDER_LABEL": "Display Order",
+			"DISPLAY_ORDER_HINT": "最も小さい数字が先頭に表示されます。",
 			"ITEM_NAME_LABEL": "Item Name",
 			"CATEGORY_LABEL": "Category",
 			"ICON_URL_LABEL": "Icon URL",

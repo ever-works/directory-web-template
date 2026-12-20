@@ -33,11 +33,11 @@ function isRenderPhaseError(error: Error): boolean {
  * Note: In Next.js 16, revalidateTag requires a second argument (profile).
  * Using 'max' profile for stale-while-revalidate semantics (recommended).
  */
-function safeRevalidateTag(tag: string): boolean {
+function safeRevalidateTag(tag: string, profile: 'max' | { expire: number } = 'max'): boolean {
   try {
     // Next.js 16: revalidateTag now requires a profile parameter
     // Using 'max' for stale-while-revalidate semantics (recommended)
-    revalidateTag(tag, 'max');
+    revalidateTag(tag, profile);
     return true;
   } catch (error) {
     // revalidateTag throws error when called during render phase
@@ -118,6 +118,14 @@ export async function invalidateContentCaches(): Promise<boolean> {
  */
 export function revalidateItemPages(): boolean {
   return safeRevalidateTag(CACHE_TAGS.ITEMS);
+}
+
+/**
+ * Drops the cached list of featured items and the listings in "Popularity" order made with it. The
+ * next visitor waits for the new one instead of getting the old once more: the admin looks at once.
+ */
+export function invalidateFeaturedItems(): boolean {
+  return safeRevalidateTag(CACHE_TAGS.FEATURED_ITEMS, { expire: 0 });
 }
 
 /**

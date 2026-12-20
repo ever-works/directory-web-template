@@ -4,6 +4,7 @@ import Listing from "../../(listing)/listing";
 import { notFound } from "next/navigation";
 import { getCategoriesEnabled, getListingDefaultSort } from "@/lib/utils/settings";
 import { categoryListingPage, type CategoryListingQuery } from "@/lib/category-listing-page";
+import { withActivity } from "@/lib/popularity.server";
 import { toTitleCase, filterItems } from "@/lib/utils";
 import { paginateMeta } from "@/lib/paginate";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
@@ -122,7 +123,7 @@ export default async function CategoryListing({
   // previously this route shipped the full ~992-item catalogue (~3.7 MB) on
   // every request.
   const { items: pageItems, total, page, start } = categoryListingPage(
-    allItems,
+    await withActivity(allItems, sp.sort),
     resolvedCategory,
     sp,
     getListingDefaultSort()

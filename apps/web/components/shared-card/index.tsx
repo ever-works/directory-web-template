@@ -294,6 +294,8 @@ export function SharedCard(props: ExtendedCardProps) {
     perPage,
     buildPageUrl,
     locale,
+    // The query and path scope the server sliced `items` for, so it changes together with them.
+    filterKey: JSON.stringify([props.search ?? '', initialCategory ?? '', initialTag ?? '']),
   });
 
   const { displayedItems, hasMore, isLoading, error, loadMore } = isServerSliced
@@ -433,6 +435,7 @@ export function SharedCard(props: ExtendedCardProps) {
                   paginationType === "infinite"
                     ? {
                         loadMoreRef,
+                        markerKey: isServerSliced ? serverInfinite.nextPage : undefined,
                         hasMore,
                         isLoading,
                         error,

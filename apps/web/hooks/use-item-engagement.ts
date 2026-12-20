@@ -28,6 +28,38 @@ interface UseItemEngagementResult {
 }
 
 /**
+ * Fetches the engagement metrics of `slugs`, in parallel batches to avoid URL length limits.
+ * Throws when a batch fails.
+ */
+export async function fetchEngagementMetrics(
+  slugs: string[],
+  batchSize = 100
+): Promise<Record<string, ItemEngagementMetrics>> {
+  const batches: string[][] = [];
+  for (let i = 0; i < slugs.length; i += batchSize) {
+    batches.push(slugs.slice(i, i + batchSize));
+  }
+  const results = await Promise.all(
+    batches.map(async (batch) => {
+      const response = await fetch(
+        `/api/items/engagement?slugs=${encodeURIComponent(batch.join(','))}`
+      );
+      if (!response.ok) {
+        throw new Error(`Failed to fetch engagement data: ${response.statusText}`);
+      }
+      return response.json();
+    })
+  );
+  const allMetrics: Record<string, ItemEngagementMetrics> = {};
+  for (const data of results) {
+    if (data.metrics) {
+      Object.assign(allMetrics, data.metrics);
+    }
+  }
+  return allMetrics;
+}
+
+/**
  * Hook to fetch and attach engagement metrics to items
  * 
  * Usage:
@@ -59,6 +91,8 @@ export function useItemEngagement(
   // Fetch engagement data when items change
   useEffect(() => {
     if (!enabled || slugs.length === 0) {
+      // A request cut off by this change no longer clears the flag itself.
+      setIsLoading(false);
       return;
     }
 
@@ -69,29 +103,7 @@ export function useItemEngagement(
       setError(null);
 
       try {
-        const allMetrics: Record<string, ItemEngagementMetrics> = {};
-
-        // Fetch in parallel batches to avoid URL length limits
-        const batches: string[][] = [];
-        for (let i = 0; i < slugs.length; i += batchSize) {
-          batches.push(slugs.slice(i, i + batchSize));
-        }
-        const results = await Promise.all(
-          batches.map(async (batch) => {
-            const response = await fetch(
-              `/api/items/engagement?slugs=${encodeURIComponent(batch.join(','))}`
-            );
-            if (!response.ok) {
-              throw new Error(`Failed to fetch engagement data: ${response.statusText}`);
-            }
-            return response.json();
-          })
-        );
-        for (const data of results) {
-          if (data.metrics) {
-            Object.assign(allMetrics, data.metrics);
-          }
-        }
+        const allMetrics = await fetchEngagementMetrics(slugs, batchSize);
 
         if (!cancelled) {
           setMetricsMap(allMetrics);

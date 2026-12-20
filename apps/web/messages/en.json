@@ -3190,6 +3190,7 @@
 			"SELECT_ITEM_LABEL": "Select Item",
 			"CHOOSE_ITEM_PLACEHOLDER": "Choose an item to feature",
 			"DISPLAY_ORDER_LABEL": "Display Order",
+			"DISPLAY_ORDER_HINT": "The lowest number comes first.",
 			"ITEM_NAME_LABEL": "Item Name",
 			"CATEGORY_LABEL": "Category",
 			"ICON_URL_LABEL": "Icon URL",

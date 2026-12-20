@@ -25,12 +25,24 @@ export interface FeaturedItem {
 	featuredAt: string;
 }
 
-export function applyFeaturedFlags(items: ItemData[], featuredItems: FeaturedItem[]): ItemData[] {
-	const featuredSlugs = new Set(featuredItems.filter((item) => item.isActive).map((item) => item.itemSlug));
+/**
+ * The items with `featured` and the admin's "Display Order" set on those an admin features. An order
+ * that is already there stays: it is the server's, and the list the browser holds can be older.
+ */
+export function applyFeaturedFlags<T extends ItemData>(
+	items: T[],
+	featuredItems: Pick<FeaturedItem, 'itemSlug' | 'isActive' | 'featuredOrder'>[]
+): T[] {
+	const orders = new Map(
+		featuredItems.filter((item) => item.isActive).map((item) => [item.itemSlug, item.featuredOrder])
+	);
 
-	if (featuredSlugs.size === 0) return items;
+	if (orders.size === 0) return items;
 
-	return items.map((item) => (featuredSlugs.has(item.slug) && !item.featured ? { ...item, featured: true } : item));
+	return items.map((item) => {
+		if (!orders.has(item.slug) || item.featuredOrder !== undefined) return item;
+		return { ...item, featured: true, featuredOrder: orders.get(item.slug) };
+	});
 }
 
 /**
@@ -101,7 +113,9 @@ export function isFeaturedItemExpiring(featuredItem: FeaturedItem): boolean {
 /**
  * Filter out expired featured items
  */
-export function filterActiveFeaturedItems(featuredItems: FeaturedItem[]): FeaturedItem[] {
+export function filterActiveFeaturedItems<T extends Pick<FeaturedItem, 'isActive' | 'featuredUntil'>>(
+	featuredItems: T[]
+): T[] {
 	const now = new Date();
 
 	return featuredItems.filter((item) => {

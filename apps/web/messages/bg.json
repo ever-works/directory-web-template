@@ -2963,6 +2963,7 @@
 			"SELECT_ITEM_LABEL": "Избор на елемент",
 			"CHOOSE_ITEM_PLACEHOLDER": "Изберете елемент за препоръчване",
 			"DISPLAY_ORDER_LABEL": "Ред на показване",
+			"DISPLAY_ORDER_HINT": "Най-малкото число е първо.",
 			"ITEM_NAME_LABEL": "Име на елемента",
 			"CATEGORY_LABEL": "Категория",
 			"ICON_URL_LABEL": "URL на иконата",

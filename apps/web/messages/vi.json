@@ -2964,6 +2964,7 @@
 			"SELECT_ITEM_LABEL": "Chọn mục",
 			"CHOOSE_ITEM_PLACEHOLDER": "Chọn một mục để làm nổi bật",
 			"DISPLAY_ORDER_LABEL": "Thứ tự hiển thị",
+			"DISPLAY_ORDER_HINT": "Số nhỏ nhất hiển thị trước.",
 			"ITEM_NAME_LABEL": "Tên mặt hàng",
 			"CATEGORY_LABEL": "Loại",
 			"ICON_URL_LABEL": "URL biểu tượng",

@@ -2958,6 +2958,7 @@
 			"SELECT_ITEM_LABEL": "اختر العنصر",
 			"CHOOSE_ITEM_PLACEHOLDER": "اختر عنصراً لتمييزه",
 			"DISPLAY_ORDER_LABEL": "ترتيب العرض",
+			"DISPLAY_ORDER_HINT": "الرقم الأصغر يظهر أولاً.",
 			"ITEM_NAME_LABEL": "اسم العنصر",
 			"CATEGORY_LABEL": "الفئة",
 			"ICON_URL_LABEL": "رابط الأيقونة",

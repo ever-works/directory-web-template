@@ -1,4 +1,6 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { test, expect } from '../../fixtures';
+import { refreshListings } from '../../helpers/refresh-listings';
 
 /**
  * The numbered pagination bar of a category page opens that category's pages.
@@ -110,6 +112,9 @@ async function expectPage(page: Page, expected: string, slugs: string[]): Promis
 }
 
 type Layout = 'Home_One' | 'Home_Two';
+
+// These tests compare the pages with the API.
+test.beforeEach(({ adminContext }) => refreshListings(adminContext.request));
 
 for (const layout of ['Home_One', 'Home_Two'] as Layout[]) {
 	test.describe(`Public: category page numbers (${layout}, standard pagination)`, () => {

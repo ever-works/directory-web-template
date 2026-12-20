@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getListingDefaultSort, getTagsEnabled } from "@/lib/utils/settings";
 import { listingLocation } from "@/lib/listing-location.server";
 import { tagListingPage, type TagListingQuery } from "@/lib/tag-listing-page";
+import { withActivity } from "@/lib/popularity.server";
 import { toSearchString } from "@/lib/utils/search-string";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
 import { taxonomyDescription, taxonomyTitle } from "@/lib/seo/meta-text";
@@ -119,7 +120,13 @@ export default async function TagListing({
   // which infinite scroll asks for the next pages. Then page 1 of them, as
   // `/tags/<id>/1` lists it (`tagListingPage`).
   const tagItems = filterItems(items, { selectedTags: [matchedTag.id] });
-  const { items: pageItems, total, page, start } = tagListingPage(tagItems, sp, 1, getListingDefaultSort(), await listingLocation(sp));
+  const { items: pageItems, total, page, start } = tagListingPage(
+    await withActivity(tagItems, sp.sort),
+    sp,
+    1,
+    getListingDefaultSort(),
+    await listingLocation(sp)
+  );
 
   const tCommon = await getTranslations({ locale, namespace: "common" });
   const localePrefix = locale === DEFAULT_LOCALE ? "" : `/${locale}`;

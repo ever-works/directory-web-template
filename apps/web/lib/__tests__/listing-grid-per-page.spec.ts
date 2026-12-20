@@ -151,7 +151,11 @@ describe("the grid's pages line up with /api/items/listing", () => {
 		for (const { scope, keep } of cases) {
 			for (const startPage of [1, 2]) {
 				for (const chosen of CHOSEN) {
-					const { shown, requested, total } = await scrollAll(scope, startPage, listingGridPerPage(true, chosen));
+					const { shown, requested, total } = await scrollAll(
+						scope,
+						startPage,
+						listingGridPerPage(true, chosen)
+					);
 					const label = `${JSON.stringify(scope)} from page ${startPage}, ${chosen} per page`;
 					assert.deepEqual(shown, listingFrom(keep, (startPage - 1) * PER_PAGE), label);
 					// No request for a page past the server's last.
@@ -180,7 +184,9 @@ describe('wiring', () => {
 	it('the grid pages a server-sliced listing by listingGridPerPage, in both modes and in its header', () => {
 		const card = web('components/shared-card/index.tsx');
 		assert.ok(card.includes('const perPage = listingGridPerPage(isServerSliced, mergedConfig.perPage);'));
-		assert.ok(card.includes('const config = useMemo(() => ({ ...mergedConfig, perPage }), [mergedConfig, perPage]);'));
+		assert.ok(
+			card.includes('const config = useMemo(() => ({ ...mergedConfig, perPage }), [mergedConfig, perPage]);')
+		);
 		// usePaginationLogic, useInfiniteLoading and useServerInfiniteLoading all get that size.
 		assert.equal(card.match(/^\s+perPage,\r?$/gm)?.length, 3);
 		assert.ok(!card.includes('perPage: config.perPage'));
@@ -193,7 +199,12 @@ describe('wiring', () => {
 		assert.ok(logic.includes('if (isServer) return Math.max(1, Math.ceil(serverTotal / perPage));'));
 		const infinite = web('components/shared-card/hooks/use-server-infinite-loading.ts');
 		assert.ok(infinite.includes('const totalPages = Math.max(1, Math.ceil(total / perPage));'));
-		assert.ok(infinite.includes('const hasMore = nextPage <= totalPages && displayedItems.length < total;'));
+		// `rereadPending` is false unless the order changed while the visitor scrolled.
+		assert.ok(
+			infinite.includes(
+				'const hasMore = displayedItems.length < total && (nextPage <= totalPages || rereadPending);'
+			)
+		);
 		assert.ok(infinite.includes('const [nextPage, setNextPage] = useState(initialPage + 1);'));
 	});
 
