@@ -32,7 +32,7 @@ import { requireAdminSession } from '@/lib/auth/admin-guard';
  *       200:
  *         description: "Sponsor ad approved and activated successfully"
  *       400:
- *         description: "Bad request - Payment not received (use forceApprove)"
+ *         description: "Bad request - Payment not received (code PAYMENT_NOT_RECEIVED; use forceApprove)"
  *       401:
  *         description: "Unauthorized"
  *       404:
@@ -86,10 +86,11 @@ export async function POST(
 			);
 		}
 
-		// Special case for payment not received - return specific error code
+		// Special case for payment not received - return specific error code.
+		// `code` is what callers check (the admin page opens its "force approve" dialog on it).
 		if (error instanceof Error && error.message === "PAYMENT_NOT_RECEIVED") {
 			return NextResponse.json(
-				{ success: false, error: "PAYMENT_NOT_RECEIVED" },
+				{ success: false, error: "PAYMENT_NOT_RECEIVED", code: "PAYMENT_NOT_RECEIVED" },
 				{ status: 400 }
 			);
 		}

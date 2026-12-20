@@ -84,6 +84,15 @@ when many submissions queue up.
   to admin sign-in, a user without the live admin role or with a
   failed lookup goes to `/unauthorized`, and the survey is never
   queried for either. T-2645 (#1154).
+- [x] AC-9: "Approve" on an unpaid (`pending_payment`) sponsorship
+  opens the "force approve" dialog, and its "Approve Anyway" approves
+  and activates the sponsorship. `POST /api/admin/sponsor-ads/[id]/approve`
+  answers 400 with `code: PAYMENT_NOT_RECEIVED`, and
+  `apps/web/hooks/use-admin-sponsor-ads.ts` decides on that `code`
+  (`ApiResponseError`, `apps/web/lib/api/api-response-error.ts`), never
+  on the error text, which carries an `HTTP 400:` prefix. The app's
+  query client does not send a mutation again when the server refused
+  it (4xx), so the dialog opens on the first answer.
 
 ## 7. Out-of-Scope Considerations
 
@@ -127,6 +136,14 @@ the three survey pages with the session, the role lookup and the
 survey service stubbed, so the real `requireAdmin()` runs: every
 refused session is redirected and the survey is not read; an admin
 gets the page.
+
+AC-9: the Playwright spec
+`apps/web-e2e/tests/admin/sponsorship-force-approve.spec.ts` writes a
+`pending_payment` row, clicks "Approve", expects the dialog after one
+400 `PAYMENT_NOT_RECEIVED` request, then "Approve Anyway" and an
+`active` row. `apps/web/lib/api/__tests__/api-response-error.spec.ts`
+covers the `code` and `status` of the error and the query client's
+mutation retry rule.
 
 ## 13. References
 
