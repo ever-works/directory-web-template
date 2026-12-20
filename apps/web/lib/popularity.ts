@@ -12,6 +12,8 @@ import { itemDateMs } from '@/lib/item-updated-at';
  * same on a site with ten views and on one with a million, and where most items share one date:
  * adding raw counts to an age let the counts bury every new item on a busy site, and changed
  * nothing on a quiet one. Without any activity the order is the date order.
+ *
+ * Among the featured items the admin's "Display Order" goes first, and this decides the rest.
  */
 
 /** What people did with an item. The counts may be fractions: the server lets old activity fade. */
@@ -70,7 +72,7 @@ type RankableItem = ItemData & { engagement?: ItemEngagementMetrics };
 
 export type PopularityPlace<T> = {
 	item: T;
-	/** Higher comes first, within the featured items and within the rest. */
+	/** Higher comes first, within the featured items of one "Display Order" and within the rest. */
 	score: number;
 	activity: number;
 	/** 1 for the newest. Items with the same date share a place. */
@@ -113,6 +115,9 @@ function rankGroup<T extends RankableItem>(items: T[], activityOf: (item: T) => 
 		.sort((a, b) => b.score - a.score || a.datePlace - b.datePlace);
 }
 
+/** The "Display Order" an admin gave a featured item. One only its file features comes after those. */
+const displayOrderOf = (item: RankableItem) => item.featuredOrder ?? Number.MAX_SAFE_INTEGER;
+
 /**
  * `items` in the "Popularity" order, with the places behind it. The activity is the server's
  * (`item.popularityActivity`, see `withActivity`), else it comes from the counts the browser loaded for the
@@ -132,7 +137,7 @@ export function rankByPopularity<T extends RankableItem>(items: T[]): Popularity
 		...rankGroup(
 			items.filter((item) => item.featured),
 			activityOf
-		),
+		).sort((a, b) => displayOrderOf(a.item) - displayOrderOf(b.item)),
 		...rankGroup(
 			items.filter((item) => !item.featured),
 			activityOf

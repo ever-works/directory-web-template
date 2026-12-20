@@ -19,6 +19,7 @@ export const dynamic = 'force-dynamic';
  * - locale: language for items (default: 'en'; a locale outside LOCALES reads 'en')
  * 
  * Returns the items in the listing's "Popularity" order (lib/popularity.ts) with what decides their place:
+ * - featuredOrder: the "Display Order" of an item an admin features, else null; it goes before the score
  * - activity: what people did with the item, as one number (cached for an hour, 0 for none)
  * - places: the item's place by date and by activity, among the featured items or among the rest
  * - engagement: its counts as of now, as its card shows them
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest) {
       name: item.name,
       slug: item.slug,
       featured: item.featured || false,
+      featuredOrder: item.featuredOrder ?? null,
       score: Number(score.toFixed(5)),
       activity,
       places: { date: datePlace, activity: activityPlace },

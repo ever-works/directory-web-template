@@ -16,6 +16,7 @@ import {
 	rankByPopularity,
 	sortByPopularity
 } from '../popularity';
+import { applyFeaturedFlags } from '../utils/featured-items';
 
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
@@ -85,6 +86,37 @@ describe('the "Popularity" order', () => {
 		const featured = Array.from({ length: 30 }, (_, i) => ({ slug: `f-${i}`, age: i, featured: true }));
 		const place = placeOf('f-hit', [...featured, { slug: 'f-hit', age: 400, featured: true, votes: 20 }]);
 		assert.ok(place > 0 && place <= 12, `place ${place}`);
+	});
+
+	it("puts the admin's featured items in their Display Order, then those only a file features", () => {
+		const items = catalogue([
+			{ slug: 'file-liked', age: 1, featured: true, votes: 50 },
+			{ slug: 'third-liked', age: 2, votes: 50 },
+			{ slug: 'both', age: 300, featured: true },
+			{ slug: 'second-old', age: 200 },
+			{ slug: 'second-new', age: 100 },
+			{ slug: 'not-featured', age: 0, votes: 50 }
+		]);
+		const featured = { both: 1, 'second-old': 2, 'second-new': 2, 'third-liked': 10 };
+		const marked = applyFeaturedFlags(
+			items,
+			Object.entries(featured).map(([itemSlug, featuredOrder]) => ({ itemSlug, featuredOrder, isActive: true }))
+		);
+		const expected = ['both', 'second-new', 'second-old', 'third-liked', 'file-liked', 'not-featured'];
+		assert.deepEqual(order(marked), expected);
+	});
+
+	it("keeps the server's Display Order when the browser adds its own, older list", () => {
+		const mark = (itemSlug: string, featuredOrder: number) => ({ itemSlug, featuredOrder, isActive: true });
+		const fromServer = applyFeaturedFlags(catalogue(dated(4)), [mark('new-1', 1), mark('new-2', 2)]);
+		const inBrowser = applyFeaturedFlags(fromServer, [mark('new-2', 0), mark('new-1', 1)]);
+		assert.deepEqual(order(inBrowser), ['new-1', 'new-2', 'new-0', 'new-3']);
+		inBrowser.forEach((item, i) => assert.equal(item, fromServer[i]));
+	});
+
+	it('a `featuredOrder` in an item or translation file does not count', () => {
+		assert.ok(!('featuredOrder' in parseItemYaml('name: A\nfeatured: true\nfeaturedOrder: -1', 'a')));
+		assert.deepEqual(parseItemTranslationYaml('name: A\nfeaturedOrder: -1'), { name: 'A' });
 	});
 
 	it('brings an old item people like to the first page, behind the newest', () => {

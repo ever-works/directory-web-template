@@ -10,7 +10,7 @@ sidebar_label: Popularity Order
 
 ## How an item gets its place
 
-1. **Featured items come first:** those with `featured: true` in their file and those an admin features at `/admin/featured-items`. They are ordered among themselves by the steps below, and so is the rest.
+1. **Featured items come first:** those with `featured: true` in their file and those an admin features at `/admin/featured-items`. Those of the admin go first, by their "Display Order" with the lowest number first, then those only their file features. Items that share a number are ordered among themselves by the steps below, and so are those without one and the rest.
 2. **Place by date.** The newest item (`updated_at`) has place 1.
 3. **Place by activity.** The most active item has place 1. The activity is one number made of:
 
@@ -49,11 +49,12 @@ Collection pages and a person's favorites are sorted in the browser by the count
 
 ## Where the admin's featured items come from
 
-`withActivity` also sets `featured` on the items in the `featured_items` table, through `withFeatured` in the same file. The favorites and collection pages call `withFeatured` themselves, as they sort in the browser.
+`withActivity` also sets `featured` and `featuredOrder` on the items in the `featured_items` table, through `withFeatured` in the same file. The favorites and collection pages call `withFeatured` themselves, as they sort in the browser.
 
 - A change in the admin panel shows on the next visit: the admin routes drop the cached list and every listing page (`invalidateFeaturedItems`), also those from a build without a database. A CDN, or another server with its own cache, can keep the old order for up to ten minutes.
 - An item stops leading when its "featured until" date passes, or up to ten minutes later on a cached page.
-- The panel's "Display Order" does not count here. The panel's arrows treat a lower number as higher up and `/api/featured-items` a higher one.
+- The panel's "Display Order" decides which comes first: the lowest number, as its arrows do. A new item starts at 0. The panel's list and `/api/featured-items` are sorted the same way.
+- A `featuredOrder` in an item's file does not count.
 - The tenant and the fallbacks are those of the activity. When only one of the two cannot be read, the other still counts.
 
 ## Looking at it

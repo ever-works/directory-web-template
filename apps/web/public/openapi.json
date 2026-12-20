@@ -5509,7 +5509,7 @@
 									},
 									"featuredOrder": {
 										"type": "integer",
-										"description": "Display order (higher numbers appear first)",
+										"description": "Display order (the lowest number comes first)",
 										"example": 15
 									},
 									"featuredUntil": {
@@ -5967,7 +5967,7 @@
 									},
 									"featuredOrder": {
 										"type": "integer",
-										"description": "Display order (higher numbers appear first)",
+										"description": "Display order (the lowest number comes first)",
 										"default": 0,
 										"example": 10
 									},
@@ -12938,7 +12938,7 @@
 													},
 													"featuredOrder": {
 														"type": "integer",
-														"description": "Display order (higher = more prominent)",
+														"description": "Display order (the lowest number comes first)",
 														"example": 10
 													},
 													"isActive": {
@@ -12993,7 +12993,7 @@
 											"itemDescription": "Boost your productivity with this amazing tool",
 											"itemIconUrl": "https://example.com/icons/tool.png",
 											"itemImageUrl": "https://example.com/featured/tool-banner.jpg",
-											"featuredOrder": 10,
+											"featuredOrder": 1,
 											"isActive": true,
 											"featuredAt": "2024-01-20T10:30:00.000Z",
 											"featuredUntil": "2024-02-20T10:30:00.000Z",
@@ -13007,7 +13007,7 @@
 											"itemDescription": "Create stunning designs effortlessly",
 											"itemIconUrl": "https://example.com/icons/design.png",
 											"itemImageUrl": "https://example.com/featured/design-banner.jpg",
-											"featuredOrder": 8,
+											"featuredOrder": 2,
 											"isActive": true,
 											"featuredAt": "2024-01-19T15:20:00.000Z",
 											"featuredUntil": null,
@@ -13021,7 +13021,7 @@
 											"itemDescription": "A handy utility for everyday tasks",
 											"itemIconUrl": "https://example.com/icons/utility.png",
 											"itemImageUrl": null,
-											"featuredOrder": 5,
+											"featuredOrder": 3,
 											"isActive": true,
 											"featuredAt": "2024-01-18T09:15:00.000Z",
 											"featuredUntil": "2024-03-18T09:15:00.000Z",
