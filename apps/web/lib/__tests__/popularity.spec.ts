@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { SORT_OPTIONS, sortItems as sortGridItems } from '@/components/shared-card/utils/sort-utils';
 import type { ItemData } from '@/lib/content';
 
+import { parseItemTranslationYaml, parseItemYaml } from '../item-yaml';
 import { sortItems } from '../listing-server';
 import { activityScores, attachActivity, type ItemSignals, rankByPopularity, sortByPopularity } from '../popularity';
 
@@ -189,6 +190,28 @@ describe('the lists that use it', () => {
 		assert.equal(order(items).at(-1), 'new-28');
 		const own = attachActivity(items, {}).map((item) => (item as { activity?: unknown }).activity);
 		assert.deepEqual(own.slice(-2), [100, 'hiking']);
+	});
+
+	it('a `popularityActivity` in an item or translation file does not count either', () => {
+		const counts = { views: 900, votes: 40, favorites: 12, comments: 6, avgRating: 5 };
+		const read = (slug: string, age: number, number: number) => {
+			const file = `name: ${slug}\nupdated_at: '${new Date(NOW - age * DAY).toISOString()}'\npopularityActivity: ${number}`;
+			return {
+				...parseItemYaml(file, slug),
+				...parseItemTranslationYaml(`popularityActivity: ${number}`)
+			} as ItemData;
+		};
+		const items = dated(30).map(({ slug, age }) => read(slug, age, age === 28 ? 100 : 0));
+		// The counts could not be read: by date.
+		assert.deepEqual(
+			order(attachActivity(items, undefined)),
+			dated(30).map(({ slug }) => slug)
+		);
+		// The browser's counts still apply, also where a file says 0.
+		const counted = items.map((item) => (item.slug === 'new-29' ? { ...item, engagement: counts } : item));
+		assert.ok(order(counted).indexOf('new-29') < 3, order(counted).slice(0, 5).join());
+		// A 0 from the server is an answer: the counts in the browser do not replace it.
+		assert.equal(order(attachActivity(counted, { other: 1 })).at(-1), 'new-29');
 	});
 
 	it('an item named like a built-in property has no activity of its own', () => {

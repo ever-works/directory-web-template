@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { itemDateMs } from './item-updated-at';
-import { parseItemYaml } from './item-yaml';
+import { parseItemTranslationYaml, parseItemYaml } from './item-yaml';
 import { dirExists, fsExists, getContentPath } from './lib';
 import { ItemFileCache } from './item-file-cache';
 import { isItemSlug } from './item-slug';
@@ -734,7 +734,7 @@ async function parseTranslation(
 
 		// Use secure file reading function
 		const content = await safeReadFile(filepath, base);
-		return yaml.parse(content);
+		return parseItemTranslationYaml(content);
 	} catch (error) {
 		if (throwIoErrors && isIoError(error)) {
 			throw error;
