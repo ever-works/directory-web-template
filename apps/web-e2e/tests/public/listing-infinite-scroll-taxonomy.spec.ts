@@ -309,8 +309,11 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		const retry = page.getByRole('button', { name: 'Retry', exact: true });
 		await expect(retry).toBeVisible();
 		failing.clear();
-		await retry.click();
-		await expect.poll(async () => [...(await gridSlugs(page))].sort()).toEqual([...slugs].sort());
+		// The click scrolls to the button, which can make the list try again itself and remove the button.
+		await expect(async () => {
+			if (await retry.isVisible()) await retry.click({ timeout: 1000 });
+			expect([...(await gridSlugs(page))].sort()).toEqual([...slugs].sort());
+		}).toPass({ timeout: 30_000 });
 		await expect(retry).toHaveCount(0);
 	});
 
