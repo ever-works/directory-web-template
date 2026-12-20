@@ -22,19 +22,39 @@ const MAX_ITEMS = 20_000;
 
 type Activity = Record<string, number> | undefined;
 
-let latest: { until: number; activity: Promise<Activity> } | undefined;
+/**
+ * What the process goes by. On `globalThis`, as the build gives pages and route handlers a copy of
+ * this module each (see `contentCacheState` in lib/content.ts): page 1 and the pages scrolled to
+ * would else follow two answers.
+ */
+interface PopularityState {
+	latest?: { until: number; activity: Promise<Activity> };
+	followed?: { until: number; tenantId: Promise<string | null> };
+	/** After the database failed: until when the featured items are not asked for again, unless an admin changes them. */
+	featuredPause: { until: number; lastChange?: number };
+}
 
-let followed: { until: number; tenantId: Promise<string | null> } | undefined;
+const STATE_KEY = Symbol.for('ever-works.popularity-state.v1');
+const holder = globalThis as typeof globalThis & { [STATE_KEY]?: PopularityState };
+const state = (holder[STATE_KEY] ??= { featuredPause: { until: 0 } });
 
-/** After the database failed: until when the featured items are not asked for again, unless an admin changes them. */
-let featuredPause: { until: number; lastChange?: number } = { until: 0 };
+/**
+ * What `read` answers, through one `unstable_cache` entry for the whole site. Next.js puts the source of
+ * the callback into the key, and the build names things differently in the copies of this module. Pages
+ * and route handlers had an entry each, read up to an hour apart, and so two orders.
+ *
+ * The key is all that tells entries apart: change it when `read` answers something else.
+ */
+function siteCache<T>(read: () => Promise<T>, key: string[], options: { revalidate?: number; tags?: string[] }) {
+	return unstable_cache(Object.assign(read, { toString: () => key[0] }), key, options)();
+}
 
 /** The tenant the listings follow. Without `TENANT_ID` it takes a query, so it is kept for a while. */
 function followedTenant(): Promise<string | null> {
-	if (!followed || Date.now() >= followed.until) {
-		followed = { until: Date.now() + REUSE_MS, tenantId: getTenantIdForRanking() };
+	if (!state.followed || Date.now() >= state.followed.until) {
+		state.followed = { until: Date.now() + REUSE_MS, tenantId: getTenantIdForRanking() };
 	}
-	return followed.tenantId;
+	return state.followed.tenantId;
 }
 
 async function readActivity(tenantId: string): Promise<Record<string, number>> {
@@ -48,9 +68,7 @@ async function readActivity(tenantId: string): Promise<Record<string, number>> {
 async function cachedActivity(): Promise<Activity> {
 	const tenantId = await followedTenant();
 	if (!tenantId) return undefined;
-	return unstable_cache(() => readActivity(tenantId), ['item-activity', tenantId], {
-		revalidate: CACHE_TTL.ACTIVITY
-	})();
+	return siteCache(() => readActivity(tenantId), ['item-activity', tenantId], { revalidate: CACHE_TTL.ACTIVITY });
 }
 
 /** What `read` answers, `undefined` when it fails or takes longer than a listing waits. */
@@ -77,19 +95,19 @@ async function inTime<T>(read: () => Promise<T>, what: string): Promise<T | unde
  */
 export async function getItemActivity(): Promise<Activity> {
 	if (!process.env.DATABASE_URL) return undefined;
-	if (!latest || Date.now() >= latest.until) {
-		latest = { until: Date.now() + REUSE_MS, activity: inTime(cachedActivity, 'Item activity') };
+	if (!state.latest || Date.now() >= state.latest.until) {
+		state.latest = { until: Date.now() + REUSE_MS, activity: inTime(cachedActivity, 'Item activity') };
 	}
-	return latest.activity;
+	return state.latest.activity;
 }
 
 async function cachedFeaturedItems() {
 	const tenantId = await followedTenant();
 	if (!tenantId) return [];
-	return unstable_cache(() => getFeaturedItemSlugs(tenantId), ['featured-items', tenantId], {
+	return siteCache(() => getFeaturedItemSlugs(tenantId), ['featured-items', tenantId], {
 		revalidate: CACHE_TTL.CONTENT,
 		tags: [CACHE_TAGS.FEATURED_ITEMS]
-	})();
+	});
 }
 
 /**
@@ -98,7 +116,7 @@ async function cachedFeaturedItems() {
  * else keep its order after a change.
  */
 const lastFeaturedChange = () =>
-	unstable_cache(async () => Date.now(), ['featured-items-changed'], { tags: [CACHE_TAGS.FEATURED_ITEMS] })();
+	siteCache(async () => Date.now(), ['featured-items-changed'], { tags: [CACHE_TAGS.FEATURED_ITEMS] });
 
 /**
  * The items with `featured` set on those an admin features, as the catalogue's `featured: true`
@@ -107,11 +125,11 @@ const lastFeaturedChange = () =>
  */
 export async function withFeatured<T extends ItemData>(items: T[]): Promise<T[]> {
 	const lastChange = await inTime(lastFeaturedChange, 'Last change of the featured items');
-	const paused = Date.now() < featuredPause.until && featuredPause.lastChange === lastChange;
+	const paused = Date.now() < state.featuredPause.until && state.featuredPause.lastChange === lastChange;
 	if (!process.env.DATABASE_URL || paused) return items;
 	const featured = await inTime(cachedFeaturedItems, 'Featured items');
 	if (!featured) {
-		featuredPause = { until: Date.now() + REUSE_MS, lastChange };
+		state.featuredPause = { until: Date.now() + REUSE_MS, lastChange };
 		return items;
 	}
 	return applyFeaturedFlags(items, filterActiveFeaturedItems(featured));
