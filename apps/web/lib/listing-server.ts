@@ -49,7 +49,7 @@ export function sortItems(items: ItemData[], sort?: string): ItemData[] {
   if (!sort) return items;
   const copy = items.slice();
   switch (sort) {
-    // Follows `item.activity`: load it with `withActivity` (lib/popularity.server.ts) first.
+    // Follows `item.popularityActivity`: load it with `withActivity` (lib/popularity.server.ts) first.
     case 'popularity':
       return sortByPopularity(items);
     case 'name':

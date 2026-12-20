@@ -73,6 +73,8 @@ let served = 'popular';
 let reordered: ItemData[] | null = null;
 /** Pages whose request fails. */
 let failing: number[] = [];
+/** Pages that still answer with the first page's order, as another server or a cache can. */
+let stale: number[] = [];
 /** Every `/api/items/listing` page asked for. */
 let requestedPages: number[] = [];
 /** Holds the next listing answers back until called. */
@@ -100,7 +102,8 @@ browser.fetch = async (input: string) => {
 	requestedPages.push(page);
 	if (listingGate) await listingGate;
 	if (failing.includes(page)) return new Response(null, { status: 500 });
-	const items = reordered?.slice((page - 1) * PER_PAGE, page * PER_PAGE) ?? pageOf(name, page);
+	const changed = stale.includes(page) ? null : reordered;
+	const items = changed?.slice((page - 1) * PER_PAGE, page * PER_PAGE) ?? pageOf(name, page);
 	return Response.json({ items, total: TOTAL, page, perPage: PER_PAGE });
 };
 
@@ -157,6 +160,7 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 		served = 'popular';
 		reordered = null;
 		failing = [];
+		stale = [];
 		requestedPages = [];
 		askedCounts = [];
 		answerEngagement = [];
@@ -364,27 +368,50 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 			assert.deepEqual(requestedPages, [2, 1, 3, 1, 2]);
 		});
 
-		it('offers a retry when a page fails after the last one was loaded', async () => {
-			await show();
-			await loadMore();
-			reordered = withOnTop(30);
-			failing = [1];
-			await loadMore();
-			assert.deepEqual(numbers(), upTo(29));
-			// Both together show the Retry button (`InfiniteScrollPagination`), which calls `loadMore`.
-			assert.equal(grid.hasMore, true);
-			assert.ok(grid.error);
+		for (const [cause, pages] of [
+			['cannot be read again', () => (failing = [1])],
+			['still has the order of before', () => (stale = [1])]
+		] as const) {
+			it(`offers a retry at the end when the page with the missing item ${cause}`, async () => {
+				await show();
+				await loadMore();
+				reordered = withOnTop(30);
+				pages();
+				await loadMore();
+				assert.deepEqual(numbers(), upTo(29));
+				// Both together show the Retry button (`InfiniteScrollPagination`), which calls `loadMore`.
+				assert.equal(grid.hasMore, true);
+				assert.ok(grid.error);
 
-			failing = [];
-			requestedPages = [];
+				failing = [];
+				stale = [];
+				requestedPages = [];
+				await loadMore();
+				assert.deepEqual(
+					numbers().sort((a, b) => a - b),
+					upTo(TOTAL)
+				);
+				assert.deepEqual(requestedPages, [1, 3, 2]);
+				assert.equal(grid.hasMore, false);
+				assert.equal(grid.error, null);
+			});
+		}
+
+		it('looks once more at the end for an item that was not found on the way', async () => {
+			await show();
+			reordered = withOnTop(20);
+			stale = [1];
+			await loadMore();
+			assert.ok(!numbers().includes(20));
+			assert.equal(grid.error, null);
+
+			stale = [];
 			await loadMore();
 			assert.deepEqual(
 				numbers().sort((a, b) => a - b),
 				upTo(TOTAL)
 			);
-			assert.deepEqual(requestedPages, [1, 3, 2]);
-			assert.equal(grid.hasMore, false);
-			assert.equal(grid.error, null);
+			assert.deepEqual(requestedPages, [2, 1, 3, 1, 2]);
 		});
 	});
 

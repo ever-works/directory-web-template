@@ -53,7 +53,7 @@ describe('the "Popularity" order', () => {
 			fixtures.map((f) => f.slug)
 		);
 		// Without a database there is no activity at all, not even zeros.
-		const bare = catalogue(shuffled).map(({ activity: _activity, ...item }) => item as ItemData);
+		const bare = catalogue(shuffled).map(({ popularityActivity: _activity, ...item }) => item as ItemData);
 		assert.deepEqual(
 			order(bare),
 			fixtures.map((f) => f.slug)
@@ -166,7 +166,7 @@ describe('the lists that use it', () => {
 	});
 
 	it('without activity from the server, the counts the cards show decide', () => {
-		const items = catalogue(dated(30)).map(({ activity: _activity, ...item }) => ({
+		const items = catalogue(dated(30)).map(({ popularityActivity: _activity, ...item }) => ({
 			...item,
 			engagement: { views: 0, votes: item.slug === 'new-29' ? 40 : 0, favorites: 0, comments: 0, avgRating: 0 }
 		})) as ItemData[];
@@ -174,22 +174,26 @@ describe('the lists that use it', () => {
 		assert.ok(place > 0 && place <= 5, `place ${place}`);
 	});
 
-	it("an `activity` in an item's own file does not replace its counts", () => {
+	it("an `activity` in an item's own file neither decides the order nor gets lost", () => {
 		const counts = { views: 900, votes: 40, favorites: 12, comments: 6, avgRating: 5 };
 		const items = catalogue([]).concat(
 			dated(30).map(({ slug, age }) => ({
 				slug,
 				name: slug,
 				updatedAt: new Date(NOW - age * DAY),
-				...(age === 29 && { activity: 'hiking', engagement: counts })
+				...(age === 29 && { activity: 'hiking', engagement: counts }),
+				...(age === 28 && { activity: 100 })
 			})) as unknown as ItemData[]
 		);
 		assert.ok(order(items).indexOf('new-29') < 3, order(items).slice(0, 5).join());
+		assert.equal(order(items).at(-1), 'new-28');
+		const own = attachActivity(items, {}).map((item) => (item as { activity?: unknown }).activity);
+		assert.deepEqual(own.slice(-2), [100, 'hiking']);
 	});
 
 	it('an item named like a built-in property has no activity of its own', () => {
 		const [item] = attachActivity([{ slug: 'constructor', name: 'Constructor' } as ItemData], { other: 2 });
-		assert.equal(item.activity, 0);
+		assert.equal(item.popularityActivity, 0);
 	});
 
 	it('the counts do not move a list the server already ordered', () => {

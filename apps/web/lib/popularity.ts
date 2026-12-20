@@ -115,20 +115,18 @@ function rankGroup<T extends RankableItem>(items: T[], activityOf: (item: T) => 
 
 /**
  * `items` in the "Popularity" order, with the places behind it. The activity is the server's
- * (`item.activity`, see `withActivity`), else it comes from the counts the browser loaded for the
+ * (`item.popularityActivity`, see `withActivity`), else it comes from the counts the browser loaded for the
  * cards, else there is none. Items that tie keep the order they came in.
  */
 export function rankByPopularity<T extends RankableItem>(items: T[]): PopularityPlace<T>[] {
-	// An item's own file can hold an `activity` too, such as "hiking": only a number is the server's.
-	const given = (item: T) => (typeof item.activity === 'number' ? item.activity : undefined);
 	const fromCounts = activityScores(
 		items.flatMap((item) => {
-			if (given(item) !== undefined || !item.engagement) return [];
+			if (item.popularityActivity !== undefined || !item.engagement) return [];
 			const { views, votes, favorites, comments, avgRating } = item.engagement;
 			return [[item.slug, { views, votes, favorites, comments: comments * commentWeight(avgRating) }] as const];
 		})
 	);
-	const activityOf = (item: T) => given(item) ?? fromCounts.get(item.slug) ?? 0;
+	const activityOf = (item: T) => item.popularityActivity ?? fromCounts.get(item.slug) ?? 0;
 
 	return [
 		...rankGroup(
@@ -155,6 +153,6 @@ export function attachActivity<T extends ItemData>(items: T[], activity: Record<
 	// Own entries only: `constructor` is a valid slug, and every object inherits one.
 	return items.map((item) => ({
 		...item,
-		activity: Object.hasOwn(activity, item.slug) ? activity[item.slug] : 0
+		popularityActivity: Object.hasOwn(activity, item.slug) ? activity[item.slug] : 0
 	}));
 }

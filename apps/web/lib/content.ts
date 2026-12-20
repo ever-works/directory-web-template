@@ -381,7 +381,7 @@ export interface ItemData {
 	updated_at?: string; // raw string timestamp; optional (an item without one is still listed)
 	updatedAt?: Date; // parsed `updated_at`; undefined when it is missing or not a date
 	promo_code?: PromoCode; // New field for promotional codes
-	activity?: number; // What people did with it, as one number (`withActivity`, lib/popularity.server.ts); not in the YAML
+	popularityActivity?: number; // What people did with it, as one number (`withActivity`, lib/popularity.server.ts); not in the YAML
 	price?: string | number; // Optional price as display text ("$24.00", "Price on request"), spec 064; read through `itemPriceText`
 	markdown?: string; // Optional markdown content from YAML
 	// Used to drop the card link's manual `/${locale}` prefix. Card links are now always

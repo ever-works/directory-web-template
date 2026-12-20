@@ -37,7 +37,7 @@ Points have to weigh days against counts, and no weight fits every site. Tried o
 
 ## Where the activity comes from
 
-`withActivity(items, sort)` (`apps/web/lib/popularity.server.ts`) puts the number on each item as `item.activity` before `sortItems`. The home and discover pages, category and tag pages and `/api/items/listing` all do this, so infinite scroll continues the order of page 1. The other sort orders do not read it.
+`withActivity(items, sort)` (`apps/web/lib/popularity.server.ts`) puts the number on each item as `item.popularityActivity` before `sortItems`. The home and discover pages, category and tag pages and `/api/items/listing` all do this, so infinite scroll continues the order of page 1. The other sort orders do not read it.
 
 - It is read for the whole site at once and cached for an hour (`CACHE_TTL.ACTIVITY`), so a new vote can take up to an hour to show in the order. The counts on the cards stay current.
 - It follows the tenant in `TENANT_ID`, else the only tenant of the database. With several tenants and no `TENANT_ID` there is no activity, as a cached page must not depend on who asks.

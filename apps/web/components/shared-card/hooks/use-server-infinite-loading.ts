@@ -74,8 +74,8 @@ export function useServerInfiniteLoading({
   const generation = useRef(0);
   // Items that came again, less those found for them: how many moved up and are not shown yet.
   const movedUp = useRef(0);
-  // A page could not be read again and an item is still missing: the next `loadMore` tries once
-  // more, also when the last page is loaded.
+  // An item that moved up is still missing: the next `loadMore` looks for it once more, also when
+  // the last page is loaded.
   const [rereadPending, setRereadPending] = useState(false);
 
   const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
@@ -151,8 +151,9 @@ export function useServerInfiniteLoading({
       let added = takeNew(items);
       const repeated = items.length - added.length;
       movedUp.current += repeated;
+      const isLastPage = nextPage >= totalPages;
       let failed = false;
-      if (repeated > 0 || rereadPending) {
+      if (repeated > 0 || rereadPending || isLastPage) {
         // The first page, which the page cache can hold longest, then from the last one back: most
         // items move by a few places.
         const earlier = [initialPage];
@@ -169,11 +170,12 @@ export function useServerInfiniteLoading({
       }
       setExtraItems((prev) => [...prev, ...added]);
       setNextPage(Math.min(nextPage, totalPages) + 1);
-      const pending = failed && movedUp.current > 0;
-      setRereadPending(pending);
+      // A page that answers can still have the old order, so an item can be missing without a failure.
+      const isMissing = movedUp.current > 0 && displayedItems.length + added.length < total;
+      setRereadPending(isMissing && (failed || isLastPage));
       // Further up the next page tries again. After the last one nothing loads by itself, so the
       // visitor gets the Retry button.
-      if (pending && nextPage >= totalPages) setError(new Error('Failed to load more items'));
+      if (isMissing && isLastPage) setError(new Error('Failed to load more items'));
       if (added.length > 0) void addEngagement(added, requestGeneration);
     } catch (err) {
       if (requestGeneration !== generation.current) return;
@@ -187,6 +189,7 @@ export function useServerInfiniteLoading({
     displayedItems,
     initialPage,
     nextPage,
+    total,
     totalPages,
     rereadPending,
     hasMore,
