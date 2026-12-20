@@ -1,5 +1,6 @@
 import { isServer, QueryClient, timeoutManager } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { isRefusedRequest } from '@/lib/api/api-response-error';
 
 /**
  * Server-side timers for TanStack Query (Spec 061).
@@ -49,7 +50,11 @@ export function createQueryClientInstance(): QueryClient {
 				retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
 			},
 			mutations: {
-				retry: 1, // Retry mutations once on failure
+				// Retry a failed mutation once, unless the server refused it (4xx): the same request
+				// gets the same answer, and the retry only delays what the caller does with it (the
+				// sponsorship "force approve" dialog waited for a second 400). Errors without a
+				// `status` (network errors, plain `Error`s) keep the retry.
+				retry: (failureCount, error) => !isRefusedRequest(error) && failureCount < 1,
 				onError: (error) => {
 					const message = error.message;
 					toast.error(`Mutation Error: ${message}`);

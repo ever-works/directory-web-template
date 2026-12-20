@@ -2,8 +2,12 @@ import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { serverClient, apiUtils } from '@/lib/api/server-api-client';
+import { ApiResponseError, hasApiErrorCode } from '@/lib/api/api-response-error';
 import type { SponsorAdStatus, SponsorAdIntervalType, SponsorAdStats } from '@/lib/types/sponsor-ad';
 import type { SponsorAd } from '@/lib/db/schema';
+
+/** `code` of the 400 that `POST /api/admin/sponsor-ads/[id]/approve` sends for an unpaid sponsorship. */
+const PAYMENT_NOT_RECEIVED = 'PAYMENT_NOT_RECEIVED';
 
 // ######################### Types #########################
 
@@ -101,7 +105,7 @@ const fetchSponsorAds = async (params: UseAdminSponsorAdsOptions): Promise<Spons
 	const response = await serverClient.get<SponsorAdsResponse>(`/api/admin/sponsor-ads?${queryParams}`);
 
 	if (!apiUtils.isSuccess(response)) {
-		throw new Error(apiUtils.getErrorMessage(response));
+		throw new ApiResponseError(response);
 	}
 
 	return response.data;
@@ -113,7 +117,7 @@ const approveSponsorAdApi = async (id: string, forceApprove: boolean = false): P
 	});
 
 	if (!apiUtils.isSuccess(response)) {
-		throw new Error(apiUtils.getErrorMessage(response));
+		throw new ApiResponseError(response);
 	}
 
 	return response.data;
@@ -125,7 +129,7 @@ const rejectSponsorAdApi = async (id: string, rejectionReason: string): Promise<
 	});
 
 	if (!apiUtils.isSuccess(response)) {
-		throw new Error(apiUtils.getErrorMessage(response));
+		throw new ApiResponseError(response);
 	}
 
 	return response.data;
@@ -137,7 +141,7 @@ const cancelSponsorAdApi = async (id: string, cancelReason?: string): Promise<Sp
 	});
 
 	if (!apiUtils.isSuccess(response)) {
-		throw new Error(apiUtils.getErrorMessage(response));
+		throw new ApiResponseError(response);
 	}
 
 	return response.data;
@@ -150,7 +154,7 @@ const deleteSponsorAdApi = async (id: string): Promise<{ success: boolean; messa
 	}>(`/api/admin/sponsor-ads/${id}`);
 
 	if (!apiUtils.isSuccess(response)) {
-		throw new Error(apiUtils.getErrorMessage(response));
+		throw new ApiResponseError(response);
 	}
 
 	return response.data;
@@ -226,8 +230,8 @@ export function useAdminSponsorAds(options: UseAdminSponsorAdsOptions = {}): Use
 			toast.success('Sponsor ad approved and activated');
 		},
 		onError: (error: Error) => {
-			// Don't show toast for PAYMENT_NOT_RECEIVED - handled by UI
-			if (error.message !== 'PAYMENT_NOT_RECEIVED') {
+			// No toast for an unpaid sponsorship: handleApprove opens the "force approve" dialog instead
+			if (!hasApiErrorCode(error, PAYMENT_NOT_RECEIVED)) {
 				toast.error(`Failed to approve: ${error.message}`);
 			}
 		}
@@ -289,8 +293,8 @@ export function useAdminSponsorAds(options: UseAdminSponsorAdsOptions = {}): Use
 				await approveMutation.mutateAsync({ id, forceApprove });
 				return { success: true };
 			} catch (error) {
-				// Check if it's a payment not received error
-				if (error instanceof Error && error.message === 'PAYMENT_NOT_RECEIVED') {
+				// The route answers 400 with `code: PAYMENT_NOT_RECEIVED` for an unpaid sponsorship
+				if (hasApiErrorCode(error, PAYMENT_NOT_RECEIVED)) {
 					return { success: false, requiresForceApprove: true };
 				}
 				return { success: false };

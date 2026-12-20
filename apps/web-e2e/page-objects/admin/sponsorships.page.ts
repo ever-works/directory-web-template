@@ -30,8 +30,10 @@ export class AdminSponsorshipsPage extends BasePage {
 		return this.page.locator('#rejectionReason');
 	}
 
-	/** Get the force approve modal (HeroUI Modal). */
+	/** Get the force approve modal (HeroUI Modal), the one with the "Approve Anyway" button. */
 	get forceApproveModal() {
-		return this.page.locator('[role="dialog"]').filter({ hasText: /force approve/i });
+		return this.page
+			.locator('[role="dialog"]')
+			.filter({ has: this.page.getByRole('button', { name: 'Approve Anyway' }) });
 	}
 }
