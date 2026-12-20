@@ -40,10 +40,11 @@ Points have to weigh days against counts, and no weight fits every site. Tried o
 `withActivity(items, sort)` (`apps/web/lib/popularity.server.ts`) puts the number on each item as `item.popularityActivity` before `sortItems`. The home and discover pages, category and tag pages and `/api/items/listing` all do this, so infinite scroll continues the order of page 1. The other sort orders do not read it.
 
 - It is read for the whole site at once and cached for an hour (`CACHE_TTL.ACTIVITY`), so a new vote can take up to an hour to show in the order. The counts on the cards stay current.
+- Pages and API routes follow the same answer. The build gives them a copy of the module each, so the answer is kept on `globalThis` and the cache entry has a key of its own (`siteCache`), as Next.js makes the key from the code otherwise. Several servers, each with a cache of its own, read at different times and can differ for up to an hour.
 - It follows the tenant in `TENANT_ID`, else the only tenant of the database. With several tenants and no `TENANT_ID` there is no activity, as a cached page must not depend on who asks.
 - Without a database, or when it fails or takes longer than two seconds, the listing is newest first. After a failure it is not asked again for a minute.
 
-A page kept in the page cache can show the order of the hour before while the next ones have the new one. Infinite scroll then leaves out an item that comes again, and reads the loaded pages again, the first and the last ones first, until it has the one that moved up in its place (`use-server-infinite-loading.ts`).
+A page kept in the page cache can show the order of the hour before while the next ones have the new one: for about ten minutes on a site with visitors. A kept page that expired is still given to the next visitor and then made again, so on a quiet site the first visit can show an older one. Infinite scroll then leaves out an item that comes again, and reads the loaded pages again, the first and the last ones first, until it has the one that moved up in its place (`use-server-infinite-loading.ts`).
 
 Collection pages and a person's favorites are sorted in the browser by the counts their cards show (`/api/items/engagement`), with the same rule and without the fading.
 

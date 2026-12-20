@@ -1,6 +1,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { test, expect } from '../../fixtures';
 import { cardSlugs } from '../../helpers/engagement-counts';
+import { refreshListings } from '../../helpers/refresh-listings';
 
 /**
  * The "Popularity" order (spec 020, docs/features/popularity-order.md): `/api/items/popularity-scores`
@@ -70,7 +71,12 @@ test.describe('Public: the popularity order of the listing', () => {
 		}
 	});
 
-	test('the page shows the order of the API, and keeps it once the counts are in', async ({ page, request }) => {
+	test('the page shows the order of the API, and keeps it once the counts are in', async ({
+		adminContext,
+		page,
+		request
+	}) => {
+		await refreshListings(adminContext.request);
 		const { items, total } = await json<Listing>(request, '/api/items/listing?sort=popularity&page=1');
 		test.skip(total <= items.length, 'this content repository lists one page');
 		const counts = page.waitForResponse((response) => response.url().includes('/api/items/engagement'));
