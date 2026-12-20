@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchEngagementMetrics, type ItemWithEngagement } from '@/hooks/use-item-engagement';
 import type { ItemData } from '@/lib/content';
 
-/** How many of the last loaded pages are read again when the order changed, next to the first one. */
-const LAST_PAGES_TO_REREAD = 3;
+/** How many loaded pages are read again at once when the order changed. */
+const PAGES_REREAD_AT_ONCE = 4;
 
 interface UseServerInfiniteLoadingProps {
   /** Initial page slice (server-rendered). */
@@ -52,7 +52,8 @@ interface UseServerInfiniteLoadingResult {
  * The order can change between the first page, which comes from the page
  * cache, and the next ones (the hourly popularity order, a content sync). An
  * item already shown is then not shown twice, and as each one that comes
- * again stands for one that moved up, the pages before are read again for it.
+ * again stands for one that moved up, the pages before are read again until
+ * those are found.
  */
 export function useServerInfiniteLoading({
   initialItems,
@@ -73,6 +74,8 @@ export function useServerInfiniteLoading({
   const generation = useRef(0);
   // Items that came again, less those found for them: how many moved up and are not shown yet.
   const movedUp = useRef(0);
+  // Whether a page could not be read again: the next `loadMore` then tries once more.
+  const rereadFailed = useRef(false);
 
   const initialSlugs = useMemo(() => initialItems.map((item) => item.slug).join('\n'), [initialItems]);
 
@@ -83,6 +86,7 @@ export function useServerInfiniteLoading({
   useEffect(() => {
     generation.current += 1;
     movedUp.current = 0;
+    rereadFailed.current = false;
     setExtraItems([]);
     setNextPage(initialPage + 1);
     setError(null);
@@ -145,18 +149,21 @@ export function useServerInfiniteLoading({
       if (requestGeneration !== generation.current) return;
       let added = takeNew(items);
       const repeated = items.length - added.length;
-      if (repeated > 0) {
-        movedUp.current += repeated;
-        if (movedUp.current > 0) {
-          const first = Math.max(initialPage + 1, nextPage - LAST_PAGES_TO_REREAD);
-          const earlier = [initialPage];
-          for (let page = first; page < nextPage; page++) earlier.push(page);
-          // A page that fails is left out: the visitor still gets the one they scrolled to.
-          const answers = await Promise.allSettled(earlier.map(fetchPage));
+      movedUp.current += repeated;
+      if (repeated > 0 || rereadFailed.current) {
+        rereadFailed.current = false;
+        // The first page, which the page cache can hold longest, then from the last one back: most
+        // items move by a few places.
+        const earlier = [initialPage];
+        for (let page = nextPage - 1; page > initialPage; page--) earlier.push(page);
+        while (movedUp.current > 0 && earlier.length > 0) {
+          const answers = await Promise.allSettled(earlier.splice(0, PAGES_REREAD_AT_ONCE).map(fetchPage));
           if (requestGeneration !== generation.current) return;
           const found = takeNew(answers.flatMap((answer) => (answer.status === 'fulfilled' ? answer.value : [])));
           movedUp.current -= found.length;
           added = [...found, ...added];
+          // The visitor still gets the page they scrolled to.
+          if (answers.some((answer) => answer.status === 'rejected')) rereadFailed.current = true;
         }
       }
       setExtraItems((prev) => [...prev, ...added]);

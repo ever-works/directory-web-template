@@ -326,7 +326,27 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 			assert.deepEqual(requestedPages, [2, 3, 1, 2]);
 		});
 
-		it('still shows the page scrolled to when an earlier one cannot be read again', async () => {
+		it('finds an item that moved far up, to any page the visitor already has', async () => {
+			const many = Array.from({ length: 7 }, (_, index) => pageOf('popular', index + 1, 84)).flat();
+			reordered = many;
+			await show({ total: 84 });
+			for (let page = 2; page <= 5; page++) await loadMore();
+			// 70 to page 2, so page 6 starts with 60, the last item of page 5.
+			const others = many.filter((item) => item !== many[69]);
+			reordered = [...others.slice(0, 15), many[69], ...others.slice(15)];
+			requestedPages = [];
+			await loadMore();
+
+			assert.ok(numbers().includes(70));
+			assert.deepEqual(requestedPages, [6, 1, 5, 4, 3, 2]);
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(84)
+			);
+		});
+
+		it('shows the page scrolled to when an earlier one fails, and tries that one again', async () => {
 			await show();
 			reordered = withOnTop(20);
 			failing = [1];
@@ -334,6 +354,14 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 
 			assert.deepEqual(numbers(), [...upTo(19), 21, 22, 23, 24]);
 			assert.equal(grid.error, null);
+
+			failing = [];
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(TOTAL)
+			);
+			assert.deepEqual(requestedPages, [2, 1, 3, 1, 2]);
 		});
 	});
 

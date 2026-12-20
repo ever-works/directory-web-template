@@ -43,7 +43,7 @@ Points have to weigh days against counts, and no weight fits every site. Tried o
 - It follows the tenant in `TENANT_ID`, else the only tenant of the database. With several tenants and no `TENANT_ID` there is no activity, as a cached page must not depend on who asks.
 - Without a database, or when it fails or takes longer than two seconds, the listing is newest first. After a failure it is not asked again for a minute.
 
-A page kept in the page cache can show the order of the hour before while the next ones have the new one. Infinite scroll then leaves out an item that comes again, and reads the first and the last three loaded pages again for the one that moved up in its place (`use-server-infinite-loading.ts`).
+A page kept in the page cache can show the order of the hour before while the next ones have the new one. Infinite scroll then leaves out an item that comes again, and reads the loaded pages again, the first and the last ones first, until it has the one that moved up in its place (`use-server-infinite-loading.ts`).
 
 Collection pages and a person's favorites are sorted in the browser by the counts their cards show (`/api/items/engagement`), with the same rule and without the fading.
 
