@@ -435,6 +435,7 @@ export function SharedCard(props: ExtendedCardProps) {
                   paginationType === "infinite"
                     ? {
                         loadMoreRef,
+                        markerKey: isServerSliced ? serverInfinite.nextPage : undefined,
                         hasMore,
                         isLoading,
                         error,

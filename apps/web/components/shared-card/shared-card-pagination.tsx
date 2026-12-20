@@ -13,6 +13,8 @@ interface StandardPaginationProps {
 
 interface InfiniteScrollPaginationProps {
   loadMoreRef: (node?: Element | null) => void;
+  /** A new key puts a new marker in place, which reports whether it is in view (`nextPage`). */
+  markerKey?: number;
   hasMore: boolean;
   isLoading: boolean;
   error: Error | null;
@@ -45,6 +47,7 @@ export function StandardPagination({
  */
 export function InfiniteScrollPagination({
   loadMoreRef,
+  markerKey,
   hasMore,
   isLoading,
   error,
@@ -56,6 +59,7 @@ export function InfiniteScrollPagination({
     <div className="flex flex-col items-center gap-6 mt-16 mb-12">
       {hasMore && (
         <div
+          key={markerKey}
           ref={loadMoreRef}
           className="w-full flex items-center justify-center py-8"
         >

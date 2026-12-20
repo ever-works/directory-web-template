@@ -31,6 +31,12 @@ interface UseServerInfiniteLoadingResult {
   isLoading: boolean;
   error: Error | null;
   loadMore: () => Promise<void>;
+  /**
+   * The page `loadMore` asks for next. It changes with every page that loaded, also one that added no
+   * card, so the load marker takes it as its key: a marker still in view after a page then asks for
+   * the next one, instead of waiting until the visitor scrolls away and back.
+   */
+  nextPage: number;
 }
 
 /**
@@ -197,5 +203,5 @@ export function useServerInfiniteLoading({
     addEngagement,
   ]);
 
-  return { displayedItems, hasMore, isLoading, error, loadMore };
+  return { displayedItems, hasMore, isLoading, error, loadMore, nextPage };
 }

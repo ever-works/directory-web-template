@@ -397,6 +397,27 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 			});
 		}
 
+		it('asks for the next page after one that added no card', async () => {
+			await show();
+			const { nextPage } = grid;
+			reordered = withOnTop(...upTo(PER_PAGE).map((number) => number + PER_PAGE));
+			failing = [1];
+			await loadMore();
+
+			// Page 2 lists the first page's items by now, and the ones that took their place were not read.
+			assert.deepEqual(numbers(), upTo(PER_PAGE));
+			assert.equal(grid.hasMore, true);
+			assert.equal(grid.error, null);
+			assert.equal(grid.nextPage, nextPage + 1, 'the load marker gets a new key');
+
+			failing = [];
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(TOTAL)
+			);
+		});
+
 		it('looks once more at the end for an item that was not found on the way', async () => {
 			await show();
 			reordered = withOnTop(20);
@@ -473,6 +494,13 @@ describe('what the listing hands useServerInfiniteLoading', () => {
 		assert.match(
 			options,
 			/filterKey: JSON\.stringify\(\[props\.search \?\? '', initialCategory \?\? '', initialTag \?\? ''\]\)/
+		);
+	});
+
+	it('puts a new load marker in place after every page, which loads the next one if it is in view', () => {
+		assert.ok(grid.includes('markerKey: isServerSliced ? serverInfinite.nextPage : undefined,'));
+		assert.ok(
+			flat('components/shared-card/shared-card-pagination.tsx').includes('<div key={markerKey} ref={loadMoreRef}')
 		);
 	});
 
