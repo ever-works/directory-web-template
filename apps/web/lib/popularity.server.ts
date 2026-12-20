@@ -24,8 +24,18 @@ type Activity = Record<string, number> | undefined;
 
 let latest: { until: number; activity: Promise<Activity> } | undefined;
 
+let followed: { until: number; tenantId: Promise<string | null> } | undefined;
+
 /** Until when the featured items are not asked for again, after the database failed. */
 let featuredPause = 0;
+
+/** The tenant the listings follow. Without `TENANT_ID` it takes a query, so it is kept for a while. */
+function followedTenant(): Promise<string | null> {
+	if (!followed || Date.now() >= followed.until) {
+		followed = { until: Date.now() + REUSE_MS, tenantId: getTenantIdForRanking() };
+	}
+	return followed.tenantId;
+}
 
 async function readActivity(tenantId: string): Promise<Record<string, number>> {
 	const scores = [...activityScores(await getItemSignals(tenantId))]
@@ -36,7 +46,7 @@ async function readActivity(tenantId: string): Promise<Record<string, number>> {
 }
 
 async function cachedActivity(): Promise<Activity> {
-	const tenantId = await getTenantIdForRanking();
+	const tenantId = await followedTenant();
 	if (!tenantId) return undefined;
 	return unstable_cache(() => readActivity(tenantId), ['item-activity', tenantId], {
 		revalidate: CACHE_TTL.ACTIVITY
@@ -74,7 +84,7 @@ export async function getItemActivity(): Promise<Activity> {
 }
 
 async function cachedFeaturedItems() {
-	const tenantId = await getTenantIdForRanking();
+	const tenantId = await followedTenant();
 	if (!tenantId) return [];
 	return unstable_cache(() => getFeaturedItemSlugs(tenantId), ['featured-items', tenantId], {
 		revalidate: CACHE_TTL.CONTENT,

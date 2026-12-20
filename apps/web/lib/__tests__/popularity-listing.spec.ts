@@ -29,6 +29,7 @@ const CATALOGUE = Array.from({ length: 40 }, (_, i) => ({
 let signals: () => Promise<Map<string, Signals>>;
 let featured: () => Promise<Featured[]>;
 let tenant: string | null;
+let tenantLookups: number;
 const asked: string[] = [];
 const askedFeatured: string[] = [];
 const cacheOptions = new Map<string, object>();
@@ -50,7 +51,7 @@ const stubs: Record<string, unknown> = {
 	},
 	'@/lib/content': { getCachedItems: async () => ({ items: CATALOGUE }) },
 	'@/lib/utils/settings': { getListingDefaultSort: () => 'popularity', getLocationEnabled: () => false },
-	'@/lib/auth/tenant': { getTenantIdForRanking: async () => tenant },
+	'@/lib/auth/tenant': { getTenantIdForRanking: async () => (tenantLookups++, tenant) },
 	'@/lib/db/queries/engagement.queries': {
 		getItemSignals: (tenantId: string) => {
 			asked.push(tenantId);
@@ -108,6 +109,7 @@ beforeEach(() => {
 	signals = liked;
 	featured = async () => [];
 	tenant = 'site';
+	tenantLookups = 0;
 	asked.length = 0;
 	askedFeatured.length = 0;
 	cacheOptions.clear();
@@ -134,6 +136,7 @@ describe('GET /api/items/listing sorted by popularity', () => {
 		await Promise.all([1, 2, 3].map((page) => slugsOf(route, `page=${page}`)));
 		await slugsOf(route, 'page=1');
 		assert.deepEqual(asked, ['site']);
+		assert.equal(tenantLookups, 1);
 		assert.deepEqual(cacheOptions.get('item-activity,site'), { revalidate: 3600 });
 	});
 });
