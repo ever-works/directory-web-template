@@ -510,11 +510,11 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   and where its activity comes from, with the fallbacks to the date order
   (`popularity-listing.spec.ts`), and an order that changes while a
   visitor scrolls (`infinite-scroll-late-engagement.spec.ts`).
-- `tests/admin/featured-items-order.spec.ts` — an item the admin features
-  leads the reported order and the cached home page at the next visit, and
-  goes back when it is removed. Unit tests cover the end date, the
-  fallbacks and the cache (`popularity-listing.spec.ts`) and the admin
-  routes (`admin-featured-items.spec.ts`).
+  An item the admin features leads the reported order and the cached home
+  page at the next visit, and goes back when it is removed. Unit tests
+  cover the end date, the fallbacks and the cache
+  (`popularity-listing.spec.ts`) and the admin routes
+  (`admin-featured-items.spec.ts`).
 - `card-engagement-counts.spec.ts` and
   `tests/client/favorites-engagement-counts.spec.ts` — every card of a
   collection page, of both groups of an alternatives page, of an item

@@ -26,8 +26,8 @@ let latest: { until: number; activity: Promise<Activity> } | undefined;
 
 let followed: { until: number; tenantId: Promise<string | null> } | undefined;
 
-/** Until when the featured items are not asked for again, after the database failed. */
-let featuredPause = 0;
+/** After the database failed: until when the featured items are not asked for again, unless an admin changes them. */
+let featuredPause: { until: number; lastChange?: number } = { until: 0 };
 
 /** The tenant the listings follow. Without `TENANT_ID` it takes a query, so it is kept for a while. */
 function followedTenant(): Promise<string | null> {
@@ -93,15 +93,25 @@ async function cachedFeaturedItems() {
 }
 
 /**
+ * About when an admin last changed the featured items: the first listing after it. Asked before the
+ * database, it also puts their tag on the page being made. One made without, as in a build, would
+ * else keep its order after a change.
+ */
+const lastFeaturedChange = () =>
+	unstable_cache(async () => Date.now(), ['featured-items-changed'], { tags: [CACHE_TAGS.FEATURED_ITEMS] })();
+
+/**
  * The items with `featured` set on those an admin features, as the catalogue's `featured: true`
  * does. Unlike the activity, an answer is not kept in the process: a page made just after the admin
  * changed something would be cached with the old one.
  */
 export async function withFeatured<T extends ItemData>(items: T[]): Promise<T[]> {
-	if (!process.env.DATABASE_URL || Date.now() < featuredPause) return items;
+	const lastChange = await inTime(lastFeaturedChange, 'Last change of the featured items');
+	const paused = Date.now() < featuredPause.until && featuredPause.lastChange === lastChange;
+	if (!process.env.DATABASE_URL || paused) return items;
 	const featured = await inTime(cachedFeaturedItems, 'Featured items');
 	if (!featured) {
-		featuredPause = Date.now() + REUSE_MS;
+		featuredPause = { until: Date.now() + REUSE_MS, lastChange };
 		return items;
 	}
 	return applyFeaturedFlags(items, filterActiveFeaturedItems(featured));

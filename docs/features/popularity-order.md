@@ -51,7 +51,7 @@ Collection pages and a person's favorites are sorted in the browser by the count
 
 `withActivity` also sets `featured` on the items in the `featured_items` table, through `withFeatured` in the same file. The favorites and collection pages call `withFeatured` themselves, as they sort in the browser.
 
-- A change in the admin panel shows on the next visit: the admin routes drop the cached list and the pages made with it (`invalidateFeaturedItems`). A CDN, or another server with its own cache, can keep the old order for up to ten minutes.
+- A change in the admin panel shows on the next visit: the admin routes drop the cached list and every listing page (`invalidateFeaturedItems`), also those from a build without a database. A CDN, or another server with its own cache, can keep the old order for up to ten minutes.
 - An item stops leading when its "featured until" date passes, or up to ten minutes later on a cached page.
 - The panel's "Display Order" does not count here. The panel's arrows treat a lower number as higher up and `/api/featured-items` a higher one.
 - The tenant and the fallbacks are those of the activity. When only one of the two cannot be read, the other still counts.

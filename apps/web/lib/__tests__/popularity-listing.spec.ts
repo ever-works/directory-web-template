@@ -28,6 +28,8 @@ const CATALOGUE = Array.from({ length: 40 }, (_, i) => ({
 
 let signals: () => Promise<Map<string, Signals>>;
 let featured: () => Promise<Featured[]>;
+/** What the cache answers for the last change by an admin. */
+let changedAt: number;
 let tenant: string | null;
 let tenantLookups: number;
 const asked: string[] = [];
@@ -46,7 +48,7 @@ const stubs: Record<string, unknown> = {
 	'next/cache': {
 		unstable_cache: (read: () => unknown, key: string[], options: object) => {
 			cacheOptions.set(key.join(), options);
-			return read;
+			return key[0] === 'featured-items-changed' ? async () => changedAt : read;
 		}
 	},
 	'@/lib/content': { getCachedItems: async () => ({ items: CATALOGUE }) },
@@ -108,6 +110,7 @@ beforeEach(() => {
 	process.env.DATABASE_URL = 'postgres://unused';
 	signals = liked;
 	featured = async () => [];
+	changedAt = 1;
 	tenant = 'site';
 	tenantLookups = 0;
 	asked.length = 0;
@@ -196,10 +199,23 @@ describe('the items an admin features', () => {
 		assert.deepEqual(cacheOptions.get('featured-items,site'), { revalidate: 600, tags: ['featured-items'] });
 	});
 
+	it('a page made without them refreshes as well when an admin features something', async () => {
+		const tagged = { tags: ['featured-items'] };
+		tenant = null;
+		await slugsOf(loadRoute(), 'page=1');
+		assert.deepEqual([...cacheOptions], [['featured-items-changed', tagged]]);
+
+		cacheOptions.clear();
+		delete process.env.DATABASE_URL;
+		await slugsOf(loadRoute(), 'page=1');
+		assert.deepEqual([...cacheOptions], [['featured-items-changed', tagged]]);
+	});
+
 	it('the other orders neither move nor ask for them', async () => {
 		feature('item-30');
 		assert.deepEqual(await slugsOf(loadRoute(), 'sort=date-desc&page=1'), byDate(0, 12));
 		assert.deepEqual(askedFeatured, []);
+		assert.equal(cacheOptions.size, 0);
 	});
 
 	it('when they cannot be read the order goes by date and activity, and they are left alone for a minute', async (t) => {
@@ -213,6 +229,17 @@ describe('the items an admin features', () => {
 		assert.notEqual((await slugsOf(route, 'page=1'))[0], 'item-30');
 		assert.equal(askedFeatured.length, 1);
 		t.mock.timers.tick(60_001);
+		assert.equal((await slugsOf(route, 'page=1'))[0], 'item-30');
+	});
+
+	it('a change by the admin ends that minute', async () => {
+		const route = loadRoute();
+		featured = async () => {
+			throw new Error('connection refused');
+		};
+		await slugsOf(route, 'page=1');
+		feature('item-30');
+		changedAt = 2;
 		assert.equal((await slugsOf(route, 'page=1'))[0], 'item-30');
 	});
 

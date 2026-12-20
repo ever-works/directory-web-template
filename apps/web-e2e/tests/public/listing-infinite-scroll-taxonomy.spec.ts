@@ -1,4 +1,6 @@
-import { test, expect, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { test, expect } from '../../fixtures';
+import { refreshListings } from '../../helpers/refresh-listings';
 import { SearchBar } from '../../page-objects/public/search-bar.page';
 
 /**
@@ -147,6 +149,9 @@ async function scrollUntilRequest(page: Page, nextPage: number): Promise<Request
 	}
 	return requestPromise;
 }
+
+// These tests compare the pages with the API.
+test.beforeEach(({ adminContext }) => refreshListings(adminContext.request));
 
 test.describe('Public: infinite scroll on category and tag pages', () => {
 	test.beforeEach(async ({ page }) => {
