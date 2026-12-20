@@ -9,6 +9,7 @@ import { Link } from '@/i18n/navigation';
 import { Category, ItemData, Tag } from '@/lib/content';
 import Item from '../item';
 import { useCurrentUser } from '@/hooks/use-current-user';
+import { useItemEngagement } from '@/hooks/use-item-engagement';
 import { layoutComponents, LayoutKey } from '../layouts';
 import { UniversalPagination } from '../universal-pagination';
 import SortMenu from '../sort-menu';
@@ -35,6 +36,8 @@ const POPULAR_ITEMS_SORT_OPTIONS = [
 
 export function FavoritesClient(props: ListingProps) {
 	const { user } = useCurrentUser();
+	// The favorites stay cached when the session ends: no list asks for its counts then.
+	const isSignedIn = Boolean(user?.id);
 	const { favorites, isLoading, error } = useFavorites();
 	const t = useTranslations('common');
 	const tListing = useTranslations('listing');
@@ -50,10 +53,12 @@ export function FavoritesClient(props: ListingProps) {
 	);
 
 	// Filter items to only show favorites
-	const favoriteItems = useMemo(
+	const favoritedItems = useMemo(
 		() => props.items.filter((item) => favorites.some((fav) => fav.itemSlug === item.slug)),
 		[props.items, favorites]
 	);
+	// The counts the favorites' cards show, which their popularity sort follows too.
+	const { items: favoriteItems } = useItemEngagement(favoritedItems, { enabled: isSignedIn });
 
 	// Get favorited item slugs for exclusion
 	const favoritedSlugs = useMemo(
@@ -85,7 +90,12 @@ export function FavoritesClient(props: ListingProps) {
 	const [carouselContainerEl, setCarouselContainerEl] = useState<HTMLDivElement | null>(null);
 	const [carouselContainerWidth, setCarouselContainerWidth] = useState(0);
 	const carouselItemWidth = 332; // w-80 (320px) + gap-3 (12px) = 332px
-	const carouselItemsTotal = Math.min(carouselItems.length, 12); // Max items to display in carousel
+	// Max 12 items to display in carousel, drawn only under the favorites
+	const firstCarouselItems = useMemo(() => carouselItems.slice(0, 12), [carouselItems]);
+	const { items: shownCarouselItems } = useItemEngagement(firstCarouselItems, {
+		enabled: isSignedIn && favoriteItems.length > 0
+	});
+	const carouselItemsTotal = shownCarouselItems.length;
 	const carouselItemsToShow = carouselContainerWidth > 0
 		? Math.max(1, Math.floor(carouselContainerWidth / carouselItemWidth))
 		: 4;
@@ -138,8 +148,14 @@ export function FavoritesClient(props: ListingProps) {
 	const sortedPopularItems = useMemo(() => sortItems(props.items, popularSortBy), [props.items, popularSortBy]);
 	const popularTotalPages = Math.ceil(sortedPopularItems.length / popularItemsPerPage);
 	const popularStartIndex = (popularPage - 1) * popularItemsPerPage;
-	const popularEndIndex = popularStartIndex + popularItemsPerPage;
-	const paginatedPopularItems = sortedPopularItems.slice(popularStartIndex, popularEndIndex);
+	const popularPageItems = useMemo(
+		() => sortedPopularItems.slice(popularStartIndex, popularStartIndex + popularItemsPerPage),
+		[sortedPopularItems, popularStartIndex]
+	);
+	// `props.items` is the whole catalogue: only the page shown asks for its counts, so this
+	// list's popularity order does not follow them.
+	const showsPopularItems = isSignedIn && !isLoading && !error && favoriteItems.length === 0;
+	const { items: paginatedPopularItems } = useItemEngagement(popularPageItems, { enabled: showsPopularItems });
 
 	// Translated sort options
 	const translatedSortOptions = POPULAR_ITEMS_SORT_OPTIONS.map((opt) => ({
@@ -406,7 +422,7 @@ export function FavoritesClient(props: ListingProps) {
 								className="flex gap-3 transition-transform duration-300 ease-out"
 								style={{ transform: `translateX(-${carouselPosition}px)` }}
 							>
-								{carouselItems.slice(0, carouselItemsTotal).map((item) => (
+								{shownCarouselItems.map((item) => (
 									<div
 										key={item.slug}
 										className="flex-shrink-0 w-80"

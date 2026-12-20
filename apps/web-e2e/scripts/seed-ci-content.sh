@@ -23,6 +23,12 @@
 #     starts with those.
 #   - admin/tags.spec.ts renames and deletes the first tag of the admin list, which sorts by name:
 #     `css` ("CSS"), which only the three items outside the scroll fixture carry and no spec needs.
+#   - admin/collections.spec.ts does the same with the first collection: `e2e-collection` ("E2E
+#     Collection"), which is empty. `scroll-collection` sorts after it and lists `scroll-fixture-01`
+#     to `06`, for card-engagement-counts.spec.ts.
+#   - `scroll-fixture-01` to `03` name "Grid Maker", a product outside the directory, as what they
+#     are an alternative to (01 and 02 as open-source ones), so `/alternatives/grid-maker` lists
+#     both groups: card-engagement-counts.spec.ts and item-relations.spec.ts.
 #   - Every renderable item field is set, so listing cards never print "undefined"
 #     (listing-overall-page-error-state spec).
 #   - Blog posts (Spec 050), legal pages (legal-frontmatter-metadata.spec.ts, with
@@ -106,6 +112,16 @@ cat >"$content/collections.yml" <<'YAML'
 - id: e2e-collection
   name: E2E Collection
   description: Placeholder collection for CI
+- id: scroll-collection
+  name: Scroll Collection
+  description: Six listing fixtures
+  items:
+    - scroll-fixture-01
+    - scroll-fixture-02
+    - scroll-fixture-03
+    - scroll-fixture-04
+    - scroll-fixture-05
+    - scroll-fixture-06
 YAML
 
 # Blog posts (Spec 050). Four published posts across three categories (Product Updates /
@@ -230,6 +246,12 @@ done
 for n in $(seq -w 1 30); do
 	write_item "scroll-fixture-$n" "Scroll Fixture $n" "Listing fixture $n of the Developer Tools category and the Open Source tag" \
 		developer-tools open-source approved "2025-12-$n 00:00"
+done
+
+# Typed relations (Spec 070): three alternatives to one product, in both groups of its page.
+for entry in '01|open_source_alternative_to' '02|open_source_alternative_to' '03|alternative_to'; do
+	slug="scroll-fixture-${entry%%|*}"
+	printf 'relations:\n  - type: %s\n    name: Grid Maker\n' "${entry##*|}" >>"$content/data/$slug/$slug.yml"
 done
 
 # Items outside that tag: two in another category, one in the same category, so the category

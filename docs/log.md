@@ -7,6 +7,10 @@ sidebar_position: 99
 
 # Documentation & Specs Change Log
 
+## 2026-12-20
+
+- [spec-020](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/020-server-side-listings/spec.md) `apps/web/components/collections/collection-detail.tsx` `apps/web/components/alternatives/alternatives-grid.tsx` `apps/web/components/shared/items-carousel.tsx` `apps/web/components/favorites/favorites-client.tsx` `apps/web-e2e/scripts/seed-ci-content.sh`: item cards on collection, alternatives, favorites and item pages show their views, votes and comments instead of 0. The popularity order of a collection and of the favorites follows those counts (#1342).
+
 ## 2026-12-19
 
 - [spec-020](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/020-server-side-listings/spec.md) `apps/web/app/[locale]/(listing)/globals-client.tsx` `apps/web/components/shared-card/hooks/use-server-infinite-loading.ts` `apps/web/components/shared-card/index.tsx` `apps/web/components/home-two/home-two-layout.tsx`: listing cards show their views, votes and comments in every sort order, not only with the popularity sort. The listing asks `/api/items/engagement` for each page it shows (#1341).

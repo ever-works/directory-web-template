@@ -166,9 +166,12 @@ The hook fetches engagement data from `/api/items/engagement` by sending comma-s
 
 The same file exports `fetchEngagementMetrics(slugs, batchSize)`, which makes these batched requests and returns the metrics keyed by slug. Infinite scroll uses it to load the counts of each page it appends (`useServerInfiniteLoading`), so the first page's counts are not requested again.
 
+Every component that draws `components/item.tsx` cards needs the counts: the card shows 0 for an item without `engagement`. `lib/__tests__/card-engagement-wiring.spec.ts` fails on a component that does not ask.
+
 ## Best Practices
 
 - **Set `enabled: false` when items are empty or not yet loaded** to avoid unnecessary API calls with an empty slug list.
+- **Pass a memoized `items` array** (a prop, or a `useMemo` slice): the hook asks again whenever the array is a new one, so an array built in render would ask on every render.
 - **Adjust `batchSize` based on your URL length constraints** -- the default of 100 works well for most setups, but very long slugs may require a smaller batch size.
 - **Use `hasEngagement` to gate sorting or ranking logic** -- sorting by popularity before engagement data loads would produce incorrect results.
 - **Memoize derived computations** (like sorting by engagement) using `useMemo` with `hasEngagement` as a dependency.
