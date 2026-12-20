@@ -156,3 +156,17 @@ export function attachActivity<T extends ItemData>(items: T[], activity: Record<
 		popularityActivity: Object.hasOwn(activity, item.slug) ? activity[item.slug] : 0
 	}));
 }
+
+/**
+ * The part of `activity` that belongs to `items`, for a page that sends it to the browser. The whole
+ * map also names items that are hidden or deleted by now, as their votes and views are kept.
+ */
+export function activityOfItems(
+	items: Pick<ItemData, 'slug'>[],
+	activity: Record<string, number> | undefined
+): Record<string, number> | undefined {
+	if (!activity) return undefined;
+	return Object.fromEntries(
+		items.filter(({ slug }) => Object.hasOwn(activity, slug)).map(({ slug }) => [slug, activity[slug]])
+	);
+}
