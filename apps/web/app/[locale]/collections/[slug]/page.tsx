@@ -10,6 +10,7 @@ import { getLocalizedUrl } from "@/lib/seo/hreflang";
 import { generateBreadcrumbSchema, generateCollectionSchema } from "@/lib/seo/schema";
 import { sortItems, SORT_OPTIONS } from "@/components/shared-card/utils/sort-utils";
 import { itemNameText } from "@/lib/listing-server";
+import { withFeatured } from "@/lib/popularity.server";
 import type { Locale } from "@/lib/constants";
 
 // Force dynamic rendering — the page consults dynamic APIs
@@ -150,7 +151,7 @@ export default async function CollectionPage({
       <CollectionDetail
         collection={collection}
         tags={tags}
-        items={collectionItems}
+        items={await withFeatured(collectionItems)}
         total={collectionItems.length}
         start={0}
         page={1}

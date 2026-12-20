@@ -10,7 +10,7 @@ sidebar_label: Popularity Order
 
 ## How an item gets its place
 
-1. **Featured items come first.** They are ordered among themselves by the steps below, and so is the rest.
+1. **Featured items come first:** those with `featured: true` in their file and those an admin features at `/admin/featured-items`. They are ordered among themselves by the steps below, and so is the rest.
 2. **Place by date.** The newest item (`updated_at`) has place 1.
 3. **Place by activity.** The most active item has place 1. The activity is one number made of:
 
@@ -46,6 +46,15 @@ Points have to weigh days against counts, and no weight fits every site. Tried o
 A page kept in the page cache can show the order of the hour before while the next ones have the new one. Infinite scroll then leaves out an item that comes again, and reads the loaded pages again, the first and the last ones first, until it has the one that moved up in its place (`use-server-infinite-loading.ts`).
 
 Collection pages and a person's favorites are sorted in the browser by the counts their cards show (`/api/items/engagement`), with the same rule and without the fading.
+
+## Where the admin's featured items come from
+
+`withActivity` also sets `featured` on the items in the `featured_items` table, through `withFeatured` in the same file. The favorites and collection pages call `withFeatured` themselves, as they sort in the browser.
+
+- A change in the admin panel shows on the next visit: the admin routes drop the cached list and every listing page (`invalidateFeaturedItems`), also those from a build without a database. A CDN, or another server with its own cache, can keep the old order for up to ten minutes.
+- An item stops leading when its "featured until" date passes, or up to ten minutes later on a cached page.
+- The panel's "Display Order" does not count here. The panel's arrows treat a lower number as higher up and `/api/featured-items` a higher one.
+- The tenant and the fallbacks are those of the activity. When only one of the two cannot be read, the other still counts.
 
 ## Looking at it
 

@@ -65,6 +65,8 @@ const featuredItemsList = await db
 
 ### Sorting Logic
 
+This is the order of this endpoint's answer. In the "Popularity" order of the listings, active featured items come first in an order of their own, see [Popularity Order](../features/popularity-order.md).
+
 Items are sorted by two fields in descending order:
 
 1. **`featuredOrder`** -- Higher values appear first (admin-controlled priority)

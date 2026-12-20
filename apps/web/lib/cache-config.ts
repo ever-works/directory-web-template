@@ -79,6 +79,9 @@ export const CACHE_TAGS = {
 	/** Comparisons by locale */
 	COMPARISONS_LOCALE: (locale: string) => `comparisons:${locale}`,
 
+	/** Items an admin features (`featured_items`), which the "Popularity" order lists first */
+	FEATURED_ITEMS: 'featured-items',
+
 	/** Blog posts by locale */
 	POSTS_LOCALE: (locale: string) => `posts:${locale}`
 } as const;

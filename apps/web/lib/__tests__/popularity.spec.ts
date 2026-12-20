@@ -234,7 +234,7 @@ describe('the lists that use it', () => {
 		assert.equal(activityOfItems(items, undefined), undefined);
 
 		const page = readFileSync(join(__dirname, '../../app/[locale]/favorites/page.tsx'), 'utf8');
-		assert.ok(page.includes('activity={activityOfItems(items, await getItemActivity())}'));
+		assert.ok(page.includes('activity={activityOfItems(items, activity)}'));
 	});
 
 	it('the counts do not move a list the server already ordered', () => {

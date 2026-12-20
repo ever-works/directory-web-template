@@ -5,6 +5,7 @@ import { eq, desc, and, count } from 'drizzle-orm';
 import { validatePaginationParams } from '@/lib/utils/pagination-validation';
 import { getTenantId } from '@/lib/auth/tenant';
 import { checkAdminAuth, requireAdminSession } from '@/lib/auth/admin-guard';
+import { invalidateFeaturedItems } from '@/lib/cache-invalidation';
 
 /**
  * @swagger
@@ -368,6 +369,7 @@ export async function POST(request: NextRequest) {
 				tenantId
 			})
 			.returning();
+		invalidateFeaturedItems();
 
 		return NextResponse.json({
 			success: true,

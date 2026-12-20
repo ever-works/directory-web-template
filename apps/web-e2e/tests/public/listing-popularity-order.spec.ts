@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
+import { test, expect } from '../../fixtures';
 import { cardSlugs } from '../../helpers/engagement-counts';
 
 /**
@@ -7,7 +8,9 @@ import { cardSlugs } from '../../helpers/engagement-counts';
  * on the views, votes, favorites and comments in the database, so only the agreement is checked here;
  * the order itself is covered by `lib/__tests__/popularity.spec.ts`.
  */
-type Listing = { items: { slug: string }[]; total: number; perPage: number };
+type Ref = string | { id: string };
+type Item = { slug: string; name: string; category: Ref | Ref[]; tags: Ref[] };
+type Listing = { items: Item[]; total: number; perPage: number };
 type Scores = {
 	items: { slug: string; featured: boolean; score: number; activity: number; places: { date: number } }[];
 };
@@ -17,6 +20,13 @@ async function json<T>(request: APIRequestContext, path: string): Promise<T> {
 	expect(response.status(), path).toBe(200);
 	return (await response.json()) as T;
 }
+
+/** The categories and tags of an item. */
+const groupsOf = ({ category, tags }: Item) =>
+	[category, tags].flat().map((ref) => (typeof ref === 'string' ? ref : ref.id));
+
+// One at a time: the last test changes the order the other ones compare.
+test.describe.configure({ mode: 'default' });
 
 test.describe('Public: the popularity order of the listing', () => {
 	test("the listing's pages follow the reported order, each item once", async ({ request }) => {
@@ -59,5 +69,60 @@ test.describe('Public: the popularity order of the listing', () => {
 		await expect
 			.poll(async () => (await cardSlugs(grid)).slice(0, items.length))
 			.toEqual(items.map((item) => item.slug));
+	});
+
+	test('an item the admin features comes first until it is removed, also on the cached home page', async ({
+		adminPage,
+		page,
+		request,
+		browserName
+	}) => {
+		test.skip(
+			browserName !== 'chromium',
+			'The server orders: once is enough, and two browsers would take the same item'
+		);
+		const { total, perPage, items } = await json<Listing>(request, '/api/items/listing?sort=popularity&page=1');
+		for (let next = 2; next <= Math.ceil(total / perPage); next++) {
+			items.push(...(await json<Listing>(request, `/api/items/listing?sort=popularity&page=${next}`)).items);
+		}
+		const ranking = async () => (await json<Scores>(request, '/api/items/popularity-scores?limit=100')).items;
+		// In no category or tag of two pages, as tests running at the same time scroll through those.
+		const size = (group: string) => items.filter((item) => groupsOf(item).includes(group)).length;
+		const target = items.slice(perPage).findLast((item) => groupsOf(item).every((group) => size(group) <= perPage));
+		test.skip(!target || total > 100, 'No item behind the first page to feature, or too many items');
+		const { slug, name } = target as Item;
+		// A site can open with another order, where a featured item does not lead.
+		const opened = (await json<Listing>(request, '/api/items/listing?page=1')).items.map((item) => item.slug);
+		const homeByPopularity =
+			opened.join() ===
+			items
+				.slice(0, perPage)
+				.map((item) => item.slug)
+				.join();
+		const home = async () => {
+			await page.goto('/', { waitUntil: 'domcontentloaded' });
+			const grid = page.locator('.listing-client').first();
+			await expect(grid.getByTestId('listing-card').nth(perPage - 1)).toBeAttached();
+			return cardSlugs(grid);
+		};
+		// Puts the page in the cache. It can be the one from the build, with an older order.
+		await home();
+
+		const admin = adminPage.request;
+		const created = await admin.post('/api/admin/featured-items', { data: { itemSlug: slug, itemName: name } });
+		expect(created.status(), await created.text()).toBe(200);
+		const { id } = (await created.json()).data;
+		try {
+			const now = await ranking();
+			const featured = now.filter((item) => item.featured).map((item) => item.slug);
+			expect(featured).toContain(slug);
+			expect(now.slice(0, featured.length).map((item) => item.slug)).toEqual(featured);
+			const leading = featured.slice(0, perPage);
+			if (homeByPopularity) expect((await home()).slice(0, leading.length)).toEqual(leading);
+		} finally {
+			expect((await admin.delete(`/api/admin/featured-items/${id}`)).status()).toBe(200);
+		}
+		expect((await ranking()).slice(0, perPage).map((item) => item.slug)).not.toContain(slug);
+		if (homeByPopularity) expect(await home()).not.toContain(slug);
 	});
 });
