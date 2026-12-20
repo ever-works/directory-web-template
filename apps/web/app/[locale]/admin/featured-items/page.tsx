@@ -41,6 +41,9 @@ import { useAdminFeaturedItems, FeaturedItem } from "@/hooks/use-admin-featured-
 import { useFeaturedItemForm } from "@/hooks/use-featured-item-form";
 import { useTranslations } from "next-intl";
 
+// Below HeroUI's minimum width on small screens, where a row has no room for its wide buttons
+const ROW_BUTTON = "min-w-10 md:min-w-16";
+
 export default function AdminFeaturedItemsPage() {
   const t = useTranslations('admin.ADMIN_FEATURED_ITEMS_PAGE');
   
@@ -120,7 +123,7 @@ export default function AdminFeaturedItemsPage() {
 
   return (
     <div className="container mx-auto p-6 space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-3xl font-bold">{t('TITLE')}</h1>
           <p className="text-muted-foreground">
@@ -228,13 +231,14 @@ export default function AdminFeaturedItemsPage() {
               {filteredItems.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between p-4 border rounded-lg"
+                  className="flex flex-col gap-4 p-4 border rounded-lg md:flex-row md:items-center md:justify-between"
                 >
-                  <div className="flex items-center space-x-4">
-                    <div className="flex items-center space-x-2">
+                  <div className="flex items-center gap-4">
+                    <div className="flex flex-col items-center gap-2 md:flex-row">
                       <Button
                         variant="ghost"
                         size="sm"
+                        className={ROW_BUTTON}
                         onClick={() => handleUpdateOrder(item.id, item.featuredOrder - 1)}
                         disabled={item.featuredOrder <= 0}
                       >
@@ -243,6 +247,7 @@ export default function AdminFeaturedItemsPage() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        className={ROW_BUTTON}
                         onClick={() => handleUpdateOrder(item.id, item.featuredOrder + 1)}
                       >
                         <ArrowDown className="w-4 h-4" />
@@ -259,7 +264,7 @@ export default function AdminFeaturedItemsPage() {
                       />
                     )}
                     
-                    <div>
+                    <div className="min-w-0 wrap-anywhere">
                       <h3 className="font-semibold">{item.itemName}</h3>
                       <p className="text-sm text-muted-foreground">
                         {item.itemSlug} • {t('ORDER_LABEL')} {item.featuredOrder}
@@ -272,13 +277,14 @@ export default function AdminFeaturedItemsPage() {
                     </div>
                   </div>
                   
-                  <div className="flex items-center space-x-2">
+                  <div className="flex items-center justify-end gap-2">
                     <Badge variant={item.isActive ? "default" : "secondary"}>
                       {item.isActive ? t('ACTIVE') : t('INACTIVE')}
                     </Badge>
                     <Button
                       variant="ghost"
                       size="sm"
+                      className={ROW_BUTTON}
                       onClick={() => handleEditFeatured(item)}
                     >
                       <Edit className="w-4 h-4" />
@@ -286,6 +292,7 @@ export default function AdminFeaturedItemsPage() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      className={ROW_BUTTON}
                       onClick={() => handleRemoveFeatured(item.id)}
                     >
                       <Trash2 className="w-4 h-4" />
