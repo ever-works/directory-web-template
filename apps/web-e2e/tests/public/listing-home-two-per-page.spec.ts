@@ -1,4 +1,6 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { test, expect } from '../../fixtures';
+import { refreshListings } from '../../helpers/refresh-listings';
 
 /**
  * On the HOME_TWO layout, a listing the server slices pages like the server does, whatever page
@@ -111,6 +113,9 @@ async function barLastPage(page: Page): Promise<number> {
 	const numbers = (await nav.innerText()).match(/\d+/g)?.map(Number) ?? [];
 	return Math.max(...numbers);
 }
+
+// These tests compare the pages with the API.
+test.beforeEach(({ adminContext }) => refreshListings(adminContext.request));
 
 for (const itemsPerPage of [24, 6]) {
 	test.describe(`Public: HOME_TWO with ${itemsPerPage} items per page, standard pagination`, () => {

@@ -1,4 +1,6 @@
-import { test, expect, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { test, expect } from '../../fixtures';
+import { refreshListings } from '../../helpers/refresh-listings';
 import { SearchBar } from '../../page-objects/public/search-bar.page';
 
 /**
@@ -173,6 +175,9 @@ async function categoryTags(request: APIRequestContext, id: string): Promise<{ i
 	}
 	return [...counts.values()].sort((a, b) => b.count - a.count);
 }
+
+// These tests compare the pages with the API.
+test.beforeEach(({ adminContext }) => refreshListings(adminContext.request));
 
 test.describe('Public: filter edits on /categories/<id> go through the server (standard pagination)', () => {
 	test.beforeEach(async ({ page }) => {

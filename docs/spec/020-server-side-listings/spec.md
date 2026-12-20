@@ -147,6 +147,7 @@ Spec 020 inverts the model:
 | #1345 | `lib/popularity.server.ts`, `featured-item.queries.ts`, `lib/cache-invalidation.ts`, `/api/admin/featured-items`, `favorites/page.tsx`, `collections/[slug]/page.tsx` | Items an admin features lead the "Popularity" order. Only `featured: true` in an item's file did; the `featured_items` table reached the browser alone, which put a badge on the first six if they were on the page. The server now marks them before it sorts, every listing and the cached home page follow at the next visit after a change, and an item goes back when its end date passes, up to ten minutes later on a cached page. Moving an item up or down in the panel erased that date, which would now keep it first for good: it stays. |
 | #1346 | `useServerInfiniteLoading`, `shared-card-pagination.tsx`, `lib/popularity.ts`, `favorites/page.tsx` | Two findings of the review of #1344. The load marker asks for a page when it comes into view, so after a page whose items were all shown already it stayed in view and nothing loaded until the visitor scrolled away and back. It now has the next page's number as its key: the new marker reports at once whether it is in view. The favorites page sent the activity of every item ever viewed or voted for to the browser, hidden and deleted ones included; it sends that of the items it lists (`activityOfItems`). |
 | #1348 | `lib/popularity.ts`, `lib/utils/featured-items.ts`, `featured-item.queries.ts`, `/api/featured-items`, `/api/admin/featured-items`, `admin/featured-items/page.tsx` | The admin's "Display Order" decides which featured item comes first, the lowest number first. It did not count in the "Popularity" order, and the rest disagreed: the panel's up arrow lowers the number, while the panel's list and `/api/featured-items` put the highest first, so the up arrow moved an item down. All now follow the arrows. Items that share a number (a new one starts at 0) are ranked by date and activity, and those only a file features come after the admin's. A site that numbered its items with the highest first has to turn the numbers around. |
+| #1349 | `lib/popularity.server.ts` | Pages and `/api/items/listing` follow one popularity order. Each had an activity of its own, read up to an hour apart: the build gives pages and route handlers a copy of the module each, so the answer kept in the process was not shared, and Next.js makes the cache key from the code, which the minifier renames differently in the two copies. A page made anew still got the older one, so page 1 and the pages scrolled to could disagree for up to an hour, again and again. The answer is now kept on `globalThis` and the cache entries have a key that does not depend on the code. |
 
 ## 5. Trade-offs and rejected options
 
@@ -229,7 +230,8 @@ Spec 020 inverts the model:
   the most active ones, mixed, so both reach the first page on quiet and
   on busy sites; it is the date order when there is no activity or no
   database. Page 1, the pages infinite scroll appends and the grids sorted
-  in the browser order by the same rule (#1343).
+  in the browser order by the same rule (#1343), and the first two by the
+  same activity (#1349).
 - [x] An item an admin features comes first in the popularity order, as
   one with `featured: true` in its file does, from the next visit on and
   until the admin removes it or its end date passes (a cached page can
@@ -510,6 +512,11 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   and sorted by name; the grid fell back to 12 items before #1339, only
   the first 12 cards got counts before #1340, and no card did when
   sorted by name before #1341.
+- The browser tests that compare a listing page with the API drop the
+  cached pages first (`helpers/refresh-listings.ts`), as a kept page can
+  have an older order. That pages and API follow one activity is a unit
+  test with two copies of the module, one of them renamed as by the
+  minifier (`popularity-listing.spec.ts`).
 - `listing-popularity-order.spec.ts` — the listing's pages follow the order
   `/api/items/popularity-scores` reports, each item once, featured items
   first; the page shows the API's order and keeps it once the counts are
