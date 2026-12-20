@@ -1,0 +1,72 @@
+import { unstable_cache } from 'next/cache';
+import { getTenantIdForRanking } from '@/lib/auth/tenant';
+import { CACHE_TTL } from '@/lib/cache-config';
+import type { ItemData } from '@/lib/content';
+import { getItemSignals } from '@/lib/db/queries/engagement.queries';
+import { activityScores, attachActivity } from '@/lib/popularity';
+
+/** A listing does not wait longer for the database: it shows the date order instead. */
+const MAX_WAIT_MS = 2000;
+
+/**
+ * How long a process goes by its last answer. Spares most requests the lookup, and leaves a
+ * database that failed or was too slow alone for a while.
+ */
+const REUSE_MS = 60_000;
+
+/** Keeps the cached entry well under the 2 MB Next.js stores (see `DATA_CACHE_MAX_ITEMS`). */
+const MAX_ITEMS = 20_000;
+
+type Activity = Record<string, number> | undefined;
+
+let latest: { until: number; activity: Promise<Activity> } | undefined;
+
+async function readActivity(tenantId: string): Promise<Record<string, number>> {
+	const scores = [...activityScores(await getItemSignals(tenantId))]
+		.map(([slug, score]) => [slug, Math.round(score * 1000) / 1000] as const)
+		.filter(([, score]) => score > 0);
+	if (scores.length > MAX_ITEMS) scores.sort((a, b) => b[1] - a[1]).splice(MAX_ITEMS);
+	return Object.fromEntries(scores);
+}
+
+async function cachedActivity(): Promise<Activity> {
+	const tenantId = await getTenantIdForRanking();
+	if (!tenantId) return undefined;
+	return unstable_cache(() => readActivity(tenantId), ['item-activity', tenantId], {
+		revalidate: CACHE_TTL.ACTIVITY
+	})();
+}
+
+async function activityInTime(): Promise<Activity> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const tooLate = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(`no answer within ${MAX_WAIT_MS} ms`)), MAX_WAIT_MS);
+	});
+	try {
+		// A read that is too slow goes on and fills the cache for the listings after this one.
+		return await Promise.race([cachedActivity(), tooLate]);
+	} catch (error) {
+		console.warn('[popularity] Item activity unavailable, listing by date:', error);
+		return undefined;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/**
+ * The activity of the site's items by slug, read at most once an hour and shared by every listing,
+ * so page 1 and the pages scrolled to agree on the order. `undefined` when there is no database,
+ * no single tenant to follow, or no answer in time: the listing is then in date order.
+ */
+export async function getItemActivity(): Promise<Activity> {
+	if (!process.env.DATABASE_URL) return undefined;
+	if (!latest || Date.now() >= latest.until) {
+		latest = { until: Date.now() + REUSE_MS, activity: activityInTime() };
+	}
+	return latest.activity;
+}
+
+/** The items with the activity the "Popularity" order needs (`sortItems`). */
+export async function withActivity<T extends ItemData>(items: T[]): Promise<T[]> {
+	return attachActivity(items, await getItemActivity());
+}

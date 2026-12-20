@@ -61,7 +61,8 @@ const CATALOGUE: Record<string, unknown>[] = Array.from({ length: COUNT }, (_, i
 		...(i % 3 === 0 ? [{ id: 'red', name: 'Red' }] : []),
 		...(i % 5 === 0 ? [{ id: 'blue', name: 'Blue' }] : [])
 	],
-	updatedAt: `2026-11-${String((i % 28) + 1).padStart(2, '0')}T10:00:00.000Z`
+	// Newest first, as `getCachedItems` returns them: also the popularity order without any counts.
+	updatedAt: new Date(Date.UTC(2026, 10, 28, 10) - i * 24 * 60 * 60 * 1000).toISOString()
 }));
 const ITEMS = CATALOGUE as unknown as ItemData[];
 
@@ -371,7 +372,7 @@ describe('wiring', () => {
 
 	it('/categories/<id> builds its page with categoryListingPage, under the filter scope of its layout', () => {
 		const page = flat('app/[locale]/categories/[category]/page.tsx');
-		assert.ok(page.includes('categoryListingPage( allItems, resolvedCategory, sp, getListingDefaultSort() );'));
+		assert.ok(page.includes('categoryListingPage( await withActivity(allItems), resolvedCategory, sp, getListingDefaultSort() );'));
 		assert.ok(page.includes('filterScopeInLayout'));
 		assert.ok(page.includes('initialCategory={resolvedCategory} search={toSearchString(sp)}'));
 		assert.ok(page.includes('import { resolveCategoryId } from "./resolve-category";'));

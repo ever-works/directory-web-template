@@ -6,6 +6,7 @@ import Listing from "../../listing";
 import { getTagsEnabled, getListingDefaultSort } from "@/lib/utils/settings";
 import { listingLocation } from "@/lib/listing-location.server";
 import { tagListingPage, type TagListingQuery } from "@/lib/tag-listing-page";
+import { withActivity } from "@/lib/popularity.server";
 import { notFound } from "next/navigation";
 import { generateListingMetadata } from "@/lib/seo/listing-metadata";
 import { resolveAliasPage } from "@/lib/seo/paging";
@@ -108,7 +109,7 @@ export default async function TagListing({
   // `/tags/<id>` builds its page 1 the same way (`tagListingPage`).
   const { items: allItems, categories, tags, tag } = listing;
   const { items: pageItems, total, page, start } = tagListingPage(
-    allItems,
+    await withActivity(allItems),
     sp,
     listing.page,
     getListingDefaultSort(),

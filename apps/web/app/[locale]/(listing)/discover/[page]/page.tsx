@@ -7,6 +7,7 @@ import { getSiteDescription, getSiteName, getSiteTagline } from "@/lib/seo/site-
 import { CollectionJsonLd } from "@/components/seo/collection-json-ld";
 import { filterItems } from "@/lib/utils";
 import { sortItems, parseCsv } from "@/lib/listing-server";
+import { withActivity } from "@/lib/popularity.server";
 import { getListingDefaultSort } from "@/lib/utils/settings";
 import Listing from "../../listing";
 import { toSearchString } from '@/lib/utils/search-string';
@@ -165,7 +166,8 @@ export default async function DiscoverListing({
   // Without `sort=` the listing shows the site's default sort (`homepage.default_sort`), as the
   // filter state does: the filter URL writes leave the default out (`buildFilterSearch`), and
   // the cached twin renders `/` with no search params at all.
-  const sorted = sortItems(filtered, first(sp.sort) || getListingDefaultSort());
+  // "Popularity" mixes the newest items with the most active ones (`lib/popularity.ts`).
+  const sorted = sortItems(await withActivity(filtered), first(sp.sort) || getListingDefaultSort());
   const total = sorted.length;
   const pageItems = sorted.slice(start, start + PER_PAGE);
 

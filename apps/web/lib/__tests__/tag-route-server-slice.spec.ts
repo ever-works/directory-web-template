@@ -56,7 +56,8 @@ const CATALOGUE: Record<string, unknown>[] = Array.from({ length: COUNT }, (_, i
 		...(i % 3 === 0 ? [{ id: 'red', name: 'Red' }] : []),
 		...(i % 5 === 0 ? [{ id: 'blue', name: 'Blue' }] : [])
 	],
-	updatedAt: `2026-11-${String((i % 28) + 1).padStart(2, '0')}T10:00:00.000Z`
+	// Newest first, as `getCachedItems` returns them: also the popularity order without any counts.
+	updatedAt: new Date(Date.UTC(2026, 10, 28, 10) - i * 24 * 60 * 60 * 1000).toISOString()
 }));
 
 const isRed = (i: number) => i % 3 === 0;
@@ -477,7 +478,7 @@ describe('wiring', () => {
 		assert.ok(page.includes('searchParams: Promise<TagListingQuery>;'));
 		assert.ok(page.includes('const tagItems = filterItems(items, { selectedTags: [matchedTag.id] });'));
 		assert.ok(
-			page.includes('tagListingPage(tagItems, sp, 1, getListingDefaultSort(), await listingLocation(sp));'),
+			page.includes('tagListingPage( await withActivity(tagItems), sp, 1, getListingDefaultSort(), await listingLocation(sp) );'),
 			'page 1, as /tags/<id>/1 builds it'
 		);
 		assert.ok(page.includes('items={pageItems} total={total} start={start} page={page}'));
@@ -495,7 +496,7 @@ describe('wiring', () => {
 
 	it('/tags/<id>/<n> builds its pages the same way', () => {
 		const page = flat('app/[locale]/(listing)/tags/[...tag]/page.tsx');
-		assert.ok(page.includes('tagListingPage( allItems, sp, listing.page, getListingDefaultSort(), await listingLocation(sp) );'));
+		assert.ok(page.includes('tagListingPage( await withActivity(allItems), sp, listing.page, getListingDefaultSort(), await listingLocation(sp) );'));
 		// Its page links encode the tag id too: `/tags/a%2Fb/3`, not `/tags/a/b/3`.
 		assert.ok(page.includes('basePath={`/tags/${encodeURIComponent(tag)}`}'));
 		assert.doesNotMatch(page, /sortItems\(/);

@@ -46,7 +46,7 @@ const { metrics } = await response.json();
 
 ### GET /api/items/popularity-scores
 
-Debug endpoint that returns items sorted by computed popularity score with a detailed breakdown of scoring factors. Useful for understanding how the sorting algorithm ranks items.
+Debug endpoint that returns the items in the order of the listing's "Popularity" sort, with what decides each place. See [Popularity Order](../features/popularity-order.md).
 
 **Request**
 
@@ -65,15 +65,11 @@ Debug endpoint that returns items sorted by computed popularity score with a det
     name: string;
     slug: string;
     featured: boolean;
-    score: number;               // Total computed score (rounded)
-    scoreBreakdown: {
-      featured: number;          // 10000 if featured, 0 otherwise
-      views: number;             // log10(views + 1) * 1000
-      votes: number;             // log10(votes + 1) * 1200
-      rating: number;            // avgRating * 500
-      favorites: number;         // log10(favorites + 1) * 1100
-      comments: number;          // log10(comments + 1) * 1000
-      recency: number;           // Decays over 180 days
+    score: number;               // Higher comes first, within the featured items and within the rest
+    activity: number;            // What people did with the item, 0 for none (cached for an hour)
+    places: {
+      date: number;              // 1 for the newest
+      activity: number;          // 1 for the most active
     };
     engagement: {
       views: number;
@@ -92,7 +88,7 @@ Debug endpoint that returns items sorted by computed popularity score with a det
 const response = await fetch('/api/items/popularity-scores?limit=10&locale=en');
 const { items, totalItems } = await response.json();
 
-// items[0] = { rank: 1, name: "Top Item", score: 15234, scoreBreakdown: { ... }, ... }
+// items[0] = { rank: 1, name: "Top Item", score: 0.15696, activity: 15.9, places: { date: 4, activity: 1 }, ... }
 ```
 
 ## Authentication

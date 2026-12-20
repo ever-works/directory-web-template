@@ -555,26 +555,26 @@ describe('filter URL sync wiring', () => {
 		);
 		assert.ok(
 			web('app/[locale]/(listing)/discover/[page]/page.tsx').includes(
-				'sortItems(filtered, first(sp.sort) || getListingDefaultSort())'
+				'sortItems(await withActivity(filtered), first(sp.sort) || getListingDefaultSort())'
 			)
 		);
 		assert.ok(
 			web('app/api/items/listing/route.ts').includes(
-				"sortItems(filtered, sp.get('sort') || getListingDefaultSort())"
+				"sortItems(await withActivity(filtered), sp.get('sort') || getListingDefaultSort())"
 			)
 		);
 		// Category and tag pages (and the cached category twin, which renders the category page)
 		// use the shared sort, so a search there without `sort=` keeps the default order. The
 		// category route builds its page with `categoryListingPage`.
 		const category = web('app/[locale]/categories/[category]/page.tsx');
-		assert.ok(category.includes('categoryListingPage( allItems, resolvedCategory, sp, getListingDefaultSort() );'));
+		assert.ok(category.includes('categoryListingPage( await withActivity(allItems), resolvedCategory, sp, getListingDefaultSort() );'));
 		assert.ok(!category.includes('function sortItems('));
 		assert.ok(web('lib/category-listing-page.ts').includes('sortItems(filtered, first(query.sort) || defaultSort)'));
 		// Both tag routes (`/tags/<id>`, `/tags/<id>/<n>`) build their pages with `tagListingPage`.
 		assert.ok(web('lib/tag-listing-page.ts').includes('sortItems(filtered, first(query.sort) || defaultSort)'));
 		for (const page of ['app/[locale]/tags/[tag]/page.tsx', 'app/[locale]/(listing)/tags/[...tag]/page.tsx']) {
 			const src = web(page);
-			assert.match(src, /tagListingPage\( ?\w+, sp, [\w.]+, getListingDefaultSort\(\), await listingLocation\(sp\) ?\)/, page);
+			assert.match(src, /tagListingPage\( await withActivity\(\w+\), sp, [\w.]+, getListingDefaultSort\(\), await listingLocation\(sp\) ?\)/, page);
 			assert.ok(!src.includes('function sortItems('), page);
 		}
 	});

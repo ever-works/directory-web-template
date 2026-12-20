@@ -1,4 +1,5 @@
 import type { ItemData } from '@/lib/content';
+import { sortByPopularity } from '@/lib/popularity';
 
 /**
  * Server-side helpers for the listing surface.
@@ -48,6 +49,9 @@ export function sortItems(items: ItemData[], sort?: string): ItemData[] {
   if (!sort) return items;
   const copy = items.slice();
   switch (sort) {
+    // Follows `item.activity`: load it with `withActivity` (lib/popularity.server.ts) first.
+    case 'popularity':
+      return sortByPopularity(items);
     case 'name':
     case 'name-asc':
     case 'alphabetical':

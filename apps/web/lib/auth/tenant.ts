@@ -267,6 +267,17 @@ export async function getTenantIdForSharedRender(): Promise<string | null> {
 	}
 }
 
+/**
+ * Tenant whose activity orders the shared listings ("Popularity", Spec 020). Like
+ * `getTenantIdForSharedRender` it reads neither the session nor the request. Unlike it,
+ * `TENANT_ID` is enough with several tenant rows: an order shows nobody's data, and the
+ * deployment's own tenant is the one whose visitors it should follow.
+ */
+export async function getTenantIdForRanking(): Promise<string | null> {
+	if (!coreConfig.DATABASE_URL) return null;
+	return (await resolveFromEnv()) ?? (await getTenantIdForSharedRender());
+}
+
 /** The tenant table is missing or the schema is behind: expected on a fresh or unmigrated database. */
 function isTenantTableUnavailable(message: string): boolean {
 	return /relation "tenant" does not exist/i.test(message) || /schema may be out of sync/i.test(message);
