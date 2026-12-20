@@ -107,7 +107,9 @@ count: 0 }` rather than 500ing.
   desc(featuredItems.featuredAt))` two-key composite
   ordering: items are sorted first by
   `featuredOrder` asc (the lowest number comes first),
-  then by `featuredAt` desc (newer ties win).
+  then by `featuredAt` desc (newer ties win). The
+  smoke checks the status only; the order itself is
+  checked by `apps/web/lib/__tests__/admin-featured-items.spec.ts`.
 - **`{ success, data, count }` three-key envelope**
   — UNIQUE: the FIRST per-source-file GET smoke
   pinning a public-route success envelope that adds

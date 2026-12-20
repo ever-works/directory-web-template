@@ -189,7 +189,7 @@ items.forEach(item => {
 ### Notes
 
 - The order is computed by `lib/popularity.ts`, which the listings use too.
-- `featuredOrder` is the "Display Order" of an item an admin features, else `null`. It goes before the score.
+- `featuredOrder` is the "Display Order" of an item an admin features, else `null`. It goes before the score. It is also `null` for every item while the admin's featured items cannot be read from the database.
 - `score` compares an item with the others, the featured ones among themselves: it means nothing outside this list.
 - `activity` is cached for an hour; `engagement` holds the counts as of now.
 - Items that tie keep the order of the catalogue, newest first.

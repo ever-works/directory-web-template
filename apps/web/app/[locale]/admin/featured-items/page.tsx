@@ -355,7 +355,7 @@ export default function AdminFeaturedItemsPage() {
                   min="0"
                   aria-describedby="featuredOrderHint"
                 />
-                <p id="featuredOrderHint" className="mt-1 text-xs text-muted-foreground">
+                <p id="featuredOrderHint" className="mt-3 text-xs text-muted-foreground">
                   {t('DISPLAY_ORDER_HINT')}
                 </p>
               </div>

@@ -85,7 +85,7 @@ Featured items support drag-and-drop reordering through the `reorderItems` funct
 await reorderItems(['item-3', 'item-1', 'item-2']);
 ```
 
-The `featuredOrder` field ("Display Order" in the admin panel) determines the display position on the frontend: the lowest number comes first, in the panel, in `/api/featured-items` and in the "Popularity" order of the listings. A new one starts at 0, so it joins those in front; items that share a number are ranked by date and activity, see [Popularity Order](./popularity-order.md).
+The `featuredOrder` field ("Display Order" in the admin panel) determines the display position on the frontend: the lowest number comes first, in the panel, in `/api/featured-items` and in the "Popularity" order of the listings. A new one starts at 0, so it joins those in front; items that share a number are ranked by date and activity in the listings, see [Popularity Order](./popularity-order.md), and by when they were featured, the last one first, in the panel and in `/api/featured-items`.
 
 ## Expiration
 

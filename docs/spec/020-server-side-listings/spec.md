@@ -237,8 +237,9 @@ Spec 020 inverts the model:
   panel keeps the date (#1345).
 - [x] The items an admin features follow their "Display Order", the lowest
   number first, in the popularity order, in `/api/featured-items` and in
-  the panel's own list. Those that share a number keep the popularity rule
-  among themselves, and those only a file features come after them (#1348).
+  the panel's own list. In the popularity order, those that share a number
+  keep the popularity rule among themselves, and those only a file features
+  come after them; the other two list the last featured first (#1348).
 - [x] Infinite scroll shows each item once when the order changes between
   the first page, which can come from the page cache, and the next ones,
   and it shows the item that moved up in its place (#1343). After a page
