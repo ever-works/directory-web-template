@@ -4,6 +4,7 @@ import { paginateMeta, PER_PAGE } from '@/lib/paginate';
 import { filterItems } from '@/lib/utils';
 import { sortItems, parseCsv } from '@/lib/listing-server';
 import { listingLocation } from '@/lib/listing-location.server';
+import { withActivity } from '@/lib/popularity.server';
 import { atListingLocation } from '@/lib/tag-listing-page';
 import { getListingDefaultSort } from '@/lib/utils/settings';
 import { DEFAULT_LOCALE } from '@/lib/constants';
@@ -52,7 +53,10 @@ export async function GET(request: NextRequest): Promise<NextResponse<ListingRes
   if (tag) filtered = filterItems(filtered, { selectedTags: [tag] });
   // Without `sort=`, the site's default sort, as on the SSR route.
   const location = tag ? await listingLocation(sp) : undefined;
-  const sorted = atListingLocation(sortItems(filtered, sp.get('sort') || getListingDefaultSort()), location);
+  const sorted = atListingLocation(
+    sortItems(await withActivity(filtered, sp.get('sort')), sp.get('sort') || getListingDefaultSort()),
+    location
+  );
   const total = sorted.length;
   const pageItems = sorted.slice(start, start + PER_PAGE);
 

@@ -165,15 +165,9 @@ The `item-view.queries.ts` file exports several functions for analytics:
 
 ## Analytics Integration
 
-### Popularity Scoring
+### Popularity Order
 
-View counts feed into the logarithmic popularity scoring algorithm used by the shared card system:
-
-```ts
-const viewScore = logScale(viewCount, 1.5); // Logarithmic scaling with 1.5 weight
-```
-
-This ensures items with many views rank higher in "Popular" sort mode while preventing runaway scores from viral items.
+Views are one of the signals behind the "Popularity" sort. They are compared with the site's average and count half as much as votes, favorites and comments: see [Popularity Order](./popularity-order.md).
 
 ### Client Dashboard
 

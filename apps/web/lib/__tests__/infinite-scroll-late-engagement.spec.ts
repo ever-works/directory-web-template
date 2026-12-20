@@ -69,6 +69,12 @@ browser.IS_REACT_ACT_ENVIRONMENT = true;
 
 /** The listing `/api/items/listing` serves: which items, under the filters the URL shows. */
 let served = 'popular';
+/** The whole listing in the order the API has by now, where that is another than the first page's. */
+let reordered: ItemData[] | null = null;
+/** Pages whose request fails. */
+let failing: number[] = [];
+/** Pages that still answer with the first page's order, as another server or a cache can. */
+let stale: number[] = [];
 /** Every `/api/items/listing` page asked for. */
 let requestedPages: number[] = [];
 /** Holds the next listing answers back until called. */
@@ -95,7 +101,10 @@ browser.fetch = async (input: string) => {
 	const name = served;
 	requestedPages.push(page);
 	if (listingGate) await listingGate;
-	return Response.json({ items: pageOf(name, page), total: TOTAL, page, perPage: PER_PAGE });
+	if (failing.includes(page)) return new Response(null, { status: 500 });
+	const changed = stale.includes(page) ? null : reordered;
+	const items = changed?.slice((page - 1) * PER_PAGE, page * PER_PAGE) ?? pageOf(name, page);
+	return Response.json({ items, total: TOTAL, page, perPage: PER_PAGE });
 };
 
 let grid: Grid;
@@ -149,6 +158,9 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 
 	beforeEach(async () => {
 		served = 'popular';
+		reordered = null;
+		failing = [];
+		stale = [];
 		requestedPages = [];
 		askedCounts = [];
 		answerEngagement = [];
@@ -274,6 +286,133 @@ describe('useServerInfiniteLoading: late answers and listing changes', () => {
 		assert.deepEqual(shownViews(), [undefined, undefined]);
 		await act(async () => answerEngagement[2](2));
 		assert.deepEqual(shownViews(), [undefined, 2]);
+	});
+
+	describe('when the order changed after the first page was made', () => {
+		const all = [1, 2, 3].flatMap((page) => pageOf('popular', page));
+		/** The listing after the items with these numbers moved to its top. */
+		const withOnTop = (...numbers: number[]) => {
+			const top = numbers.map((n) => all[n - 1]);
+			return [...top, ...all.filter((item) => !top.includes(item))];
+		};
+		const numbers = () => shownSlugs().map((slug) => Number(slug.split('-')[1]));
+		const upTo = (last: number) => Array.from({ length: last }, (_, index) => index + 1);
+
+		it('shows no item twice, and the one that moved up to the first page as well', async () => {
+			await show();
+			reordered = withOnTop(20);
+			await loadMore();
+
+			// Page 2 now starts with 12, the last of the first page; 20 took a place there.
+			assert.deepEqual(numbers(), [...upTo(12), 20, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24]);
+			assert.deepEqual(requestedPages, [2, 1]);
+			assert.deepEqual(askedCounts[1], shownSlugs().slice(PER_PAGE));
+
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(TOTAL)
+			);
+			assert.deepEqual(requestedPages, [2, 1, 3], 'the earlier pages are not read again without a reason');
+			assert.equal(grid.hasMore, false);
+		});
+
+		it('finds an item that moved up while the visitor was scrolling', async () => {
+			await show();
+			await loadMore();
+			reordered = withOnTop(30, 26);
+			await loadMore();
+
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(TOTAL)
+			);
+			assert.deepEqual(requestedPages, [2, 3, 1, 2]);
+		});
+
+		it('finds an item that moved far up, to any page the visitor already has', async () => {
+			const many = Array.from({ length: 7 }, (_, index) => pageOf('popular', index + 1, 84)).flat();
+			reordered = many;
+			await show({ total: 84 });
+			for (let page = 2; page <= 5; page++) await loadMore();
+			// 70 to page 2, so page 6 starts with 60, the last item of page 5.
+			const others = many.filter((item) => item !== many[69]);
+			reordered = [...others.slice(0, 15), many[69], ...others.slice(15)];
+			requestedPages = [];
+			await loadMore();
+
+			assert.ok(numbers().includes(70));
+			assert.deepEqual(requestedPages, [6, 1, 5, 4, 3, 2]);
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(84)
+			);
+		});
+
+		it('shows the page scrolled to when an earlier one fails, and tries that one again', async () => {
+			await show();
+			reordered = withOnTop(20);
+			failing = [1];
+			await loadMore();
+
+			assert.deepEqual(numbers(), [...upTo(19), 21, 22, 23, 24]);
+			assert.equal(grid.error, null);
+
+			failing = [];
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(TOTAL)
+			);
+			assert.deepEqual(requestedPages, [2, 1, 3, 1, 2]);
+		});
+
+		for (const [cause, pages] of [
+			['cannot be read again', () => (failing = [1])],
+			['still has the order of before', () => (stale = [1])]
+		] as const) {
+			it(`offers a retry at the end when the page with the missing item ${cause}`, async () => {
+				await show();
+				await loadMore();
+				reordered = withOnTop(30);
+				pages();
+				await loadMore();
+				assert.deepEqual(numbers(), upTo(29));
+				// Both together show the Retry button (`InfiniteScrollPagination`), which calls `loadMore`.
+				assert.equal(grid.hasMore, true);
+				assert.ok(grid.error);
+
+				failing = [];
+				stale = [];
+				requestedPages = [];
+				await loadMore();
+				assert.deepEqual(
+					numbers().sort((a, b) => a - b),
+					upTo(TOTAL)
+				);
+				assert.deepEqual(requestedPages, [1, 3, 2]);
+				assert.equal(grid.hasMore, false);
+				assert.equal(grid.error, null);
+			});
+		}
+
+		it('looks once more at the end for an item that was not found on the way', async () => {
+			await show();
+			reordered = withOnTop(20);
+			stale = [1];
+			await loadMore();
+			assert.ok(!numbers().includes(20));
+			assert.equal(grid.error, null);
+
+			stale = [];
+			await loadMore();
+			assert.deepEqual(
+				numbers().sort((a, b) => a - b),
+				upTo(TOTAL)
+			);
+			assert.deepEqual(requestedPages, [2, 1, 3, 1, 2]);
+		});
 	});
 
 	const changes: [string, Partial<ListingProps>][] = [

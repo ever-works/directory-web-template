@@ -7,6 +7,8 @@ sidebar_position: 42
 
 # Engagement Service
 
+> **Not in use.** Nothing calls `calculatePopularityScore()` or `sortByPopularity()` of this service. The "Popularity" order of every list is `lib/popularity.ts`: see [Popularity Order](../features/popularity-order.md).
+
 ## Overview
 
 The Engagement Service provides a sophisticated popularity scoring and sorting system for items based on real user engagement metrics. It uses logarithmic scaling to handle platforms with millions of interactions gracefully, ensuring that items continue to differentiate meaningfully at any scale. The service enriches item data with engagement metrics from the database and computes composite popularity scores.

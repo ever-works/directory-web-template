@@ -193,15 +193,9 @@ export async function getEngagementMetricsPerItem(
 }
 ```
 
-## Popularity Score Impact
+## Popularity Impact
 
-Views contribute to the popularity score with logarithmic scaling (weight 1000):
-
-```ts
-// lib/services/engagement.service.ts
-// Views: 10 views = 1000 pts, 1000 views = 3000 pts, 1M views = 6000 pts
-score += logScale(engagement.views, 1000);
-```
+Views are one of the signals behind the "Popularity" sort. They are compared with the site's average, count half as much as votes, favorites and comments, and fade with time: see [Popularity Order](../features/popularity-order.md).
 
 ## View Recording Flow
 

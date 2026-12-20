@@ -45,12 +45,19 @@ test.describe('Public: engagement counts on item cards', () => {
 			.filter({ hasText: /^(Popularity|Name A-Z|Name Z-A|Newest|Oldest)$/ })
 			.first();
 		await trigger.scrollIntoViewIfNeeded();
-		await trigger.click();
-		await page.getByRole('menuitem', { name: 'Popularity' }).click();
+		// A click before the page is hydrated is lost, so click again until the menu is open.
+		const popularity = page.getByRole('menuitem', { name: 'Popularity' });
+		await expect(async () => {
+			if (!(await popularity.isVisible())) await trigger.click();
+			await expect(popularity).toBeVisible({ timeout: 2_000 });
+		}).toPass({ timeout: PAGE_READY_TIMEOUT });
+		await popularity.click();
 
+		// 06 is the newest and 01 the oldest: by date alone the collection runs from 06 to 01, by views
+		// alone it starts with 03. The order adds up both places (docs/features/popularity-order.md).
 		await expect
 			.poll(async () => cardSlugs(grid))
-			.toEqual(['03', '05', '02', '06', '04', '01'].map((n) => `scroll-fixture-${n}`));
+			.toEqual(['05', '03', '06', '02', '04', '01'].map((n) => `scroll-fixture-${n}`));
 	});
 
 	test("an alternatives page's cards show their items' counts, in both groups", async ({ page }) => {
@@ -72,8 +79,9 @@ test.describe('Public: engagement counts on item cards', () => {
 		await heading.scrollIntoViewIfNeeded();
 		// The heading's block, then the rail's section around both.
 		const rail = heading.locator('xpath=../..');
-		await expect.poll(async () => (await cardSlugs(rail)).length).toBeGreaterThan(0);
-		const similar = await cardSlugs(rail);
+		// Kept from the reading that found them: the page takes the rail down for a moment while it loads.
+		let similar: string[] = [];
+		await expect.poll(async () => (similar = await cardSlugs(rail)).length).toBeGreaterThan(0);
 		await expectCardsWithOwnViews(rail, similar.length);
 		// Only the rail's own items, and each once.
 		expect([...asked].sort()).toEqual([...similar].sort());

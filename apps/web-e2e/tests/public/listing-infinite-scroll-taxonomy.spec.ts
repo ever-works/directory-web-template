@@ -250,6 +250,70 @@ test.describe('Public: infinite scroll on category and tag pages', () => {
 		for (const url of requests) expect(new URL(url).searchParams.get('tag')).toBe(id);
 	});
 
+	/**
+	 * A tag's listing whose last item becomes the first once page 1 is shown, as after a new popularity
+	 * count: page 2 starts with the last item of page 1, and the one that moved up is on a page the
+	 * visitor already has. The pages in `failing` answer with an error.
+	 */
+	async function changeOrderAfterPageOne(page: Page, request: APIRequestContext) {
+		const tag = await findListing(request, 'tags', 'tags', 2, 60);
+		test.skip(tag === null, 'No tag of the first catalogue items has 13 to 60 items');
+		const id = tag as string;
+		const { total, perPage, items } = await listing(request, `tags=${encodeURIComponent(id)}&page=1`);
+		for (let next = 2; items.length < total; next++) {
+			const { items: more } = await listing(request, `tags=${encodeURIComponent(id)}&page=${next}`);
+			expect(more.length, `items on page ${next}`).toBeGreaterThan(0);
+			items.push(...more);
+		}
+
+		const failing = new Set<number>();
+		const changed = [items[total - 1], ...items.slice(0, total - 1)];
+		await page.route('**/api/items/listing?**', (route) => {
+			const asked = Number(new URL(route.request().url()).searchParams.get('page'));
+			if (failing.has(asked)) return route.fulfill({ status: 500, json: { error: 'test' } });
+			return route.fulfill({
+				json: { items: changed.slice((asked - 1) * perPage, asked * perPage), total, page: asked, perPage }
+			});
+		});
+		const first = await openInInfiniteMode(page, `/tags/${encodeURIComponent(id)}`);
+		return { first, total, slugs: items.map((item) => item.slug), failing };
+	}
+
+	async function scrollUntil(page: Page, cards: number): Promise<void> {
+		await expect
+			.poll(
+				async () => {
+					await scrollToEnd(page);
+					return cardCount(page);
+				},
+				{ timeout: 60_000 }
+			)
+			.toBe(cards);
+	}
+
+	test('when the order changes after the page opened, each item still shows once', async ({ page, request }) => {
+		const { first, total, slugs } = await changeOrderAfterPageOne(page, request);
+		await scrollUntil(page, total);
+
+		const shown = await gridSlugs(page);
+		expect(shown.slice(0, first.length)).toEqual(first);
+		expect([...shown].sort()).toEqual([...slugs].sort());
+	});
+
+	test('an item that moved up can still be loaded at the end when its page failed', async ({ page, request }) => {
+		const { total, slugs, failing } = await changeOrderAfterPageOne(page, request);
+		failing.add(1);
+		await scrollUntil(page, total - 1);
+		expect(await gridSlugs(page)).not.toContain(slugs[total - 1]);
+
+		const retry = page.getByRole('button', { name: 'Retry', exact: true });
+		await expect(retry).toBeVisible();
+		failing.clear();
+		await retry.click();
+		await expect.poll(async () => [...(await gridSlugs(page))].sort()).toEqual([...slugs].sort());
+		await expect(retry).toHaveCount(0);
+	});
+
 	for (const [order, query] of [
 		['in the default order', ''],
 		['sorted by name', '?sort=name-asc']
@@ -476,6 +540,13 @@ test.describe('Public: a tag selection that reaches outside /tags/<id>', () => {
 			timeout: PAGE_READY_TIMEOUT
 		});
 		await expect.poll(async () => (await gridSlugs(page)).length, { timeout: PAGE_READY_TIMEOUT }).toBe(12);
+		// The cards are in the server's HTML: a click before React runs is lost, and the test clicks once.
+		const clearAll = page.getByRole('button', { name: 'Clear All', exact: true }).first();
+		await expect
+			.poll(() => clearAll.evaluate((el) => Object.keys(el).some((key) => key.startsWith('__reactProps$'))), {
+				timeout: PAGE_READY_TIMEOUT
+			})
+			.toBe(true);
 		return id;
 	}
 

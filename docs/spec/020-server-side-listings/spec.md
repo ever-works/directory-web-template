@@ -143,6 +143,7 @@ Spec 020 inverts the model:
 | #1340 | `useServerInfiniteLoading`, `useItemEngagement`, `shared-card/index.tsx`, `globals-client.tsx`, `home-two-layout.tsx` | Cards loaded by infinite scroll show their views, votes and comments. The listing asked for the counts of the first page's items only, so every later card showed 0. Each loaded page now shows at once and asks `/api/items/engagement` for its own items (`loadEngagement`), under the rule of the first page: only with the popularity sort, and not while sorting by distance. |
 | #1341 | `globals-client.tsx`, `useServerInfiniteLoading`, `shared-card/index.tsx`, `home-two-layout.tsx` | The cards show their views, votes and comments in every sort order, and while sorting by distance. The listing asked `/api/items/engagement` for them with the popularity sort only (#651), so in any other order every card showed 0. It now asks for each page it shows, which costs those orders one request per page, as the default order already made. The `loadEngagement` switch of #1340 is gone. The featured items are still asked for with the popularity sort only. |
 | #1342 | `collection-detail.tsx`, `alternatives-grid.tsx`, `items-carousel.tsx`, `favorites-client.tsx` | The item cards outside the listing show their views, votes and comments too: on collection and alternatives pages, in the similar items of an item page and in the three lists of the favorites page. None of them asked `/api/items/engagement`, so every card there showed 0. The browser sorts a collection and the favorites, so their popularity order now follows the counts instead of the guess made without them. The similar items' request waits until the rail is within 200px of the screen. The popular items shown to a visitor with no favorites come from the whole catalogue: each page asks for its own 12, and their order does not follow the counts. |
+| #1343 | `lib/popularity.ts`, `lib/popularity.server.ts`, `lib/listing-server.ts`, `engagement.queries.ts`, `shared-card/utils/sort-utils.ts`, the listing pages, `/api/items/listing`, `/api/items/popularity-scores`, `favorites/page.tsx` | "Popularity" follows what people do. The server's listings put featured items first and the rest by date, whatever their views and votes; the browser's grids had a points formula of their own. Both now use one rule: featured items first, then every item by its place by date and its place by activity, added up ([Popularity Order](../../features/popularity-order.md)). The activity is made of views (against the site's average), votes, favorites and comments, fades by half in 180 days, and is read for the whole site once an hour. Without a database or any activity the order is the date order, as before. A collection and the favorites use the same rule with the counts on their cards. |
 
 ## 5. Trade-offs and rejected options
 
@@ -219,8 +220,16 @@ Spec 020 inverts the model:
   the server kept the content order there while the sort control showed
   the default (the browser does not re-sort a server-sliced page), so
   `/` itself was not in the configured order. Sites whose default is
-  popularity see no change: the server's popularity order is the content
-  order.
+  popularity see no change: the server's popularity order was the content
+  order (until #1343).
+- [x] The popularity order shows featured items first, then new items and
+  the most active ones, mixed, so both reach the first page on quiet and
+  on busy sites; it is the date order when there is no activity or no
+  database. Page 1, the pages infinite scroll appends and the grids sorted
+  in the browser order by the same rule (#1343).
+- [x] Infinite scroll shows each item once when the order changes between
+  the first page, which can come from the page cache, and the next ones,
+  and it shows the item that moved up in its place (#1343).
 - [x] Infinite scroll on a category page (`/categories/<id>`) and on a
   paged tag page (`/tags/<id>/<n>`) appends that listing's next page:
   the items the route's own next page lists (`?page=2`, `/tags/<id>/3`),
@@ -483,13 +492,20 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   and sorted by name; the grid fell back to 12 items before #1339, only
   the first 12 cards got counts before #1340, and no card did when
   sorted by name before #1341.
+- `listing-popularity-order.spec.ts` — the listing's pages follow the order
+  `/api/items/popularity-scores` reports, each item once, featured items
+  first; the page shows the API's order and keeps it once the counts are
+  in. Unit tests cover the order itself (`lib/__tests__/popularity.spec.ts`)
+  and where its activity comes from, with the fallbacks to the date order
+  (`popularity-listing.spec.ts`), and an order that changes while a
+  visitor scrolls (`infinite-scroll-late-engagement.spec.ts`).
 - `card-engagement-counts.spec.ts` and
   `tests/client/favorites-engagement-counts.spec.ts` — every card of a
   collection page, of both groups of an alternatives page, of an item
   page's similar items and of the favorites page (the favorites, the
   items recommended under them and, with no favorites, two pages of
   popular items) shows its own item's views; a collection and the
-  favorites sorted by popularity follow them; the item and favorites
+  favorites sorted by popularity follow them, mixed with the dates; the item and favorites
   pages ask only for the items they show. All six failed before #1342.
   They use the `scroll-collection` collection and the `grid-maker`
   alternatives of `seed-ci-content.sh`.

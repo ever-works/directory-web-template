@@ -37,8 +37,10 @@ export async function expectCardsWithOwnViews(
 	count: number,
 	views: (slug: string) => number = viewsOf
 ): Promise<void> {
-	await expect.poll(async () => (await cardSlugs(scope)).length, { message: 'item cards shown' }).toBe(count);
-	for (const slug of await cardSlugs(scope)) {
+	// One reading for both: a second one can come while the page redraws the cards, and find none to check.
+	let slugs: string[] = [];
+	await expect.poll(async () => (slugs = await cardSlugs(scope)).length, { message: 'item cards shown' }).toBe(count);
+	for (const slug of slugs) {
 		const card = scope.locator(`a[href$="/items/${encodeURIComponent(slug)}"]`);
 		await expect(card.getByText(String(views(slug)), { exact: true }), `views on the card of ${slug}`).toHaveCount(
 			1

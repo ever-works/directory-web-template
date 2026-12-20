@@ -13,6 +13,7 @@ import { useItemEngagement } from '@/hooks/use-item-engagement';
 import { layoutComponents, LayoutKey } from '../layouts';
 import { UniversalPagination } from '../universal-pagination';
 import SortMenu from '../sort-menu';
+import { attachActivity } from '@/lib/popularity';
 import { sortItems } from '../shared-card/utils/sort-utils';
 import type { SortOption } from '../filters/types';
 import ViewToggle from '../view-toggle';
@@ -24,6 +25,8 @@ type ListingProps = {
 	categories: Category[];
 	tags: Tag[];
 	items: ItemData[];
+	/** The activity of the items by slug, for the popular items' order. */
+	activity?: Record<string, number>;
 };
 
 // Sort options for the popular items section
@@ -145,7 +148,10 @@ export function FavoritesClient(props: ListingProps) {
 	}, [carouselItemsToShow, carouselItemsTotal, carouselItemWidth]);
 
 	// Sort and paginate all items for popular items section
-	const sortedPopularItems = useMemo(() => sortItems(props.items, popularSortBy), [props.items, popularSortBy]);
+	const sortedPopularItems = useMemo(
+		() => sortItems(attachActivity(props.items, props.activity), popularSortBy),
+		[props.items, props.activity, popularSortBy]
+	);
 	const popularTotalPages = Math.ceil(sortedPopularItems.length / popularItemsPerPage);
 	const popularStartIndex = (popularPage - 1) * popularItemsPerPage;
 	const popularPageItems = useMemo(
@@ -153,7 +159,7 @@ export function FavoritesClient(props: ListingProps) {
 		[sortedPopularItems, popularStartIndex]
 	);
 	// `props.items` is the whole catalogue: only the page shown asks for its counts, so this
-	// list's popularity order does not follow them.
+	// list's popularity order follows `props.activity` instead.
 	const showsPopularItems = isSignedIn && !isLoading && !error && favoriteItems.length === 0;
 	const { items: paginatedPopularItems } = useItemEngagement(popularPageItems, { enabled: showsPopularItems });
 

@@ -113,17 +113,7 @@ import { SharedCard, CardPresets, SimpleCard } from "@/components/shared-card";
 
 ## Sorting Algorithm
 
-The popularity sort uses a logarithmic scoring system designed to scale to millions of items:
-
-- **Featured items**: +10,000 points
-- **Views** (log10 scale, weight 1000): 10 views = 1000pts, 1M views = 6000pts
-- **Votes** (log10 scale, weight 1200): Higher weight for active engagement
-- **Rating** (linear, 500 per star): Max 2500pts for 5-star items
-- **Favorites** (log10 scale, weight 1100): Strong interest signal
-- **Comments** (log10 scale, weight 1000): Discussion indicator
-- **Recency decay**: Items within 30 days get up to 1000pts, decaying to zero at 180 days
-
-When engagement data is unavailable, a fallback heuristic scores items by tag count, name quality, icon presence, and promo code status.
+The popularity sort shows featured items first, then new items and the ones people use, mixed: each item has a place by date and a place by activity, and the two are added up. `sortItems` calls `sortByPopularity` (`lib/popularity.ts`), as the server's listings do, so both order alike. See [Popularity Order](../features/popularity-order.md).
 
 ## Pagination Modes
 

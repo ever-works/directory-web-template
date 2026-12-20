@@ -17,7 +17,12 @@ export const CACHE_TTL = {
 	/** Site config cache duration - 10 minutes (600 seconds) */
 	CONFIG: 600,
 	/** Static pages cache duration - 10 minutes (600 seconds) */
-	PAGES: 600
+	PAGES: 600,
+	/**
+	 * Item activity behind the "Popularity" order - 1 hour. Reading it goes over every view of the
+	 * site, and a listing's pages must agree on the order while somebody scrolls through them.
+	 */
+	ACTIVITY: 3600
 } as const;
 
 /**
