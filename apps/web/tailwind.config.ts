@@ -92,8 +92,17 @@ export default {
 				nav: '20' // semantic token for navigation
 			},
 			colors: {
+				// Values: app/[locale]/globals.scss. `primary` and `secondary` come from the heroui() plugin.
 				background: 'var(--background)',
 				foreground: 'var(--foreground)',
+				card: { DEFAULT: 'var(--card)', foreground: 'var(--card-foreground)' },
+				popover: { DEFAULT: 'var(--popover)', foreground: 'var(--popover-foreground)' },
+				muted: { DEFAULT: 'var(--muted)', foreground: 'var(--muted-foreground)' },
+				accent: { DEFAULT: 'var(--accent)', foreground: 'var(--accent-foreground)' },
+				destructive: { DEFAULT: 'var(--destructive)', foreground: 'var(--destructive-foreground)' },
+				border: 'var(--border)',
+				input: 'var(--input)',
+				ring: 'var(--ring)',
 				'dark--theme': {
 					DEFAULT: 'var(--dark-theme)',
 					50: 'var(--dark-theme-50)',

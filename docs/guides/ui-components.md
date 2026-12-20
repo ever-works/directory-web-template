@@ -238,4 +238,4 @@ function ItemList() {
 - `components/ui/` -- All shared UI components
 - `components/ui/multi-step-form/` -- Multi-step form system
 - `tailwind.config.ts` -- Tailwind CSS configuration
-- `app/globals.css` -- Global CSS with theme variables
+- `app/[locale]/globals.scss` -- Global styles with theme variables (imported by `app/layout.tsx`)

@@ -36,7 +36,7 @@ Each theme color (primary, secondary, accent) has 11 shades:
 
 ### CSS Variables
 
-The system automatically injects CSS variables in `globals.css`:
+The system automatically injects CSS variables in `app/[locale]/globals.scss`:
 
 ```css
 :root {
@@ -89,6 +89,15 @@ colors: {
   // Same for theme-secondary and theme-accent
 }
 ```
+
+### Semantic Colors
+
+The shadcn names (`background`, `foreground`, `card`, `popover`, `muted`, `accent`, `destructive`, `border`, `input`, `ring`) are mapped the same way, so `bg-card`, `text-muted-foreground` or `border-input` follow the light and dark theme:
+
+- `app/[locale]/globals.scss` is the source of the values: `:root` for light, `.dark` for dark. `globals.css` beside it is not imported.
+- Write a complete color (`#262626`, `hsl(0 0% 15%)`). Bare HSL numbers (`0 0% 15%`) give a class with no effect.
+- A new name needs both a value in `globals.scss` and an entry in `tailwind.config.ts`.
+- `primary` and `secondary` belong to HeroUI's plugin. Change them there, not in `globals.scss`.
 
 ## Usage
 
