@@ -67,6 +67,9 @@ export * from './location-index.queries';
 // Engagement queries (views, votes, favorites, comments aggregation)
 export * from './engagement.queries';
 
+// Featured item queries
+export * from './featured-item.queries';
+
 // Shared types and utilities
 export * from './types';
 export * from './utils';

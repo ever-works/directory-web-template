@@ -7,12 +7,13 @@ import { beforeEach, describe, it, mock } from 'node:test';
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
  *
- * Where the listings get the activity the "Popularity" order follows (Spec 020): the listing API
- * behind infinite scroll, with the content layer and the database query replaced, then the guards
- * around the database, then that every page loads it.
+ * Where the listings get what the "Popularity" order follows (Spec 020), the activity and the items
+ * an admin features: the listing API behind infinite scroll, with the content layer and the database
+ * queries replaced, then the guards around the database, then that every page loads it.
  */
-type Listing = { items: { slug: string }[]; total: number };
+type Listing = { items: { slug: string; featured: boolean }[]; total: number };
 type Signals = { views: number; votes: number; favorites: number; comments: number };
+type Featured = { itemSlug: string; isActive: boolean; featuredUntil?: string };
 
 const DAY = 24 * 60 * 60 * 1000;
 const CATALOGUE = Array.from({ length: 40 }, (_, i) => ({
@@ -26,9 +27,11 @@ const CATALOGUE = Array.from({ length: 40 }, (_, i) => ({
 }));
 
 let signals: () => Promise<Map<string, Signals>>;
+let featured: () => Promise<Featured[]>;
 let tenant: string | null;
 const asked: string[] = [];
-const cacheOptions: { revalidate?: number }[] = [];
+const askedFeatured: string[] = [];
+const cacheOptions = new Map<string, object>();
 
 class StubNextResponse extends Response {
 	static json(body: unknown, init?: ResponseInit) {
@@ -40,8 +43,8 @@ const stubs: Record<string, unknown> = {
 	'server-only': {},
 	'next/server': { NextResponse: StubNextResponse, NextRequest: Request },
 	'next/cache': {
-		unstable_cache: (read: () => unknown, _key: string[], options: object) => {
-			cacheOptions.push(options);
+		unstable_cache: (read: () => unknown, key: string[], options: object) => {
+			cacheOptions.set(key.join(), options);
 			return read;
 		}
 	},
@@ -52,6 +55,12 @@ const stubs: Record<string, unknown> = {
 		getItemSignals: (tenantId: string) => {
 			asked.push(tenantId);
 			return signals();
+		}
+	},
+	'@/lib/db/queries/featured-item.queries': {
+		getFeaturedItemSlugs: (tenantId: string) => {
+			askedFeatured.push(tenantId);
+			return featured();
 		}
 	}
 };
@@ -79,22 +88,29 @@ function loadRoute(): { GET: (request: unknown) => Promise<Response> } {
 	}
 }
 
-async function slugsOf(route: ReturnType<typeof loadRoute>, query: string): Promise<string[]> {
+async function itemsOf(route: ReturnType<typeof loadRoute>, query: string): Promise<Listing['items']> {
 	const nextUrl = new URL(`http://localhost/api/items/listing?${query}`);
 	const response = await route.GET({ url: nextUrl.toString(), nextUrl });
 	assert.equal(response.status, 200, query);
-	return ((await response.json()) as Listing).items.map((item) => item.slug);
+	return ((await response.json()) as Listing).items;
+}
+
+async function slugsOf(route: ReturnType<typeof loadRoute>, query: string): Promise<string[]> {
+	return (await itemsOf(route, query)).map((item) => item.slug);
 }
 
 const byDate = (from: number, to: number) => CATALOGUE.slice(from, to).map((item) => item.slug);
+const until = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const liked = async () => new Map([['item-39', { views: 300, votes: 25, favorites: 10, comments: 4 }]]);
 
 beforeEach(() => {
 	process.env.DATABASE_URL = 'postgres://unused';
 	signals = liked;
+	featured = async () => [];
 	tenant = 'site';
 	asked.length = 0;
-	cacheOptions.length = 0;
+	askedFeatured.length = 0;
+	cacheOptions.clear();
 	mock.method(console, 'warn', () => undefined);
 });
 
@@ -118,7 +134,91 @@ describe('GET /api/items/listing sorted by popularity', () => {
 		await Promise.all([1, 2, 3].map((page) => slugsOf(route, `page=${page}`)));
 		await slugsOf(route, 'page=1');
 		assert.deepEqual(asked, ['site']);
-		assert.deepEqual(cacheOptions, [{ revalidate: 3600 }]);
+		assert.deepEqual(cacheOptions.get('item-activity,site'), { revalidate: 3600 });
+	});
+});
+
+describe('the items an admin features', () => {
+	const feature = (...slugs: string[]) => {
+		featured = async () => slugs.map((itemSlug) => ({ itemSlug, isActive: true }));
+	};
+
+	it('come first, marked as featured, then the rest in its own order', async () => {
+		const route = loadRoute();
+		const before = (await Promise.all([1, 2, 3, 4].map((page) => slugsOf(route, `page=${page}`)))).flat();
+		feature('item-30', 'item-35');
+		const items = (await Promise.all([1, 2, 3, 4].map((page) => itemsOf(route, `page=${page}`)))).flat();
+		assert.deepEqual(
+			items.map((item) => item.slug),
+			['item-30', 'item-35', ...before.filter((slug) => slug !== 'item-30' && slug !== 'item-35')]
+		);
+		assert.deepEqual(
+			items.filter((item) => item.featured).map((item) => item.slug),
+			['item-30', 'item-35']
+		);
+		assert.deepEqual(askedFeatured.slice(0, 1), ['site']);
+	});
+
+	it('are ranked with those the catalogue features, by date and activity', async () => {
+		CATALOGUE[33].featured = true;
+		try {
+			feature('item-39', 'item-36', 'item-30');
+			const first = await slugsOf(loadRoute(), 'page=1');
+			assert.deepEqual(first.slice(0, 4), ['item-39', 'item-30', 'item-33', 'item-36']);
+		} finally {
+			CATALOGUE[33].featured = false;
+		}
+	});
+
+	it('stay there until their end date', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 20) });
+		const ends = until(1);
+		featured = async () => [
+			{ itemSlug: 'item-30', isActive: true, featuredUntil: ends },
+			{ itemSlug: 'item-31', isActive: true, featuredUntil: until(-1) }
+		];
+		const route = loadRoute();
+		const first = await itemsOf(route, 'page=1');
+		assert.equal(first[0].slug, 'item-30');
+		assert.ok(!first.some((item) => item.slug === 'item-31' || (item.featured && item.slug !== 'item-30')));
+		t.mock.timers.tick(DAY + 1);
+		assert.ok(!(await slugsOf(route, 'page=1')).includes('item-30'));
+	});
+
+	it('a change by the admin is not held back by the process: only the cache keeps the list', async () => {
+		const route = loadRoute();
+		assert.notEqual((await slugsOf(route, 'page=1'))[0], 'item-30');
+		feature('item-30');
+		assert.equal((await slugsOf(route, 'page=1'))[0], 'item-30');
+		assert.deepEqual(cacheOptions.get('featured-items,site'), { revalidate: 600, tags: ['featured-items'] });
+	});
+
+	it('the other orders neither move nor ask for them', async () => {
+		feature('item-30');
+		assert.deepEqual(await slugsOf(loadRoute(), 'sort=date-desc&page=1'), byDate(0, 12));
+		assert.deepEqual(askedFeatured, []);
+	});
+
+	it('when they cannot be read the order goes by date and activity, and they are left alone for a minute', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 20) });
+		const route = loadRoute();
+		featured = async () => {
+			throw new Error('connection refused');
+		};
+		assert.deepEqual((await slugsOf(route, 'page=1')).slice(0, 2).sort(), ['item-0', 'item-39']);
+		feature('item-30');
+		assert.notEqual((await slugsOf(route, 'page=1'))[0], 'item-30');
+		assert.equal(askedFeatured.length, 1);
+		t.mock.timers.tick(60_001);
+		assert.equal((await slugsOf(route, 'page=1'))[0], 'item-30');
+	});
+
+	it('still come first when the activity cannot be read', async () => {
+		signals = async () => {
+			throw new Error('connection refused');
+		};
+		feature('item-30');
+		assert.deepEqual(await slugsOf(loadRoute(), 'page=1'), ['item-30', ...byDate(0, 11)]);
 	});
 });
 
@@ -126,13 +226,13 @@ describe('without usable counts the listing is in date order', () => {
 	it('no database', async () => {
 		delete process.env.DATABASE_URL;
 		assert.deepEqual(await slugsOf(loadRoute(), 'page=1'), byDate(0, 12));
-		assert.deepEqual(asked, []);
+		assert.deepEqual([...asked, ...askedFeatured], []);
 	});
 
 	it('several tenants, none of them the site', async () => {
 		tenant = null;
 		assert.deepEqual(await slugsOf(loadRoute(), 'page=1'), byDate(0, 12));
-		assert.deepEqual(asked, []);
+		assert.deepEqual([...asked, ...askedFeatured], []);
 	});
 
 	it('a failing database is left alone for a minute, then asked again', async (t) => {
@@ -152,6 +252,7 @@ describe('without usable counts the listing is in date order', () => {
 
 	it('a database that does not answer holds a listing up for two seconds at most', async () => {
 		signals = () => new Promise(() => undefined);
+		featured = () => new Promise(() => undefined);
 		const start = performance.now();
 		assert.deepEqual(await slugsOf(loadRoute(), 'page=1'), byDate(0, 12));
 		const waited = performance.now() - start;
@@ -175,5 +276,13 @@ describe('wiring', () => {
 		]) {
 			assert.ok(web(file).includes(call), file);
 		}
+	});
+
+	it('the pages that sort in the browser get the featured items marked', () => {
+		const favorites = web('app/[locale]/favorites/page.tsx');
+		assert.ok(favorites.includes('await Promise.all([withFeatured(items), getItemActivity()])'));
+		assert.ok(favorites.includes('items={markedItems}'));
+		const collection = web('app/[locale]/collections/[slug]/page.tsx');
+		assert.ok(collection.includes('items={await withFeatured(collectionItems)}'));
 	});
 });
