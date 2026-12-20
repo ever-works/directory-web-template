@@ -73,21 +73,18 @@ export function CreditCardForm({
             <label htmlFor="cardNumber" className="block font-medium">
               Card number
             </label>
-            <div className="relative">
-              <Input
-                id="cardNumber"
-                name="cardNumber"
-                placeholder="1234 5678 9012 3456"
-                value={cardDetails.cardNumber}
-                onChange={handleInputChange}
-                required
-                className="pr-10"
-                maxLength={16}
-                pattern="[0-9]*"
-                inputMode="numeric"
-              />
-              <CreditCard className="absolute right-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-            </div>
+            <Input
+              id="cardNumber"
+              name="cardNumber"
+              placeholder="1234 5678 9012 3456"
+              value={cardDetails.cardNumber}
+              onChange={handleInputChange}
+              required
+              maxLength={16}
+              pattern="[0-9]*"
+              inputMode="numeric"
+              endContent={<CreditCard className="h-5 w-5 shrink-0 text-muted-foreground" />}
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-4">

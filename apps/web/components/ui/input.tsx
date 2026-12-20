@@ -5,17 +5,18 @@ import { Input as HeroInput } from "@heroui/react";
 
 import { cn } from "@/lib/utils";
 
+// HeroUI puts `className` on the outer wrapper, not on the field. Draw the box through the variant and the
+// `inputWrapper` slot only, or the field gets a second one. Icons go in `startContent` / `endContent`.
 const Input = React.forwardRef<
   HTMLInputElement,
   React.ComponentPropsWithRef<typeof HeroInput>
->(({ className, ...props }, ref) => {
+>(({ classNames, ...props }, ref) => {
   return (
     <HeroInput
-      className={cn(
-        "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm transition-colors focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-        className
-      )}
       ref={ref}
+      variant="bordered"
+      radius="sm"
+      classNames={{ ...classNames, inputWrapper: cn("border-small", classNames?.inputWrapper) }}
       {...props}
     />
   );
