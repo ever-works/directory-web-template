@@ -69,7 +69,7 @@ Returns a list of active featured items for public display. Automatically filter
 | `data[].itemDescription` | `string \| null` | Featured item description |
 | `data[].itemIconUrl` | `string \| null` | Item icon URL |
 | `data[].itemImageUrl` | `string \| null` | Featured banner image URL |
-| `data[].featuredOrder` | `number` | Display order (higher = more prominent) |
+| `data[].featuredOrder` | `number` | Display order (the lowest number comes first) |
 | `data[].isActive` | `boolean` | Whether the item is currently featured |
 | `data[].featuredAt` | `string` (ISO 8601) | When the item was featured |
 | `data[].featuredUntil` | `string \| null` (ISO 8601) | Expiration date (`null` = no expiration) |
@@ -79,7 +79,7 @@ Returns a list of active featured items for public display. Automatically filter
 ### Sorting
 
 Items are sorted by:
-1. `featuredOrder` descending (highest order first)
+1. `featuredOrder` ascending (lowest number first)
 2. `featuredAt` descending (most recently featured first)
 
 ### Filtering Logic

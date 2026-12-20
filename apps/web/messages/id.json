@@ -2964,6 +2964,7 @@
 			"SELECT_ITEM_LABEL": "Pilih Item",
 			"CHOOSE_ITEM_PLACEHOLDER": "Pilih item untuk ditampilkan",
 			"DISPLAY_ORDER_LABEL": "Urutan Tampilan",
+			"DISPLAY_ORDER_HINT": "Angka terkecil tampil pertama.",
 			"ITEM_NAME_LABEL": "Nama Item",
 			"CATEGORY_LABEL": "Kategori",
 			"ICON_URL_LABEL": "URL Ikon",

@@ -25,15 +25,25 @@ export interface FeaturedItem {
 	featuredAt: string;
 }
 
+/**
+ * The items with `featured` and the admin's "Display Order" set on those an admin features.
+ */
 export function applyFeaturedFlags<T extends ItemData>(
 	items: T[],
-	featuredItems: Pick<FeaturedItem, 'itemSlug' | 'isActive'>[]
+	featuredItems: Pick<FeaturedItem, 'itemSlug' | 'isActive' | 'featuredOrder'>[]
 ): T[] {
-	const featuredSlugs = new Set(featuredItems.filter((item) => item.isActive).map((item) => item.itemSlug));
+	const orders = new Map(
+		featuredItems.filter((item) => item.isActive).map((item) => [item.itemSlug, item.featuredOrder])
+	);
 
-	if (featuredSlugs.size === 0) return items;
+	if (orders.size === 0) return items;
 
-	return items.map((item) => (featuredSlugs.has(item.slug) && !item.featured ? { ...item, featured: true } : item));
+	return items.map((item) => {
+		if (!orders.has(item.slug)) return item;
+		const featuredOrder = orders.get(item.slug);
+		if (item.featured && item.featuredOrder === featuredOrder) return item;
+		return { ...item, featured: true, featuredOrder };
+	});
 }
 
 /**

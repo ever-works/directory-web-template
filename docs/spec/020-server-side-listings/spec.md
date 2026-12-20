@@ -146,6 +146,7 @@ Spec 020 inverts the model:
 | #1343 | `lib/popularity.ts`, `lib/popularity.server.ts`, `lib/listing-server.ts`, `engagement.queries.ts`, `shared-card/utils/sort-utils.ts`, the listing pages, `/api/items/listing`, `/api/items/popularity-scores`, `favorites/page.tsx` | "Popularity" follows what people do. The server's listings put featured items first and the rest by date, whatever their views and votes; the browser's grids had a points formula of their own. Both now use one rule: featured items first, then every item by its place by date and its place by activity, added up ([Popularity Order](../../features/popularity-order.md)). The activity is made of views (against the site's average), votes, favorites and comments, fades by half in 180 days, and is read for the whole site once an hour. Without a database or any activity the order is the date order, as before. A collection and the favorites use the same rule with the counts on their cards. |
 | #1345 | `lib/popularity.server.ts`, `featured-item.queries.ts`, `lib/cache-invalidation.ts`, `/api/admin/featured-items`, `favorites/page.tsx`, `collections/[slug]/page.tsx` | Items an admin features lead the "Popularity" order. Only `featured: true` in an item's file did; the `featured_items` table reached the browser alone, which put a badge on the first six if they were on the page. The server now marks them before it sorts, every listing and the cached home page follow at the next visit after a change, and an item goes back when its end date passes, up to ten minutes later on a cached page. Moving an item up or down in the panel erased that date, which would now keep it first for good: it stays. |
 | #1346 | `useServerInfiniteLoading`, `shared-card-pagination.tsx`, `lib/popularity.ts`, `favorites/page.tsx` | Two findings of the review of #1344. The load marker asks for a page when it comes into view, so after a page whose items were all shown already it stayed in view and nothing loaded until the visitor scrolled away and back. It now has the next page's number as its key: the new marker reports at once whether it is in view. The favorites page sent the activity of every item ever viewed or voted for to the browser, hidden and deleted ones included; it sends that of the items it lists (`activityOfItems`). |
+| #1348 | `lib/popularity.ts`, `lib/utils/featured-items.ts`, `featured-item.queries.ts`, `/api/featured-items`, `/api/admin/featured-items`, `admin/featured-items/page.tsx` | The admin's "Display Order" decides which featured item comes first, the lowest number first. It did not count in the "Popularity" order, and the rest disagreed: the panel's up arrow lowers the number, while the panel's list and `/api/featured-items` put the highest first, so the up arrow moved an item down. All now follow the arrows. Items that share a number (a new one starts at 0) are ranked by date and activity, and those only a file features come after the admin's. A site that numbered its items with the highest first has to turn the numbers around. |
 
 ## 5. Trade-offs and rejected options
 
@@ -234,6 +235,10 @@ Spec 020 inverts the model:
   until the admin removes it or its end date passes (a cached page can
   follow that date up to ten minutes late); moving it up or down in the
   panel keeps the date (#1345).
+- [x] The items an admin features follow their "Display Order", the lowest
+  number first, in the popularity order, in `/api/featured-items` and in
+  the panel's own list. Those that share a number keep the popularity rule
+  among themselves, and those only a file features come after them (#1348).
 - [x] Infinite scroll shows each item once when the order changes between
   the first page, which can come from the page cache, and the next ones,
   and it shows the item that moved up in its place (#1343). After a page
@@ -511,10 +516,11 @@ End-to-end specs landed in `apps/web-e2e/tests/public/`:
   and where its activity comes from, with the fallbacks to the date order
   (`popularity-listing.spec.ts`), and an order that changes while a
   visitor scrolls (`infinite-scroll-late-engagement.spec.ts`).
-  An item the admin features leads the reported order and the cached home
-  page at the next visit, and goes back when it is removed. Unit tests
-  cover the end date, the fallbacks and the cache
-  (`popularity-listing.spec.ts`) and the admin routes
+  Two items the admin features lead the reported order and the cached home
+  page at the next visit, in their "Display Order", change places when one
+  is moved, and go back when they are removed. Unit tests cover the end
+  date, the fallbacks and the cache (`popularity-listing.spec.ts`), and the
+  admin routes and the order of both lists
   (`admin-featured-items.spec.ts`).
 - `card-engagement-counts.spec.ts` and
   `tests/client/favorites-engagement-counts.spec.ts` — every card of a

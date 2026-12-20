@@ -5509,7 +5509,7 @@
 									},
 									"featuredOrder": {
 										"type": "integer",
-										"description": "Display order (higher numbers appear first)",
+										"description": "Display order (the lowest number comes first)",
 										"example": 15
 									},
 									"featuredUntil": {
@@ -5967,7 +5967,7 @@
 									},
 									"featuredOrder": {
 										"type": "integer",
-										"description": "Display order (higher numbers appear first)",
+										"description": "Display order (the lowest number comes first)",
 										"default": 0,
 										"example": 10
 									},
@@ -12938,7 +12938,7 @@
 													},
 													"featuredOrder": {
 														"type": "integer",
-														"description": "Display order (higher = more prominent)",
+														"description": "Display order (the lowest number comes first)",
 														"example": 10
 													},
 													"isActive": {

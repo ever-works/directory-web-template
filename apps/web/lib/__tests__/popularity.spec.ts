@@ -16,6 +16,7 @@ import {
 	rankByPopularity,
 	sortByPopularity
 } from '../popularity';
+import { applyFeaturedFlags } from '../utils/featured-items';
 
 /**
  * Run with: `pnpm --filter @ever-works/web test:unit`
@@ -85,6 +86,37 @@ describe('the "Popularity" order', () => {
 		const featured = Array.from({ length: 30 }, (_, i) => ({ slug: `f-${i}`, age: i, featured: true }));
 		const place = placeOf('f-hit', [...featured, { slug: 'f-hit', age: 400, featured: true, votes: 20 }]);
 		assert.ok(place > 0 && place <= 12, `place ${place}`);
+	});
+
+	it("puts the admin's featured items in their Display Order, then those only a file features", () => {
+		const items = catalogue([
+			{ slug: 'file-liked', age: 1, featured: true, votes: 50 },
+			{ slug: 'third-liked', age: 2, votes: 50 },
+			{ slug: 'both', age: 300, featured: true },
+			{ slug: 'second-old', age: 200 },
+			{ slug: 'second-new', age: 100 },
+			{ slug: 'not-featured', age: 0, votes: 50 }
+		]);
+		const featured = { both: 1, 'second-old': 2, 'second-new': 2, 'third-liked': 10 };
+		const marked = applyFeaturedFlags(
+			items,
+			Object.entries(featured).map(([itemSlug, featuredOrder]) => ({ itemSlug, featuredOrder, isActive: true }))
+		);
+		const expected = ['both', 'second-new', 'second-old', 'third-liked', 'file-liked', 'not-featured'];
+		assert.deepEqual(order(marked), expected);
+	});
+
+	it('marks an item as featured once: the same marks again change nothing', () => {
+		const marks = [{ itemSlug: 'new-2', featuredOrder: 0, isActive: true }];
+		const once = applyFeaturedFlags(catalogue(dated(4)), marks);
+		applyFeaturedFlags(once, marks).forEach((item, i) => assert.equal(item, once[i]));
+		const [moved] = applyFeaturedFlags([once[2]], [{ ...marks[0], featuredOrder: 5 }]);
+		assert.equal(moved.featuredOrder, 5);
+	});
+
+	it('a `featuredOrder` in an item or translation file does not count', () => {
+		assert.ok(!('featuredOrder' in parseItemYaml('name: A\nfeatured: true\nfeaturedOrder: -1', 'a')));
+		assert.deepEqual(parseItemTranslationYaml('name: A\nfeaturedOrder: -1'), { name: 'A' });
 	});
 
 	it('brings an old item people like to the first page, behind the newest', () => {

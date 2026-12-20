@@ -2963,6 +2963,7 @@
 			"SELECT_ITEM_LABEL": "Öğe Seç",
 			"CHOOSE_ITEM_PLACEHOLDER": "Öne çıkarmak için bir öğe seçin",
 			"DISPLAY_ORDER_LABEL": "Görüntülenme Sırası",
+			"DISPLAY_ORDER_HINT": "En küçük sayı önce gelir.",
 			"ITEM_NAME_LABEL": "Öğe Adı",
 			"CATEGORY_LABEL": "Kategori",
 			"ICON_URL_LABEL": "İkon URL'si",

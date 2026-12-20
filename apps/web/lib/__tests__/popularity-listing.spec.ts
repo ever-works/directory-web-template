@@ -13,7 +13,7 @@ import { beforeEach, describe, it, mock } from 'node:test';
  */
 type Listing = { items: { slug: string; featured: boolean }[]; total: number };
 type Signals = { views: number; votes: number; favorites: number; comments: number };
-type Featured = { itemSlug: string; isActive: boolean; featuredUntil?: string };
+type Featured = { itemSlug: string; isActive: boolean; featuredOrder: number; featuredUntil?: string };
 
 const DAY = 24 * 60 * 60 * 1000;
 const CATALOGUE = Array.from({ length: 40 }, (_, i) => ({
@@ -146,7 +146,7 @@ describe('GET /api/items/listing sorted by popularity', () => {
 
 describe('the items an admin features', () => {
 	const feature = (...slugs: string[]) => {
-		featured = async () => slugs.map((itemSlug) => ({ itemSlug, isActive: true }));
+		featured = async () => slugs.map((itemSlug) => ({ itemSlug, isActive: true, featuredOrder: 0 }));
 	};
 
 	it('come first, marked as featured, then the rest in its own order', async () => {
@@ -165,12 +165,21 @@ describe('the items an admin features', () => {
 		assert.deepEqual(askedFeatured.slice(0, 1), ['site']);
 	});
 
-	it('are ranked with those the catalogue features, by date and activity', async () => {
+	it('follow the Display Order the admin gave them, the lowest number first', async () => {
+		featured = async () => [
+			{ itemSlug: 'item-39', isActive: true, featuredOrder: 3 },
+			{ itemSlug: 'item-35', isActive: true, featuredOrder: 1 },
+			{ itemSlug: 'item-30', isActive: true, featuredOrder: 2 }
+		];
+		assert.deepEqual((await slugsOf(loadRoute(), 'page=1')).slice(0, 3), ['item-35', 'item-30', 'item-39']);
+	});
+
+	it('with one number are ranked by date and activity, before those only the catalogue features', async () => {
 		CATALOGUE[33].featured = true;
 		try {
 			feature('item-39', 'item-36', 'item-30');
 			const first = await slugsOf(loadRoute(), 'page=1');
-			assert.deepEqual(first.slice(0, 4), ['item-39', 'item-30', 'item-33', 'item-36']);
+			assert.deepEqual(first.slice(0, 4), ['item-39', 'item-30', 'item-36', 'item-33']);
 		} finally {
 			CATALOGUE[33].featured = false;
 		}
@@ -180,8 +189,8 @@ describe('the items an admin features', () => {
 		t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 20) });
 		const ends = until(1);
 		featured = async () => [
-			{ itemSlug: 'item-30', isActive: true, featuredUntil: ends },
-			{ itemSlug: 'item-31', isActive: true, featuredUntil: until(-1) }
+			{ itemSlug: 'item-30', isActive: true, featuredOrder: 0, featuredUntil: ends },
+			{ itemSlug: 'item-31', isActive: true, featuredOrder: 0, featuredUntil: until(-1) }
 		];
 		const route = loadRoute();
 		const first = await itemsOf(route, 'page=1');

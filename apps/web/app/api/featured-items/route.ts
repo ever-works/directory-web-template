@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/drizzle';
 import { featuredItems } from '@/lib/db/schema';
-import { eq, desc, and, gte, or, isNull } from 'drizzle-orm';
+import { asc, eq, desc, and, gte, or, isNull } from 'drizzle-orm';
 import { checkDatabaseAvailability } from '@/lib/utils/database-check';
 import { getTenantId } from '@/lib/auth/tenant';
 
@@ -76,7 +76,7 @@ import { getTenantId } from '@/lib/auth/tenant';
  *                         example: "https://example.com/featured/tool-banner.jpg"
  *                       featuredOrder:
  *                         type: integer
- *                         description: "Display order (higher = more prominent)"
+ *                         description: "Display order (the lowest number comes first)"
  *                         example: 10
  *                       isActive:
  *                         type: boolean
@@ -202,7 +202,7 @@ export async function GET(request: NextRequest) {
 			.select()
 			.from(featuredItems)
 			.where(and(...conditions))
-			.orderBy(desc(featuredItems.featuredOrder), desc(featuredItems.featuredAt))
+			.orderBy(asc(featuredItems.featuredOrder), desc(featuredItems.featuredAt))
 			.limit(limit);
 
 		return NextResponse.json({

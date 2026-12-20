@@ -3029,6 +3029,7 @@
 			"SELECT_ITEM_LABEL": "Sélectionner un Élément",
 			"CHOOSE_ITEM_PLACEHOLDER": "Choisissez un élément à mettre en vedette",
 			"DISPLAY_ORDER_LABEL": "Ordre d'Affichage",
+			"DISPLAY_ORDER_HINT": "Le plus petit nombre apparaît en premier.",
 			"ITEM_NAME_LABEL": "Nom de l'Élément",
 			"CATEGORY_LABEL": "Catégorie",
 			"ICON_URL_LABEL": "URL de l'Icône",

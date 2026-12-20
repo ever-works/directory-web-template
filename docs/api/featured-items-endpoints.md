@@ -57,7 +57,7 @@ const featuredItemsList = await db
   .from(featuredItems)
   .where(and(...conditions))
   .orderBy(
-    desc(featuredItems.featuredOrder),
+    asc(featuredItems.featuredOrder),
     desc(featuredItems.featuredAt)
   )
   .limit(limit);
@@ -65,11 +65,11 @@ const featuredItemsList = await db
 
 ### Sorting Logic
 
-This is the order of this endpoint's answer. In the "Popularity" order of the listings, active featured items come first in an order of their own, see [Popularity Order](../features/popularity-order.md).
+This is the order of this endpoint's answer. In the "Popularity" order of the listings, active featured items come first by the same number; those that share one are ranked by date and activity, see [Popularity Order](../features/popularity-order.md).
 
-Items are sorted by two fields in descending order:
+Items are sorted by two fields:
 
-1. **`featuredOrder`** -- Higher values appear first (admin-controlled priority)
+1. **`featuredOrder`** -- Lower values appear first (the admin's "Display Order")
 2. **`featuredAt`** -- More recently featured items appear first (tiebreaker)
 
 ### Response Shape
@@ -144,7 +144,7 @@ Each featured item record contains:
 | `itemDescription` | string (nullable) | Description for featured display |
 | `itemIconUrl` | string (nullable) | Item icon URL |
 | `itemImageUrl` | string (nullable) | Featured banner image URL |
-| `featuredOrder` | integer | Display priority (higher = more prominent) |
+| `featuredOrder` | integer | Display order (the lowest number comes first) |
 | `isActive` | boolean | Whether currently featured |
 | `featuredAt` | datetime | When the item was featured |
 | `featuredUntil` | datetime (nullable) | Expiration date (null means no expiration) |

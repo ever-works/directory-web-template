@@ -141,7 +141,7 @@ A debug/analytics endpoint that returns the items in the order of the listing's 
 
 ### The order
 
-The order is the listing's "Popularity" order: featured items first, then each item by its place by date and its place by activity. See [Popularity Order](../features/popularity-order.md).
+The order is the listing's "Popularity" order: featured items first, by the admin's "Display Order", then each item by its place by date and its place by activity. See [Popularity Order](../features/popularity-order.md).
 
 ### Response Shape
 
@@ -157,6 +157,7 @@ The order is the listing's "Popularity" order: featured items first, then each i
       "name": "Top Rated Tool",
       "slug": "top-rated-tool",
       "featured": true,
+      "featuredOrder": 1,
       "score": 0.14844,
       "activity": 17.3,
       "places": { "date": 6, "activity": 1 },
@@ -188,6 +189,7 @@ items.forEach(item => {
 ### Notes
 
 - The order is computed by `lib/popularity.ts`, which the listings use too.
+- `featuredOrder` is the "Display Order" of an item an admin features, else `null`. It goes before the score.
 - `score` compares an item with the others, the featured ones among themselves: it means nothing outside this list.
 - `activity` is cached for an hour; `engagement` holds the counts as of now.
 - Items that tie keep the order of the catalogue, newest first.

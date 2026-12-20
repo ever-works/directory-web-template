@@ -353,7 +353,11 @@ export default function AdminFeaturedItemsPage() {
                   value={formData.featuredOrder}
                   onChange={(e) => handleInputChange('featuredOrder', parseInt(e.target.value) || 0)}
                   min="0"
+                  aria-describedby="featuredOrderHint"
                 />
+                <p id="featuredOrderHint" className="mt-1 text-xs text-muted-foreground">
+                  {t('DISPLAY_ORDER_HINT')}
+                </p>
               </div>
             </div>
 

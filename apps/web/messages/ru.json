@@ -3026,6 +3026,7 @@
 			"SELECT_ITEM_LABEL": "Выбрать элемент",
 			"CHOOSE_ITEM_PLACEHOLDER": "Выберите элемент для рекомендации",
 			"DISPLAY_ORDER_LABEL": "Порядок отображения",
+			"DISPLAY_ORDER_HINT": "Наименьшее число идёт первым.",
 			"ITEM_NAME_LABEL": "Название элемента",
 			"CATEGORY_LABEL": "Категория",
 			"ICON_URL_LABEL": "URL иконки",

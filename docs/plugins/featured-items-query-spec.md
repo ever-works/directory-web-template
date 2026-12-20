@@ -103,10 +103,10 @@ count: 0 }` rather than 500ing.
   expiration filter is appended.
 - **Multi-key composite ORDER BY** — UNIQUE: the
   FIRST per-source-file GET smoke pinning a
-  Drizzle `.orderBy(desc(featuredItems.featuredOrder),
+  Drizzle `.orderBy(asc(featuredItems.featuredOrder),
   desc(featuredItems.featuredAt))` two-key composite
   ordering: items are sorted first by
-  `featuredOrder` desc (higher = more prominent),
+  `featuredOrder` asc (the lowest number comes first),
   then by `featuredAt` desc (newer ties win).
 - **`{ success, data, count }` three-key envelope**
   — UNIQUE: the FIRST per-source-file GET smoke
@@ -171,7 +171,7 @@ JSDoc block. The handler combines:
    is appended.
 5. **Drizzle `SELECT`** — `db.select().from(
    featuredItems).where(and(...conditions)).
-   orderBy(desc(featuredItems.featuredOrder),
+   orderBy(asc(featuredItems.featuredOrder),
    desc(featuredItems.featuredAt)).limit(limit)`.
 6. **Success envelope** — `{ success: true, data:
    featuredItemsList, count: featuredItemsList.
