@@ -168,7 +168,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
  *                 example: "An enhanced tool for business productivity"
  *               featuredOrder:
  *                 type: integer
- *                 description: "Display order (higher numbers appear first)"
+ *                 description: "Display order (the lowest number comes first)"
  *                 example: 15
  *               featuredUntil:
  *                 type: string

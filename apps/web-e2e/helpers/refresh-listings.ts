@@ -18,7 +18,7 @@ export async function refreshListings(admin: APIRequestContext): Promise<void> {
 		expect(list.status()).toBe(200);
 		let row = (await list.json()).data.find((item: { itemSlug: string }) => item.itemSlug === NO_ITEM);
 		if (!row) {
-			const data = { itemSlug: NO_ITEM, itemName: NO_ITEM, featuredOrder: 1000 };
+			const data = { itemSlug: NO_ITEM, itemName: NO_ITEM, featuredOrder: -1 };
 			const created = await admin.post(API, { data });
 			expect(created.status(), await created.text()).toBe(200);
 			row = (await created.json()).data;

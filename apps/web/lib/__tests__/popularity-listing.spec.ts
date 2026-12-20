@@ -13,7 +13,7 @@ import { beforeEach, describe, it, mock } from 'node:test';
  */
 type Listing = { items: { slug: string; featured: boolean }[]; total: number };
 type Signals = { views: number; votes: number; favorites: number; comments: number };
-type Featured = { itemSlug: string; isActive: boolean; featuredUntil?: string };
+type Featured = { itemSlug: string; isActive: boolean; featuredOrder: number; featuredUntil?: string };
 
 const DAY = 24 * 60 * 60 * 1000;
 const CATALOGUE = Array.from({ length: 40 }, (_, i) => ({
@@ -30,6 +30,8 @@ let signals: () => Promise<Map<string, Signals>>;
 let featured: () => Promise<Featured[]>;
 /** What the cache answers for the last change by an admin. */
 let changedAt: number;
+/** The cache's entries by key, as Next.js makes it. Without it every read goes to the database. */
+let entries: Map<string, unknown> | undefined;
 let tenant: string | null;
 let tenantLookups: number;
 const asked: string[] = [];
@@ -48,7 +50,11 @@ const stubs: Record<string, unknown> = {
 	'next/cache': {
 		unstable_cache: (read: () => unknown, key: string[], options: object) => {
 			cacheOptions.set(key.join(), options);
-			return key[0] === 'featured-items-changed' ? async () => changedAt : read;
+			if (key[0] === 'featured-items-changed') return async () => changedAt;
+			if (!entries) return read;
+			const entry = `${read.toString()}-${key.join()}`;
+			if (!entries.has(entry)) entries.set(entry, read());
+			return async () => entries?.get(entry);
 		}
 	},
 	'@/lib/content': { getCachedItems: async () => ({ items: CATALOGUE }) },
@@ -68,11 +74,24 @@ const stubs: Record<string, unknown> = {
 	}
 };
 
-const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
+const loader = Module as unknown as {
+	_load: (request: string, ...rest: unknown[]) => unknown;
+	prototype: { _compile: (code: string, file: string, ...rest: unknown[]) => unknown };
+};
 const originalLoad = loader._load;
+const originalCompile = loader.prototype._compile;
 
-/** The listing route with its modules loaded afresh: the last answer is module state. */
-function loadRoute(): { GET: (request: unknown) => Promise<Response> } {
+type Route = { GET: (request: unknown) => Promise<Response> };
+const STATE = Symbol.for('ever-works.popularity-state.v1');
+
+/** The listing route in a process that has not answered yet. */
+function loadRoute(): Route {
+	delete (globalThis as Record<symbol, unknown>)[STATE];
+	return loadCopy();
+}
+
+/** One more copy of the route and its modules, as the build makes them; `rename` is its minifier. */
+function loadCopy(rename: (code: string) => string = (code) => code): Route {
 	for (const file of ['../popularity.server', '../../app/api/items/listing/route']) {
 		try {
 			delete require.cache[require.resolve(file)];
@@ -84,10 +103,14 @@ function loadRoute(): { GET: (request: unknown) => Promise<Response> } {
 		if (Object.prototype.hasOwnProperty.call(stubs, request)) return stubs[request];
 		return originalLoad.call(this, request, ...rest);
 	};
+	loader.prototype._compile = function (code: string, file: string, ...rest: unknown[]) {
+		return originalCompile.call(this, file.includes('popularity.server') ? rename(code) : code, file, ...rest);
+	};
 	try {
 		return require('../../app/api/items/listing/route');
 	} finally {
 		loader._load = originalLoad;
+		loader.prototype._compile = originalCompile;
 	}
 }
 
@@ -111,6 +134,7 @@ beforeEach(() => {
 	signals = liked;
 	featured = async () => [];
 	changedAt = 1;
+	entries = undefined;
 	tenant = 'site';
 	tenantLookups = 0;
 	asked.length = 0;
@@ -142,11 +166,39 @@ describe('GET /api/items/listing sorted by popularity', () => {
 		assert.equal(tenantLookups, 1);
 		assert.deepEqual(cacheOptions.get('item-activity,site'), { revalidate: 3600 });
 	});
+
+	it('pages and the API follow one answer, though the build names things differently in their code', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 20, 12) });
+		entries = new Map();
+		signals = async () => new Map();
+		const page = loadRoute();
+		let renamed = 0;
+		const api = loadCopy((code) => code.replace(/\breadActivity\b/g, () => (renamed++, 'r')));
+		assert.ok(renamed > 1, 'the copies have the same code');
+		assert.deepEqual(await slugsOf(page, 'page=1'), byDate(0, 12));
+
+		// People like an old item now. The API is asked for the first time.
+		signals = liked;
+		for (const minutes of [0, 2, 50]) {
+			t.mock.timers.tick(minutes * 60_000);
+			assert.deepEqual(await slugsOf(api, 'page=1'), byDate(0, 12), `after ${minutes} minutes`);
+			assert.deepEqual(await slugsOf(page, 'page=1'), byDate(0, 12), `after ${minutes} minutes`);
+		}
+		assert.deepEqual(asked, ['site']);
+
+		// The hour is over. Whoever asks first reads for both.
+		entries.clear();
+		t.mock.timers.tick(10 * 60_000);
+		const next = await slugsOf(api, 'page=1');
+		assert.ok(next.slice(0, 2).includes('item-39'), next.join());
+		assert.deepEqual(await slugsOf(page, 'page=1'), next);
+		assert.deepEqual(asked, ['site', 'site']);
+	});
 });
 
 describe('the items an admin features', () => {
 	const feature = (...slugs: string[]) => {
-		featured = async () => slugs.map((itemSlug) => ({ itemSlug, isActive: true }));
+		featured = async () => slugs.map((itemSlug) => ({ itemSlug, isActive: true, featuredOrder: 0 }));
 	};
 
 	it('come first, marked as featured, then the rest in its own order', async () => {
@@ -165,12 +217,21 @@ describe('the items an admin features', () => {
 		assert.deepEqual(askedFeatured.slice(0, 1), ['site']);
 	});
 
-	it('are ranked with those the catalogue features, by date and activity', async () => {
+	it('follow the Display Order the admin gave them, the lowest number first', async () => {
+		featured = async () => [
+			{ itemSlug: 'item-39', isActive: true, featuredOrder: 3 },
+			{ itemSlug: 'item-35', isActive: true, featuredOrder: 1 },
+			{ itemSlug: 'item-30', isActive: true, featuredOrder: 2 }
+		];
+		assert.deepEqual((await slugsOf(loadRoute(), 'page=1')).slice(0, 3), ['item-35', 'item-30', 'item-39']);
+	});
+
+	it('with one number are ranked by date and activity, before those only the catalogue features', async () => {
 		CATALOGUE[33].featured = true;
 		try {
 			feature('item-39', 'item-36', 'item-30');
 			const first = await slugsOf(loadRoute(), 'page=1');
-			assert.deepEqual(first.slice(0, 4), ['item-39', 'item-30', 'item-33', 'item-36']);
+			assert.deepEqual(first.slice(0, 4), ['item-39', 'item-30', 'item-36', 'item-33']);
 		} finally {
 			CATALOGUE[33].featured = false;
 		}
@@ -180,8 +241,8 @@ describe('the items an admin features', () => {
 		t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 20) });
 		const ends = until(1);
 		featured = async () => [
-			{ itemSlug: 'item-30', isActive: true, featuredUntil: ends },
-			{ itemSlug: 'item-31', isActive: true, featuredUntil: until(-1) }
+			{ itemSlug: 'item-30', isActive: true, featuredOrder: 0, featuredUntil: ends },
+			{ itemSlug: 'item-31', isActive: true, featuredOrder: 0, featuredUntil: until(-1) }
 		];
 		const route = loadRoute();
 		const first = await itemsOf(route, 'page=1');

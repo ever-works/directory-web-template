@@ -2961,6 +2961,7 @@
 			"SELECT_ITEM_LABEL": "Seleccionar Elemento",
 			"CHOOSE_ITEM_PLACEHOLDER": "Elige un elemento para destacar",
 			"DISPLAY_ORDER_LABEL": "Orden de Visualización",
+			"DISPLAY_ORDER_HINT": "El número más bajo aparece primero.",
 			"ITEM_NAME_LABEL": "Nombre del Elemento",
 			"CATEGORY_LABEL": "Categoría",
 			"ICON_URL_LABEL": "URL del Icono",

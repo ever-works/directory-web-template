@@ -10,7 +10,7 @@ sidebar_label: Popularity Order
 
 ## How an item gets its place
 
-1. **Featured items come first:** those with `featured: true` in their file and those an admin features at `/admin/featured-items`. They are ordered among themselves by the steps below, and so is the rest.
+1. **Featured items come first:** those with `featured: true` in their file and those an admin features at `/admin/featured-items`. Those of the admin go first, by their "Display Order" with the lowest number first, then those only their file features. Items that share a number are ordered among themselves by the steps below, and so are those without one and the rest.
 2. **Place by date.** The newest item (`updated_at`) has place 1.
 3. **Place by activity.** The most active item has place 1. The activity is one number made of:
 
@@ -40,20 +40,22 @@ Points have to weigh days against counts, and no weight fits every site. Tried o
 `withActivity(items, sort)` (`apps/web/lib/popularity.server.ts`) puts the number on each item as `item.popularityActivity` before `sortItems`. The home and discover pages, category and tag pages and `/api/items/listing` all do this, so infinite scroll continues the order of page 1. The other sort orders do not read it.
 
 - It is read for the whole site at once and cached for an hour (`CACHE_TTL.ACTIVITY`), so a new vote can take up to an hour to show in the order. The counts on the cards stay current.
+- Pages and API routes follow the same answer. The build gives them a copy of the module each, so the answer is kept on `globalThis` and the cache entry has a key of its own (`siteCache`), as Next.js makes the key from the code otherwise. Several servers, each with a cache of its own, read at different times and can differ for up to an hour.
 - It follows the tenant in `TENANT_ID`, else the only tenant of the database. With several tenants and no `TENANT_ID` there is no activity, as a cached page must not depend on who asks.
 - Without a database, or when it fails or takes longer than two seconds, the listing is newest first. After a failure it is not asked again for a minute.
 
-A page kept in the page cache can show the order of the hour before while the next ones have the new one. Infinite scroll then leaves out an item that comes again, and reads the loaded pages again, the first and the last ones first, until it has the one that moved up in its place (`use-server-infinite-loading.ts`).
+A page kept in the page cache can show the order of the hour before while the next ones have the new one: for about ten minutes on a site with visitors. A kept page that expired is still given to the next visitor and then made again, so on a quiet site the first visit can show an older one. Infinite scroll then leaves out an item that comes again, and reads the loaded pages again, the first and the last ones first, until it has the one that moved up in its place (`use-server-infinite-loading.ts`).
 
 Collection pages and a person's favorites are sorted in the browser by the counts their cards show (`/api/items/engagement`), with the same rule and without the fading.
 
 ## Where the admin's featured items come from
 
-`withActivity` also sets `featured` on the items in the `featured_items` table, through `withFeatured` in the same file. The favorites and collection pages call `withFeatured` themselves, as they sort in the browser.
+`withActivity` also sets `featured` and `featuredOrder` on the items in the `featured_items` table, through `withFeatured` in the same file. The favorites and collection pages call `withFeatured` themselves, as they sort in the browser.
 
 - A change in the admin panel shows on the next visit: the admin routes drop the cached list and every listing page (`invalidateFeaturedItems`), also those from a build without a database. A CDN, or another server with its own cache, can keep the old order for up to ten minutes.
 - An item stops leading when its "featured until" date passes, or up to ten minutes later on a cached page.
-- The panel's "Display Order" does not count here. The panel's arrows treat a lower number as higher up and `/api/featured-items` a higher one.
+- The panel's "Display Order" decides which comes first: the lowest number, as its arrows do. A new item starts at 0. The panel's list and `/api/featured-items` are sorted the same way.
+- A `featuredOrder` in an item's file does not count.
 - The tenant and the fallbacks are those of the activity. When only one of the two cannot be read, the other still counts.
 
 ## Looking at it

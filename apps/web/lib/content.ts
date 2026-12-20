@@ -377,6 +377,7 @@ export interface ItemData {
 	collections?: string[] | Collection[];
 	collection?: string;
 	featured?: boolean;
+	featuredOrder?: number; // "Display Order" of an item an admin features, lowest first (`withFeatured`, lib/popularity.server.ts); not in the YAML
 	icon_url?: string;
 	updated_at?: string; // raw string timestamp; optional (an item without one is still listed)
 	updatedAt?: Date; // parsed `updated_at`; undefined when it is missing or not a date

@@ -3026,6 +3026,7 @@
 			"SELECT_ITEM_LABEL": "항목 선택",
 			"CHOOSE_ITEM_PLACEHOLDER": "추천할 항목 선택",
 			"DISPLAY_ORDER_LABEL": "표시 순서",
+			"DISPLAY_ORDER_HINT": "가장 작은 숫자가 먼저 표시됩니다.",
 			"ITEM_NAME_LABEL": "항목 이름",
 			"CATEGORY_LABEL": "카테고리",
 			"ICON_URL_LABEL": "아이콘 URL",

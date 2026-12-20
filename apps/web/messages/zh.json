@@ -2970,6 +2970,7 @@
 			"SELECT_ITEM_LABEL": "选择项目",
 			"CHOOSE_ITEM_PLACEHOLDER": "选择一个项目进行精选",
 			"DISPLAY_ORDER_LABEL": "显示顺序",
+			"DISPLAY_ORDER_HINT": "数字最小的排在最前面。",
 			"ITEM_NAME_LABEL": "项目名称",
 			"CATEGORY_LABEL": "类别",
 			"ICON_URL_LABEL": "图标链接",
