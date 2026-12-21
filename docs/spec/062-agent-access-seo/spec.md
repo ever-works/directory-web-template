@@ -170,4 +170,11 @@ Q-062a–f in [`docs/questions.md`](../../questions.md#spec-062--agent-access-an
 
 A publisher can bind anonymous answers, source links, item previews, agent tools and directory summaries to one approved publication. Only the operator's two origin settings enable hosted discovery. A visitor sends a question explicitly. Show plain-text local source links beside the answer, even outside the canvas. A changed or unavailable release clears stale turns, previews and continuation state. A missing, foreign or mismatched claim blocks the hosted answer. A valid abstention may have no sources. Directory browsing and ordinary search remain usable during an outage.
 
+The hosted Read API and API catalog must identify the same publication as agent search. Each
+successful Read API response includes `X-Work-SI-Release`, exposed to cross-origin callers.
+An approved empty release also names the release on a missing item. Read the current manifest
+once per valid request. If the origin settings are incomplete or the publication is withdrawn,
+return 503 with a generic error. Use `Cache-Control: no-store` for all hosted outcomes, including
+404. Never consult the local catalog after a hosted failure.
+
 An unconfigured installation keeps its existing directory content, custom chat and discovery routes. Test wrong origins, forged paths and digests, withdrawal during an answer, stale cursors, public tool parity, desktop and narrow screens.

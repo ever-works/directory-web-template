@@ -24,6 +24,31 @@ function noStore(response: APIResponse, status: number) {
 	expect(response.headers()['cache-control']).not.toContain('public');
 }
 
+const readApi = [
+	'/data/items.json',
+	'/data/items/clock.json',
+	'/data/categories.json',
+	'/data/tags.json',
+	'/.well-known/api-catalog'
+];
+
+async function checkReadApi(request: APIRequestContext, release: string) {
+	for (const path of readApi) {
+		const response = await request.get(path);
+		const missing = path === '/data/items/clock.json' && release === second;
+		noStore(response, missing ? 404 : 200);
+		expect(response.headers()['x-work-si-release']).toBe(release);
+		expect(response.headers()['access-control-expose-headers']).toContain('X-Work-SI-Release');
+		const text = await response.text();
+		if (release === first && path.startsWith('/data/items')) {
+			expect(text).toContain(item.title);
+			expect(text).toContain(item.description);
+		} else {
+			expect(text).not.toContain(item.title);
+		}
+	}
+}
+
 async function checkDiscovery(request: APIRequestContext) {
 	const directory = await request.get('/data/directory.json');
 	noStore(directory, 200);
@@ -86,8 +111,10 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 		expect(text).toContain(`[Public Clock](${directoryOrigin}/items/clock)`);
 		expect(text).not.toContain('/data/');
 		await checkDiscovery(request);
+		await checkReadApi(request, first);
 
 		release = second;
+		await checkReadApi(request, second);
 		const head = await request.head(query);
 		noStore(head, 200);
 		expect(head.headers()['x-work-si-release']).toBe(second);
@@ -101,6 +128,7 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 		release = null;
 		for (const path of [
 			query,
+			...readApi,
 			'/.well-known/agent-card.json',
 			'/.well-known/agent.json',
 			'/data/directory.json',

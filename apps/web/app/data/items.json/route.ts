@@ -1,4 +1,4 @@
-import { loadAgentDataset } from '@/lib/agent-access/server';
+import { discoveryResponse } from '@/lib/agent-access/server';
 import { itemsDocument } from '@/lib/agent-access/dataset';
 import { agentJson, agentPreflight } from '@/lib/agent-access/http';
 
@@ -9,9 +9,8 @@ import { agentJson, agentPreflight } from '@/lib/agent-access/http';
  */
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<Response> {
-	const dataset = await loadAgentDataset();
-	return agentJson(itemsDocument(dataset.items));
+export function GET(): Promise<Response> {
+	return discoveryResponse((dataset) => agentJson(itemsDocument(dataset.items)));
 }
 
 export function OPTIONS(): Response {

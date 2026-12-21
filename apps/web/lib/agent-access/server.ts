@@ -118,10 +118,12 @@ export async function loadAgentDataset(): Promise<AgentDataset> {
 }
 
 /** Discovery documents share one publication per request. Never fall back to local metadata on failure. */
-export async function discoveryResponse(render: (dataset: AgentDataset) => Response): Promise<Response> {
+export async function discoveryResponse(
+	render: (dataset: AgentDataset) => Response | Promise<Response>
+): Promise<Response> {
 	try {
 		const dataset = await loadAgentDataset();
-		const response = render(dataset);
+		const response = await render(dataset);
 		const release = dataset.info.work_si_release;
 		if (release) {
 			response.headers.set('Cache-Control', 'no-store');

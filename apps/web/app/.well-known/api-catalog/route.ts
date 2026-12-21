@@ -1,4 +1,4 @@
-import { loadAgentDataset } from '@/lib/agent-access/server';
+import { discoveryResponse } from '@/lib/agent-access/server';
 import { API_CATALOG_CONTENT_TYPE, buildApiCatalog } from '@/lib/agent-access/discovery';
 import { agentJson, agentPreflight } from '@/lib/agent-access/http';
 
@@ -8,9 +8,10 @@ import { agentJson, agentPreflight } from '@/lib/agent-access/http';
  */
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<Response> {
-	const dataset = await loadAgentDataset();
-	return agentJson(buildApiCatalog(dataset.info), { contentType: API_CATALOG_CONTENT_TYPE });
+export function GET(): Promise<Response> {
+	return discoveryResponse((dataset) =>
+		agentJson(buildApiCatalog(dataset.info), { contentType: API_CATALOG_CONTENT_TYPE })
+	);
 }
 
 export function OPTIONS(): Response {
