@@ -116,6 +116,7 @@ export function buildAgentCard(info: DirectoryInfo): A2aAgentCard | null {
 	const items = info.items_name.toLowerCase();
 	const item = info.item_name.toLowerCase();
 	const url = info.endpoints.a2a;
+	const hosted = Boolean(info.work_si_release);
 	return {
 		name: info.name,
 		description:
@@ -140,9 +141,10 @@ export function buildAgentCard(info: DirectoryInfo): A2aAgentCard | null {
 			{
 				id: 'search_items',
 				name: `Search ${items}`,
-				description:
-					`Full-text search of ${items} by name, description, category and tag, best match first. ` +
-					`Send the query as a text part, or a data part {"query", "category", "tag", "limit"}.`,
+				description: hosted
+					? 'Search published titles and descriptions by keyword.'
+					: `Full-text search of ${items} by name, description, category and tag, best match first. ` +
+						`Send the query as a text part, or a data part {"query", "category", "tag", "limit"}.`,
 				tags: ['search', 'directory', items],
 				examples: [`Find open source ${items}`, `Which ${items} are free?`],
 				inputModes: [...INPUT_MODES],
@@ -151,20 +153,24 @@ export function buildAgentCard(info: DirectoryInfo): A2aAgentCard | null {
 			{
 				id: 'list_items',
 				name: `List ${items}`,
-				description:
-					`Browse ${items} of one category or tag, or the featured ones. ` +
-					`Send a data part {"category" or "tag" or "featured": true, "offset", "limit"}.`,
-				tags: ['browse', 'category', 'tag'],
-				examples: ['{"category": "<category id or name>", "limit": 25}'],
+				description: hosted
+					? 'List published items with an optional offset and limit.'
+					: `Browse ${items} of one category or tag, or the featured ones. ` +
+						`Send a data part {"category" or "tag" or "featured": true, "offset", "limit"}.`,
+				tags: hosted ? ['browse', items] : ['browse', 'category', 'tag'],
+				examples: hosted
+					? ['{"skill": "list_items", "limit": 25}']
+					: ['{"category": "<category id or name>", "limit": 25}'],
 				inputModes: ['application/json'],
 				outputModes: [...OUTPUT_MODES]
 			},
 			{
 				id: 'get_item',
 				name: `Get ${item} details`,
-				description:
-					`Full details of one ${item}: description, website, categories, tags, Markdown write-up and ` +
-					`related ${items}. Send a data part {"slug": "<slug from a search result>"}.`,
+				description: hosted
+					? 'Read the published title, description and page link for one slug.'
+					: `Full details of one ${item}: description, website, categories, tags, Markdown write-up and ` +
+						`related ${items}. Send a data part {"slug": "<slug from a search result>"}.`,
 				tags: ['details', item],
 				examples: ['{"slug": "<slug>"}'],
 				inputModes: ['application/json'],

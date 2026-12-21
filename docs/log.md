@@ -9,7 +9,8 @@ sidebar_position: 99
 
 ## 2026-12-21
 
-- [spec-069](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/069-agent-card-and-agent-search/spec.md) `apps/web/lib/agent-access/agent-search.ts` now names the publication behind hosted search results, limits links to approved pages and disables caching even for empty results and failures. Hosted A2A replies name the same publication (#1354).
+- [spec-062](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/062-agent-access-seo/spec.md) `apps/web/lib/agent-access/mcp.ts` records a fixed message when a directory read fails. Loader details stay out of responses and logs (#1354).
+- [spec-069](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/069-agent-card-and-agent-search/spec.md) `apps/web/lib/agent-access/agent-search.ts` now names the publication behind hosted search results, limits links to approved pages and disables caching even for empty results and failures. Hosted A2A replies name the same publication. Playwright checks discovery, rotation and withdrawal through the HTTP routes (#1354).
 
 ## 2026-12-20
 

@@ -89,6 +89,11 @@ HEAD returns only headers. Results include the approved title, description and p
 search responses carry `Cache-Control: no-store`. An unavailable publication returns 503. Bypass
 shared caches for this route and purge previous entries when switching modes.
 
+When agent routes are enabled, `/data/directory.json` lists the A2A, Agent Card and search URLs.
+To check the hosted HTTP contract locally, run
+`pnpm --filter @ever-works/web-e2e exec playwright test -c playwright.hosted-search.config.ts`.
+The test uses loopback ports 39101 and 39102 and a temporary synthetic publication.
+
 Every page advertises the endpoint in `<head>` as follows.
 
 ```html

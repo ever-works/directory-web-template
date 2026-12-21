@@ -79,6 +79,12 @@ manifest before rendering. Keep the local Markdown and cache behavior when both 
 Apply the same release label to both A2A message formats before choosing their response shape.
 Keep the JSON field conditional on the requested output mode and suppress local metadata in help.
 
+## Hosted HTTP fixture
+
+Use a dedicated Playwright API project with two loopback origins. Start the web server with the
+hosted settings and serve synthetic publications from a temporary manifest server. Run one project
+and one worker so the publication state belongs to this test. No account or model is required.
+
 ## Verification
 
 - `pnpm --filter @ever-works/web test:unit` (the agent-access specs: 113 tests after the review).

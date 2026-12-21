@@ -39,3 +39,5 @@ sidebar_label: 069 Tasks
   caching for every hosted response. Test rotation, withdrawal, HEAD and invalid requests.
 - [x] **T-011** Check the release in both A2A message formats, including text-only output, empty
   pages, help, missing items and withdrawal.
+- [x] **T-012** Verify hosted discovery, release rotation and withdrawal against the HTTP routes
+  with Playwright, including invalid requests that never reach the manifest.

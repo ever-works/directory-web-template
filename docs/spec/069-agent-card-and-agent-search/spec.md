@@ -113,6 +113,9 @@ at least one of its transports at the interface URL. So the card comes with a re
   the Markdown `work_si_release` line. HEAD carries the same headers without a body. Each result
   uses the approved title, description and public page link. Omit links to independently published
   metadata. An unavailable or missing publication returns 503 without loading the local catalog.
+  Advertise the search, A2A and Agent Card URLs only when the agent routes are enabled. Construct
+  them from the approved publication origin. Hosted cards describe public fields only. An unavailable
+  publication returns 503 for card discovery and cannot produce a stale Agent Card.
 - R5. **Meta tags.** `app/[locale]/layout.tsx` renders `agent:instructions`, `agent:endpoint`
   (`<base>/.well-known/search?q={query}`), `agent:method` (`GET`) and `agent:documentation`
   (`<base>/llms.txt`) on every page (`buildAgentSearchMeta`). The directory name and items name come
@@ -135,6 +138,8 @@ at least one of its transports at the interface URL. So the card comes with a re
   spec `apps/web-e2e/tests/api/agent-access.spec.ts` pass.
 - AC6. Hosted searches follow a release change or withdrawal on the next request. Verify both
   empty and matching results, HEAD, invalid requests and failure responses. Local caching still works.
+- AC7. Exercise the hosted HTTP route in Playwright. Check both card aliases, the published
+  endpoints, the empty-query cache header, rotation to an empty release and withdrawal.
 
 ## 7. Open questions
 

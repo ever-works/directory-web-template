@@ -2,6 +2,7 @@ import 'server-only';
 import { fetchManifest } from '@ever-works/plugin-ai-chat/release';
 import { releaseDataset } from '@ever-works/plugin-ai-chat/discovery';
 import { directoryPins } from './hosted';
+import { agentJson } from './http';
 
 /**
  * Loads the Agent Access dataset from the same content the pages render:
@@ -114,4 +115,22 @@ export async function loadAgentDataset(): Promise<AgentDataset> {
 		});
 	}
 	return toDataset(await memo.promise, loadMarkdown);
+}
+
+/** Discovery documents share one publication per request. Never fall back to local metadata on failure. */
+export async function discoveryResponse(render: (dataset: AgentDataset) => Response): Promise<Response> {
+	try {
+		const dataset = await loadAgentDataset();
+		const response = render(dataset);
+		const release = dataset.info.work_si_release;
+		if (release) {
+			response.headers.set('Cache-Control', 'no-store');
+			response.headers.set('X-Work-SI-Release', release);
+			response.headers.set('Access-Control-Expose-Headers', 'X-Work-SI-Release');
+		}
+		return response;
+	} catch {
+		console.error('[agent-discovery] Directory data unavailable');
+		return agentJson({ error: 'unavailable' }, { status: 503, cacheControl: 'no-store' });
+	}
 }

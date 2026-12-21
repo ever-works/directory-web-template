@@ -1,4 +1,4 @@
-import { loadAgentDataset } from '@/lib/agent-access/server';
+import { discoveryResponse } from '@/lib/agent-access/server';
 import { buildAgentCard } from '@/lib/agent-access/a2a';
 import { agentJson, agentNotFound, agentPreflight } from '@/lib/agent-access/http';
 
@@ -9,10 +9,11 @@ import { agentJson, agentNotFound, agentPreflight } from '@/lib/agent-access/htt
  */
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<Response> {
-	const dataset = await loadAgentDataset();
-	const card = buildAgentCard(dataset.info);
-	return card ? agentJson(card) : agentNotFound('This directory serves no A2A endpoint.');
+export function GET(): Promise<Response> {
+	return discoveryResponse(({ info }) => {
+		const card = buildAgentCard(info);
+		return card ? agentJson(card) : agentNotFound('This directory serves no A2A endpoint.');
+	});
 }
 
 export function OPTIONS(): Response {

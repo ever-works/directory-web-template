@@ -75,6 +75,8 @@ shapes, tools and wire behaviour, except the date ordering and empty-slug matchi
   `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` (unknown: latest); notifications and client
   responses 202; `ping`; `tools/list`; `tools/call`; `resources/list` / `prompts/list` empty; unknown
   method -32601; batch -32600; invalid JSON -32700.
+  Dataset failures return a generic JSON-RPC `-32603`. Log one fixed message for operational
+  monitoring. Exclude request data, upstream details, file paths and exception objects.
 - **R3 Tools.** `get_directory_info`, `search_items {query, category?, tag?, limit 1-50 = 10}`,
   `list_items {category?, tag?, featured?, sort?, offset?, limit 1-100 = 25}`, `get_item {slug}`,
   `list_categories`, `list_tags {limit?}`. Result `{ content: [{type: 'text', text: JSON}],

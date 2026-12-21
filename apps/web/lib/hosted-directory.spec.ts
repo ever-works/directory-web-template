@@ -158,6 +158,11 @@ describe('public release boundaries', () => {
 		assert.equal(dataset.info.endpoints.items, origin + '/data/items.json');
 		assert.equal(dataset.info.endpoints.item, origin + '/data/items/{slug}.json');
 		assert.equal(dataset.info.endpoints.openapi, origin + '/data/openapi.json');
+		assert.equal(dataset.info.endpoints.search, origin + '/.well-known/search?q={query}');
+		assert.equal(dataset.info.endpoints.agent_card, origin + '/.well-known/agent-card.json');
+		assert.equal(dataset.info.endpoints.a2a, origin + '/a2a');
+		const disabled = releaseDataset(safe, false).info.endpoints;
+		for (const key of ['mcp', 'search', 'agent_card', 'a2a'] as const) assert.equal(disabled[key], null);
 		assert.equal(dataset.info.endpoints.categories, origin + '/data/categories.json');
 		assert.equal(dataset.info.endpoints.tags, origin + '/data/tags.json');
 		assert.equal(dataset.info.work_si_release, manifest.work_si_release);
