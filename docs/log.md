@@ -7,6 +7,12 @@ sidebar_position: 99
 
 # Documentation & Specs Change Log
 
+## 2026-12-21
+
+- [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) `packages/plugin-ai-chat/src/release.ts` validates optional citation offsets against the approved description in hosted replies. Earlier replies can omit offsets (#1354).
+- [spec-062](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/062-agent-access-seo/spec.md) `apps/web/lib/agent-access/mcp.ts` records a fixed message when a directory read fails. Loader details stay out of responses and logs. Hosted Read API routes and the API catalog identify the current publication and return 503 on withdrawal (#1354).
+- [spec-069](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/069-agent-card-and-agent-search/spec.md) `apps/web/lib/agent-access/agent-search.ts` now names the publication behind hosted search results, limits links to approved pages and disables caching even for empty results and failures. Hosted A2A replies name the same publication. Playwright checks discovery, rotation and withdrawal through the HTTP routes (#1354).
+
 ## 2026-12-20
 
 - [spec-020](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/020-server-side-listings/spec.md) `apps/web/lib/popularity.server.ts` `docs/features/popularity-order.md`: pages and `/api/items/listing` follow the same activity in the "Popularity" order. The build gives each a copy of the code, and Next.js made two cache entries of it, read up to an hour apart, so page 1 and the pages scrolled to could have two orders (#1349).

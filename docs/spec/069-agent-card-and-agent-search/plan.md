@@ -70,6 +70,21 @@ apps/web/app/robots.ts                             Allow: /a2a
 
 Exceptions: none.
 
+## Hosted search
+
+Pass the operator's hosted setting to the handler before parsing the request so early returns
+can disable caching without a dataset read. Require the publication identifier from the loaded
+manifest before rendering. Keep the local Markdown and cache behavior when both settings are absent.
+
+Apply the same release label to both A2A message formats before choosing their response shape.
+Keep the JSON field conditional on the requested output mode and suppress local metadata in help.
+
+## Hosted HTTP fixture
+
+Use a dedicated Playwright API project with two loopback origins. Start the web server with the
+hosted settings and serve synthetic publications from a temporary manifest server. Run one project
+and one worker so the publication state belongs to this test. No account or model is required.
+
 ## Verification
 
 - `pnpm --filter @ever-works/web test:unit` (the agent-access specs: 113 tests after the review).

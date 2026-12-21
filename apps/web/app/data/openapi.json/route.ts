@@ -1,4 +1,4 @@
-import { loadAgentDataset } from '@/lib/agent-access/server';
+import { discoveryResponse } from '@/lib/agent-access/server';
 import { buildOpenApiDocument } from '@/lib/agent-access/openapi';
 import { agentJson, agentPreflight } from '@/lib/agent-access/http';
 
@@ -9,9 +9,10 @@ import { agentJson, agentPreflight } from '@/lib/agent-access/http';
  */
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<Response> {
-	const dataset = await loadAgentDataset();
-	return agentJson(buildOpenApiDocument(dataset.info), { contentType: 'application/openapi+json; charset=utf-8' });
+export function GET(): Promise<Response> {
+	return discoveryResponse(({ info }) =>
+		agentJson(buildOpenApiDocument(info), { contentType: 'application/openapi+json; charset=utf-8' })
+	);
 }
 
 export function OPTIONS(): Response {
