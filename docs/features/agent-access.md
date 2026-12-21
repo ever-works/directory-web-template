@@ -74,9 +74,17 @@ version must use that version's method (`SendMessage` for `1.0`, `message/send` 
 ## Agent search
 
 `GET /.well-known/search?q=<query>` (optional `limit`, 1-50) answers the best matches as Markdown:
-each with its page, website, categories, tags and JSON link. Only the first 500 characters of `q` are
-searched, and a query with no letter or digit matches nothing. CORS and caching are those of the Read
-API. Every page advertises it in `<head>`:
+with a public page link for each result. The search uses the first 500 characters of `q`. A query
+with no letter or digit matches nothing. Local results include the website, categories, tags and JSON
+link and follow the Read API cache policy.
+
+With hosted discovery enabled, search uses the current approved publication. A successful response
+names it in `X-Work-SI-Release` and in the Markdown `work_si_release` line, even with no matches.
+HEAD returns only headers. Results include the approved title, description and page link. All hosted
+search responses carry `Cache-Control: no-store`. An unavailable publication returns 503. Bypass
+shared caches for this route and purge previous entries when switching modes.
+
+Every page advertises the endpoint in `<head>` as follows.
 
 ```html
 <meta name="agent:instructions" content="Use this search API to find … Results are returned in Markdown. …" />
@@ -96,7 +104,8 @@ API. Every page advertises it in `<head>`:
 | `/data/tags.json` | tags with item counts |
 | `/data/openapi.json` | OpenAPI 3.1 description of the above and `/mcp` (import it as a ChatGPT Action) |
 
-All answer `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300, s-maxage=900`.
+All allow cross-origin reads with `Access-Control-Allow-Origin: *`. The local catalog uses
+`Cache-Control: public, max-age=300, s-maxage=900`. Hosted JSON reads use `Cache-Control: no-store`.
 The older `/items.json` keeps its own shape for existing integrations.
 
 ## Discovery

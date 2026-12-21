@@ -30,8 +30,10 @@ sidebar_label: 069 Tasks
   the Read API's CORS, preflight and `Cache-Control` from `http.ts`; OpenAPI documents the `/a2a` 202,
   the conditional JSON part and the 500-character cut of `q` (no `maxLength`); the layout and
   `server.ts` read `company_name` / `items_name` with `text()`.
-- [ ] **T-008** Minimal-template parity: the same contract in ever-works/directory-web-minimal-template#91
-  (open).
+- [x] **T-008** The minimal template added the same agent endpoints in
+  ever-works/directory-web-minimal-template#91.
 - [ ] **T-009** Verify on a deployed site: the agent-readiness scan's checks
   (`/.well-known/agent-card.json`, `/.well-known/agent.json`, `/.well-known/search`,
   `<meta name="agent:endpoint">`).
+- [x] **T-010** Identify hosted search results by release, suppress unapproved details and disable
+  caching for every hosted response. Test rotation, withdrawal, HEAD and invalid requests.

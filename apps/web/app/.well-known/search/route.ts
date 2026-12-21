@@ -8,14 +8,17 @@ import { loadAgentDataset } from '@/lib/agent-access/server';
  */
 export const dynamic = 'force-dynamic';
 
-export function GET(request: Request): Promise<Response> {
-	return handleAgentSearchRequest(request, loadAgentDataset);
+function search(request: Request): Promise<Response> {
+	const hosted = Boolean(process.env.WORK_SI_SERVICE_ORIGIN || process.env.WORK_SI_DIRECTORY_ORIGIN);
+	return handleAgentSearchRequest(request, loadAgentDataset, hosted);
 }
 
-export function HEAD(request: Request): Promise<Response> {
-	return handleAgentSearchRequest(request, loadAgentDataset);
-}
-
-export function OPTIONS(request: Request): Promise<Response> {
-	return handleAgentSearchRequest(request, loadAgentDataset);
-}
+export {
+	search as GET,
+	search as HEAD,
+	search as OPTIONS,
+	search as POST,
+	search as PUT,
+	search as DELETE,
+	search as PATCH
+};

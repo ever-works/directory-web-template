@@ -15,8 +15,8 @@ out: an **A2A (Agent2Agent) agent** with its Agent Card at `/.well-known/agent-c
 earlier `/.well-known/agent.json`), and a **site search for agents** at `/.well-known/search?q=…`,
 advertised on every page by `<meta name="agent:instructions|agent:endpoint|agent:method|agent:documentation">`.
 Both answer from the same content and ranking as the Read API and the MCP server. Part of Agent Access
-Contract v1. Minimal (Astro) template parity is **pending**: the same contract is in review there
-(ever-works/directory-web-minimal-template#91); until it ships, only this template serves it.
+Contract v1. The minimal Astro template added the same agent endpoints in
+ever-works/directory-web-minimal-template#91.
 
 ## 2. Motivation
 
@@ -103,6 +103,12 @@ at least one of its transports at the interface URL. So the card comes with a re
   `search_items`). `HEAD` has no body; `OPTIONS` → 204; other methods → 405. Open CORS and the CDN
   cache header of the Read API (`AGENT_CORS_HEADERS`, `AGENT_CACHE_CONTROL` in `http.ts`, imported,
   not copied): `s-maxage=900`, the freshness every Read API document already has; 4xx answers 60 s.
+  These cache times and additional item links apply to local catalogs only.
+  In hosted mode every search response uses `Cache-Control: no-store`, including errors, preflight
+  and empty results. A successful response identifies the publication in `X-Work-SI-Release` and
+  the Markdown `work_si_release` line. HEAD carries the same headers without a body. Each result
+  uses the approved title, description and public page link. Omit links to independently published
+  metadata. An unavailable or missing publication returns 503 without loading the local catalog.
 - R5. **Meta tags.** `app/[locale]/layout.tsx` renders `agent:instructions`, `agent:endpoint`
   (`<base>/.well-known/search?q={query}`), `agent:method` (`GET`) and `agent:documentation`
   (`<base>/llms.txt`) on every page (`buildAgentSearchMeta`). The directory name and items name come
@@ -123,8 +129,9 @@ at least one of its transports at the interface URL. So the card comes with a re
 - AC4. The home page HTML carries the four `agent:*` meta tags.
 - AC5. Unit tests (`lib/agent-access/__tests__/a2a.spec.ts`, `agent-search.spec.ts`) and the e2e
   spec `apps/web-e2e/tests/api/agent-access.spec.ts` pass.
+- AC6. Hosted searches follow a release change or withdrawal on the next request. Verify both
+  empty and matching results, HEAD, invalid requests and failure responses. Local caching still works.
 
 ## 7. Open questions
 
-- None. Ranking and data are those of Spec 062. Minimal-template parity is pending
-  (ever-works/directory-web-minimal-template#91, open).
+- None. Ranking and data follow Spec 062.

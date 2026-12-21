@@ -15,6 +15,8 @@
  * - `OPTIONS` -> 204 CORS preflight; any other method -> 405.
  * - CORS and `Cache-Control` are those of the Read API (`http.ts`).
  *
+ * Hosted projections use no-store on every response. Successful searches name their public release.
+ *
  * Framework-free (WHATWG `Request` / `Response`), shared with the minimal template.
  */
 
@@ -51,7 +53,7 @@ export function buildAgentSearchMeta(info: AgentSearchMetaInput): AgentSearchMet
 		instructions:
 			`Use this search API to find ${items} in ${info.name} with keywords or a natural-language query: ` +
 			`GET the endpoint with the URL-encoded query in place of {query} (optional &limit=1-${AGENT_SEARCH_MAX_LIMIT}). ` +
-			`Results are returned in Markdown, best match first, each with its page, website and JSON links. ` +
+			`Results are returned in Markdown, best match first, with page links. Hosted results name their release. ` +
 			`The JSON Read API, the MCP server and the A2A agent are described in ${info.endpoints.llms}.`,
 		endpoint: info.endpoints.search,
 		method: 'GET',
@@ -89,12 +91,20 @@ export function itemMarkdownUrl(info: Pick<DirectoryInfo, 'url'>, slug: string):
 	return `${info.url}/items/${encodeURIComponent(slug)}.md`;
 }
 
+function publicText(value: string): string {
+	return oneLine(value).replace(/[\\<>[\]()*_`!#|]/g, '\\$&');
+}
+
 /** One search hit as a Markdown section (`## n. [Name](url)` and its facts). */
 export function itemMarkdownSection(
-	info: Pick<DirectoryInfo, 'url' | 'endpoints'>,
+	info: Pick<DirectoryInfo, 'url' | 'endpoints' | 'work_si_release'>,
 	item: ItemSummary,
 	rank: number
 ): string {
+	if (info.work_si_release) {
+		const heading = `## ${rank}. [${publicText(item.name)}](${item.url})`;
+		return item.description ? `${heading}\n\n${publicText(item.description)}` : heading;
+	}
 	const lines = [`## ${rank}. [${linkText(item.name)}](${item.url})`, ''];
 	if (item.description) lines.push(oneLine(item.description), '');
 	if (item.website) lines.push(`- Website: ${item.website}`);
@@ -124,10 +134,12 @@ export function runAgentSearch(dataset: Pick<AgentDataset, 'items'>, query: stri
 export function renderAgentSearchMarkdown(info: DirectoryInfo, result: AgentSearchResult): string {
 	const items = info.items_name.toLowerCase();
 	const lines = [`# Search results for: "${quotedText(result.query)}"`, ''];
+	const release = info.work_si_release;
+	if (release) lines.push('work_si_release: ' + release, '');
 	if (result.items.length === 0) {
 		lines.push(
-			`No ${items} in ${info.name} match every word of this query. Try fewer or broader words, ` +
-				`or browse the categories: ${info.endpoints.categories}.`,
+			`No ${items} in ${info.name} match every word of this query. Try fewer or broader words` +
+				(release ? '.' : `, or browse the categories: ${info.endpoints.categories}.`),
 			''
 		);
 		return lines.join('\n');
@@ -138,7 +150,9 @@ export function renderAgentSearchMarkdown(info: DirectoryInfo, result: AgentSear
 			: `${result.total} matching ${result.total === 1 ? info.item_name.toLowerCase() : items}`;
 	lines.push(`${shown} in [${linkText(info.name)}](${info.url}), best match first.`, '');
 	result.items.forEach((item, index) => lines.push(itemMarkdownSection(info, item, index + 1), ''));
-	lines.push(`More: the JSON Read API, MCP server and A2A agent are described in ${info.endpoints.llms}.`, '');
+	if (!release) {
+		lines.push(`More: the JSON Read API, MCP server and A2A agent are described in ${info.endpoints.llms}.`, '');
+	}
 	return lines.join('\n');
 }
 
@@ -161,19 +175,37 @@ export function searchLimit(raw: string | null): number {
 	return Math.min(AGENT_SEARCH_MAX_LIMIT, Math.max(1, Math.floor(value)));
 }
 
+function releaseHeaders(release: string | undefined, hosted: boolean): Record<string, string> {
+	if (hosted && !release) throw new Error('Public release required');
+	if (!release) return {};
+	return {
+		'Cache-Control': 'no-store',
+		'X-Work-SI-Release': release,
+		'Access-Control-Expose-Headers': 'X-Work-SI-Release'
+	};
+}
+
 /**
  * Answer one `/.well-known/search` request.
  *
  * @param loadDataset - Resolves the directory data; called only for a GET / HEAD with a query.
+ * @param hosted - Require a published dataset and suppress caching even before it loads.
  */
 export async function handleAgentSearchRequest(
 	request: Request,
-	loadDataset: () => Promise<AgentDataset>
+	loadDataset: () => Promise<AgentDataset>,
+	hosted = false
 ): Promise<Response> {
 	const method = request.method.toUpperCase();
-	if (method === 'OPTIONS') return agentPreflight();
+	const policy: Record<string, string> = hosted ? { 'Cache-Control': 'no-store' } : {};
+	if (method === 'OPTIONS') {
+		const preflight = agentPreflight();
+		if (hosted) preflight.headers.set('Cache-Control', 'no-store');
+		return preflight;
+	}
 	if (method !== 'GET' && method !== 'HEAD') {
 		return markdownResponse('Method not allowed. Use GET /.well-known/search?q=<query>.\n', 405, method, {
+			...policy,
 			Allow: 'GET, HEAD, OPTIONS'
 		});
 	}
@@ -185,23 +217,28 @@ export async function handleAgentSearchRequest(
 			'# Missing query\n\nPass the search text in `q`, e.g. `/.well-known/search?q=open+source`. ' +
 				`Optional: \`limit\` (1-${AGENT_SEARCH_MAX_LIMIT}, default ${AGENT_SEARCH_DEFAULT_LIMIT}).\n`,
 			400,
-			method
+			method,
+			policy
 		);
 	}
 
 	try {
 		const dataset = await loadDataset();
+		const headers = releaseHeaders(dataset.info.work_si_release, hosted);
 		const result = runAgentSearch(
 			dataset,
 			query.slice(0, AGENT_SEARCH_MAX_QUERY_LENGTH),
 			searchLimit(params.get('limit'))
 		);
-		return markdownResponse(renderAgentSearchMarkdown(dataset.info, result), 200, method);
-	} catch (error) {
-		// The detail stays in the server log: it can name filesystem paths.
-		console.error('[agent-search] request failed:', error);
-		return markdownResponse('# Error\n\nThe directory data could not be read. Try again later.\n', 500, method, {
-			'Cache-Control': 'no-store'
-		});
+		return markdownResponse(renderAgentSearchMarkdown(dataset.info, result), 200, method, headers);
+	} catch {
+		return markdownResponse(
+			'# Error\n\nThe directory data could not be read. Try again later.\n',
+			hosted ? 503 : 500,
+			method,
+			{
+				'Cache-Control': 'no-store'
+			}
+		);
 	}
 }
