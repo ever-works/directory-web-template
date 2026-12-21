@@ -21,6 +21,46 @@ const claim = { source: record.slug, path: record.path, digest: record.digest };
 const reply = { answer: 'Try Calendar.', work_si_release: manifest.work_si_release, claims: [claim], cursor: 'next' };
 
 describe('public release boundaries', () => {
+	it('keeps bounded public description spans across JSON round trips and accepts older claims', () => {
+		const source = { ...record, description: 'Plan 🌍 now.' };
+		const published = { ...manifest, sources: [source] };
+		const span = { field: 'description', start: 5, end: 7 };
+		const quoted = { ...reply, claims: [{ ...claim, span: { ...span, metadata: 'ignored' } }] };
+		const result = readHostedReply(quoted, published);
+		assert.deepEqual(result.claims, [{ ...claim, span }]);
+		assert.deepEqual(readHostedReply(JSON.parse(JSON.stringify(result)), published).claims, result.claims);
+		assert.deepEqual(readHostedReply(reply, published).claims, [claim]);
+		const entire = { field: 'description', start: 0, end: source.description.length };
+		const whole = { ...reply, claims: [{ ...claim, span: entire }] };
+		assert.deepEqual(readHostedReply(whole, published).claims, whole.claims);
+	});
+
+	it('rejects invalid offsets on any cited row, including a split UTF-16 pair', () => {
+		const row = { ...record, slug: 'next', path: '/item/next', description: '🌍x', digest: 'e'.repeat(64) };
+		const published = { ...manifest, sources: [record, row] };
+		const cited = { source: row.slug, path: row.path, digest: row.digest };
+		const valid = { field: 'description', start: 0, end: 2 };
+		for (const span of [
+			null,
+			[],
+			{},
+			{ ...valid, field: 'title' },
+			{ ...valid, start: -1 },
+			{ ...valid, start: 1 },
+			{ ...valid, end: 1 },
+			{ ...valid, start: 2 },
+			{ ...valid, start: 3 },
+			{ ...valid, end: 4 },
+			{ ...valid, end: 2.5 },
+			{ ...valid, start: '0' }
+		]) {
+			const invalid = { ...reply, claims: [claim, { ...cited, span }] };
+			assert.throws(() => readHostedReply(invalid, published), /span/);
+		}
+		const selected = [{ ...cited, span: valid }, claim];
+		assert.deepEqual(readHostedReply({ ...reply, claims: selected }, published).claims, selected);
+	});
+
 	it('requires independently pinned origins and rejects duplicates and unsafe paths', () => {
 		assert.equal(releaseSettings(), undefined);
 		assert.deepEqual(releaseSettings(service, origin), pins);
@@ -78,6 +118,40 @@ describe('public release boundaries', () => {
 		assert.throws(() => readHostedReply(answer, other));
 		for (const bad of [{ source: 'other' }, { digest: '0'.repeat(64) }, { path: '//outside.example' }]) {
 			assert.throws(() => readHostedReply({ ...reply, claims: [{ ...claim, ...bad }] }, manifest));
+		}
+	});
+
+	it('passes only the verified citation fields to the visitor stream', async () => {
+		const previous = globalThis.fetch;
+		const span = { field: 'description', start: 0, end: 4 };
+		const quoted = { ...reply, claims: [{ ...claim, span, internal: 'omitted' }] };
+		const transport = createVisitorTransport(service + '/api/work-si/ask', 'en', pins);
+		try {
+			globalThis.fetch = async (_url, init) => Response.json(init?.method === 'POST' ? quoted : manifest);
+			const stream = await transport.sendMessages({
+				chatId: 'visitor',
+				trigger: 'submit-message',
+				messageId: undefined,
+				abortSignal: undefined,
+				messages: [{ role: 'user', id: 'question', parts: [{ type: 'text', text: 'Calendar?' }] }]
+			});
+			const reader = stream.getReader();
+			assert.equal((await reader.read()).value?.type, 'start');
+			const part = (await reader.read()).value;
+			assert.deepEqual(part, {
+				type: 'data-visitor',
+				data: {
+					answer: reply.answer,
+					canvas: undefined,
+					sources: [{ slug: record.slug, title: record.title }],
+					claims: [{ ...claim, span }],
+					release: manifest.work_si_release
+				}
+			});
+			assert.equal((await reader.read()).value?.type, 'finish');
+			assert.equal((await reader.read()).done, true);
+		} finally {
+			globalThis.fetch = previous;
 		}
 	});
 
