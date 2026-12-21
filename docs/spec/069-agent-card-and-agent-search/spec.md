@@ -83,8 +83,12 @@ at least one of its transports at the interface URL. So the card comes with a re
     message gets a short help reply. An unknown slug is a reply with `data.error: "not_found"`, not a
     JSON-RPC error. Caller text echoed in the Markdown (query, category, tag, slug) is escaped.
   - The data part is the same result object as the MCP tool (for `get_item`, the `ItemDetail` itself;
-    its JSON URL is in the Markdown part); it is left out when `configuration.acceptedOutputModes`
+    for local catalogs its JSON URL is in the Markdown part); it is left out when `configuration.acceptedOutputModes`
     lists no JSON type.
+  - Both A2A versions identify hosted publications with one `work_si_release` line in the text
+    and the same field on the JSON result when requested. This includes help, empty lists and missing
+    items. Hosted help omits independent catalog links. A failed read returns a generic JSON-RPC
+    error without exposing upstream details. All responses disable caching.
   - `SendStreamingMessage` / `message/stream` and `ListTasks` → `-32004`; `GetTask`, `CancelTask`,
     `SubscribeToTask` and their 0.3 names → `-32001`; push-notification config methods → `-32003`;
     `GetExtendedAgentCard` / `agent/getAuthenticatedExtendedCard` → `-32007`; others → `-32601`;

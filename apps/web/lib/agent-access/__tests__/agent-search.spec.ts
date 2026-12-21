@@ -239,12 +239,14 @@ describe('hosted agent search', () => {
 			assert.equal(head.headers.get('cache-control'), 'no-store');
 			assert.equal(await head.text(), '');
 			assert.equal((await request(endpoint(), offline, false)).status, 500);
-			assert.doesNotMatch(
-				log.mock.calls
-					.flatMap((call) => call.arguments)
-					.map(String)
-					.join(' '),
-				/synthetic-provider-path/
+			assert.deepEqual(
+				log.mock.calls.map((call) => call.arguments),
+				[
+					['[agent-search] Hosted publication unavailable'],
+					['[agent-search] Hosted publication unavailable'],
+					['[agent-search] Hosted publication unavailable'],
+					['[agent-search] Local catalog unavailable']
+				]
 			);
 		} finally {
 			log.mock.restore();

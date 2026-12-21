@@ -70,6 +70,8 @@ export const A2A_CORS_HEADERS: Readonly<Record<string, string>> = {
 	'Access-Control-Max-Age': '86400'
 };
 
+const A2A_HEADERS = { ...A2A_CORS_HEADERS, 'Cache-Control': 'no-store' };
+
 /** Characters of an item's Markdown write-up quoted in a get_item text reply (the data part has it all). */
 const MAX_ITEM_MARKDOWN = 6000;
 
@@ -183,8 +185,7 @@ function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, 
 		status,
 		headers: {
 			'Content-Type': 'application/json',
-			'Cache-Control': 'no-store',
-			...A2A_CORS_HEADERS,
+			...A2A_HEADERS,
 			...extraHeaders
 		}
 	});
@@ -287,6 +288,7 @@ export interface A2aReply {
 
 function itemMarkdown(info: DirectoryInfo, item: ItemDetail): string {
 	const lines = [itemMarkdownSection(info, item, 1).replace(/^## 1\. /, '# '), ''];
+	if (info.work_si_release) return lines.join('\n');
 	if (item.related.length > 0) lines.push(`Related: ${item.related.join(', ')}`, '');
 	if (item.markdown) {
 		const body = item.markdown.trim();
@@ -302,6 +304,14 @@ function itemMarkdown(info: DirectoryInfo, item: ItemDetail): string {
 
 function helpReply(info: DirectoryInfo): A2aReply {
 	const items = info.items_name.toLowerCase();
+	if (info.work_si_release) {
+		const { name, url, counts } = info;
+		return {
+			skill: null,
+			markdown: `# ${name}\n\nSend keywords to search ${counts.items} ${items} or a slug to read an item.\n`,
+			data: { directory: { name, url, counts } }
+		};
+	}
 	return {
 		skill: null,
 		markdown:
@@ -313,8 +323,21 @@ function helpReply(info: DirectoryInfo): A2aReply {
 	};
 }
 
-/** Run the skill a message asks for. */
+// Apply the publication identity before either protocol version selects the requested output parts.
 export async function answerMessage(incoming: IncomingMessage, dataset: AgentDataset): Promise<A2aReply> {
+	const release = dataset.info.work_si_release;
+	const reply = await runSkill(incoming, dataset);
+	if (!release) return reply;
+	// Agent search already renders this line, including on an empty result.
+	const markdown =
+		reply.skill === 'search_items'
+			? reply.markdown
+			: `${reply.markdown.trimEnd()}\n\nwork_si_release: ${release}\n`;
+	return { ...reply, markdown, data: { ...reply.data, work_si_release: release } };
+}
+
+/** Run the skill a message asks for. */
+async function runSkill(incoming: IncomingMessage, dataset: AgentDataset): Promise<A2aReply> {
 	const info = dataset.info;
 	const data = incoming.data ?? {};
 	const explicit = stringField(data, 'skill');
@@ -452,7 +475,7 @@ const EXTENDED_CARD_METHODS = new Set(['GetExtendedAgentCard', 'agent/getAuthent
  */
 export async function handleA2aRequest(request: Request, loadDataset: () => Promise<AgentDataset>): Promise<Response> {
 	if (request.method === 'OPTIONS') {
-		return new Response(null, { status: 204, headers: { ...A2A_CORS_HEADERS } });
+		return new Response(null, { status: 204, headers: A2A_HEADERS });
 	}
 	if (request.method !== 'POST') {
 		return jsonResponse(
@@ -504,7 +527,7 @@ export async function handleA2aRequest(request: Request, loadDataset: () => Prom
 		return rpcError(id, A2A_ERRORS.INVALID_REQUEST, 'Invalid request: missing method', 400);
 	}
 	// A notification gets no JSON-RPC response.
-	if (!isRequest) return new Response(null, { status: 202, headers: { ...A2A_CORS_HEADERS } });
+	if (!isRequest) return new Response(null, { status: 202, headers: A2A_HEADERS });
 
 	const namedVersion = namedA2aVersion(request);
 	const version = parseA2aVersion(namedVersion);
@@ -578,9 +601,9 @@ export async function handleA2aRequest(request: Request, loadDataset: () => Prom
 		return method === SEND_V1
 			? rpcResult(id, { message: messageV1(reply, incoming.contextId, includeData) })
 			: rpcResult(id, messageV03(reply, incoming.contextId, includeData));
-	} catch (error) {
-		// The detail stays in the server log: it can name filesystem paths.
-		console.error('[a2a] request failed:', error);
+	} catch {
+		// Log a fixed signal only. Loader errors can include internal URLs and file paths.
+		console.error('[a2a] Directory data unavailable');
 		return rpcError(id, A2A_ERRORS.INTERNAL_ERROR, 'Internal error while reading the directory data');
 	}
 }

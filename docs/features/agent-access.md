@@ -71,6 +71,11 @@ left out when `configuration.acceptedOutputModes` names no JSON type. A2A 0.3 cl
 version must use that version's method (`SendMessage` for `1.0`, `message/send` for `0.3`), else
 `-32601`. The agent keeps no tasks: a message with a `taskId` gets TaskNotFound (`-32001`).
 
+Both A2A versions identify hosted publications with one `work_si_release` line in the text
+and the same field on the JSON result when requested. This includes help, empty lists and missing
+items. Hosted help omits independent catalog links. A failed read returns a generic JSON-RPC
+error without exposing upstream details. All responses disable caching.
+
 ## Agent search
 
 `GET /.well-known/search?q=<query>` (optional `limit`, 1-50) answers the best matches as Markdown:

@@ -37,3 +37,5 @@ sidebar_label: 069 Tasks
   `<meta name="agent:endpoint">`).
 - [x] **T-010** Identify hosted search results by release, suppress unapproved details and disable
   caching for every hosted response. Test rotation, withdrawal, HEAD and invalid requests.
+- [x] **T-011** Check the release in both A2A message formats, including text-only output, empty
+  pages, help, missing items and withdrawal.

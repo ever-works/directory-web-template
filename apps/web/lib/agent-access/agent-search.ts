@@ -232,6 +232,10 @@ export async function handleAgentSearchRequest(
 		);
 		return markdownResponse(renderAgentSearchMarkdown(dataset.info, result), 200, method, headers);
 	} catch {
+		// Log a fixed signal only. Loader errors can include internal URLs and file paths.
+		console.error(
+			hosted ? '[agent-search] Hosted publication unavailable' : '[agent-search] Local catalog unavailable'
+		);
 		return markdownResponse(
 			'# Error\n\nThe directory data could not be read. Try again later.\n',
 			hosted ? 503 : 500,

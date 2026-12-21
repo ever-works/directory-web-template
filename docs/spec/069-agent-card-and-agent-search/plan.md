@@ -76,6 +76,9 @@ Pass the operator's hosted setting to the handler before parsing the request so 
 can disable caching without a dataset read. Require the publication identifier from the loaded
 manifest before rendering. Keep the local Markdown and cache behavior when both settings are absent.
 
+Apply the same release label to both A2A message formats before choosing their response shape.
+Keep the JSON field conditional on the requested output mode and suppress local metadata in help.
+
 ## Verification
 
 - `pnpm --filter @ever-works/web test:unit` (the agent-access specs: 113 tests after the review).
