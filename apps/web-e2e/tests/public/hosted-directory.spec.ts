@@ -9,7 +9,7 @@ test('hosted releases bind local citations and retire old cursors', async ({ pag
 		slug: 'clockify',
 		title: 'Clockify',
 		path: '/item/clockify',
-		digest: 'c'.repeat(64),
+		digest: '28a6cebf69281ee299980dff4f3855fe848e22bd1d711b75993ba7a40841428c',
 		description: 'Track hours across projects and review team timesheets.'
 	};
 	const requests: unknown[] = [];

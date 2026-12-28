@@ -15,7 +15,7 @@ const item = {
 	title: 'Public Clock',
 	description: 'Schedule synthetic reminders.',
 	path: '/item/clock',
-	digest: 'c'.repeat(64)
+	digest: 'b83e70088f28ed7ac5897d2da18fd82c8a97be66e150fe239d3fa2d13faf91c0'
 };
 
 function noStore(response: APIResponse, status: number) {

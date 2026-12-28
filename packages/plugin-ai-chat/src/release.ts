@@ -90,18 +90,35 @@ const anonymous = {
 	redirect: 'error'
 } as const;
 
+// Work SI hashes these public fields in this order. The pinned service authenticates the release.
+async function verifySource({ slug, title, description, digest }: PublicSource) {
+	const bytes = new TextEncoder().encode(JSON.stringify({ slug, title, description }));
+	const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+	const actual = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
+	if (actual !== digest) throw new Error('Invalid directory source digest');
+}
+
 /** Browsers supply Origin themselves. Servers use the independently configured directory origin. */
 export async function fetchManifest(pins: PublicPins, signal?: AbortSignal): Promise<PublicManifest> {
 	const browser = typeof window !== 'undefined';
 	if (browser && window.location.origin !== pins.origin) throw new Error('Directory origin mismatch');
 	const timeout = AbortSignal.timeout(6000);
+	const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
 	const response = await fetch(pins.service + '/api/work-si/manifest', {
 		...anonymous,
 		headers: browser ? { Accept: 'application/json' } : { Accept: 'application/json', Origin: pins.origin },
-		signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+		signal: deadline
 	});
 	if (!response.ok) throw new Error('Directory release unavailable');
-	return readManifest(await response.json(), pins.origin);
+	const manifest = readManifest(await response.json(), pins.origin);
+	// Keep verification bounded even at the 2,000-source limit.
+	const batch = 32;
+	for (let start = 0; start < manifest.sources.length; start += batch) {
+		deadline.throwIfAborted();
+		await Promise.all(manifest.sources.slice(start, start + batch).map(verifySource));
+	}
+	deadline.throwIfAborted();
+	return manifest;
 }
 
 type PublicCanvas =
