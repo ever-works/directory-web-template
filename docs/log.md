@@ -9,7 +9,7 @@ sidebar_position: 99
 
 ## 2026-12-29
 
-- [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) `packages/plugin-ai-chat/src/release.ts` rejects a hosted manifest from an earlier request. `docs/features/ai-chat.md` explains how to upgrade the publisher first. `apps/web/lib/hosted-directory.spec.ts`, `apps/web-e2e/tests/public/hosted-directory.spec.ts` and `apps/web-e2e/helpers/hosted-agent-search.ts` cover the request ID contract (#1354).
+- [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) `packages/plugin-ai-chat/src/release.ts` rejects a hosted manifest from an earlier request. `docs/features/ai-chat.md` explains how to upgrade the publisher first. `apps/web/lib/hosted-directory.spec.ts`, `apps/web-e2e/tests/public/hosted-directory.spec.ts` and `apps/web-e2e/helpers/hosted-agent-search.ts` cover the request ID contract (#1356, following #1354).
 
 ## 2026-12-21
 
