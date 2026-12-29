@@ -722,3 +722,4 @@ All ten cases in `apps/web-e2e/tests/public/directory-chat-placements.spec.ts` p
 Verified with the public time-tracking fixture and a mocked Work SI endpoint in Chrome. Run the public visitor Playwright case with `E2E_PUBLIC_CHAT_FIXTURE=true`, `connection: work-si`, `position: canvas`, `endpoint: /api/work-si/ask` and no provider key. The test asserts the two request bodies and headers, checks the real Clockify page, and confirms that the native chat API is unavailable. All 21 focused Node tests passed.
 
 - [x] Verify public release binding, source links, stale cursor removal, no-store summaries and the MCP tool dataset.
+- [x] Require each hosted manifest to echo its own request ID and test stale responses before and after a question.
