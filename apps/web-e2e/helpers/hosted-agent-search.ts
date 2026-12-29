@@ -79,9 +79,13 @@ async function checkDiscovery(request: APIRequestContext) {
 export async function verifyHostedSearch(request: APIRequestContext) {
 	let release: string | null = first;
 	const server = createServer((req, res) => {
+		const requestId =
+			/^\/api\/work-si\/manifest\?request_id=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(
+				req.url ?? ''
+			)?.[1];
 		const valid =
 			req.method === 'GET' &&
-			req.url === '/api/work-si/manifest' &&
+			requestId &&
 			req.headers.origin === directoryOrigin &&
 			!req.headers.cookie &&
 			!req.headers.authorization;
@@ -92,6 +96,7 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 		res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
 		res.end(
 			JSON.stringify({
+				request_id: requestId,
 				work_si_release: release,
 				origin: directoryOrigin,
 				sources: release === first ? [item] : []

@@ -104,13 +104,16 @@ export async function fetchManifest(pins: PublicPins, signal?: AbortSignal): Pro
 	if (browser && window.location.origin !== pins.origin) throw new Error('Directory origin mismatch');
 	const timeout = AbortSignal.timeout(6000);
 	const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
-	const response = await fetch(pins.service + '/api/work-si/manifest', {
+	const requestId = crypto.randomUUID();
+	const response = await fetch(pins.service + '/api/work-si/manifest?request_id=' + requestId, {
 		...anonymous,
 		headers: browser ? { Accept: 'application/json' } : { Accept: 'application/json', Origin: pins.origin },
 		signal: deadline
 	});
 	if (!response.ok) throw new Error('Directory release unavailable');
-	const manifest = readManifest(await response.json(), pins.origin);
+	const body: unknown = await response.json();
+	if (!object(body) || body['request_id'] !== requestId) throw new Error('Directory release unavailable');
+	const manifest = readManifest(body, pins.origin);
 	// Keep verification bounded even at the 2,000-source limit.
 	const batch = 32;
 	for (let start = 0; start < manifest.sources.length; start += batch) {

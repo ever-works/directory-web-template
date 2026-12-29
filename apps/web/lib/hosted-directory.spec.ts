@@ -26,7 +26,83 @@ const other = { ...manifest, work_si_release: 'b6f3a5a9-4269-40d3-bc42-715b2cfd1
 const claim = { source: record.slug, path: record.path, digest: record.digest };
 const reply = { answer: 'Try Calendar.', work_si_release: manifest.work_si_release, claims: [claim], cursor: 'next' };
 
+function manifestRequestId(input: RequestInfo | URL) {
+	const url = String(input);
+	const id = new URL(url).searchParams.get('request_id');
+	assert.ok(id);
+	assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+	assert.equal(url, service + '/api/work-si/manifest?request_id=' + id);
+	return id;
+}
+
+function serveManifest(input: RequestInfo | URL, release = manifest) {
+	return Response.json({ ...release, request_id: manifestRequestId(input) });
+}
+
 describe('public release boundaries', () => {
+	it('requires the exact echo and discards it before publishing the release', async () => {
+		const previous = globalThis.fetch;
+		try {
+			globalThis.fetch = async (input) => serveManifest(input);
+			assert.deepEqual(await fetchManifest(pins), manifest);
+			for (const request_id of [undefined, null, 2, '', 'not-a-uuid', other.work_si_release]) {
+				globalThis.fetch = async () => Response.json({ ...manifest, request_id });
+				await assert.rejects(fetchManifest(pins), /unavailable/);
+			}
+			const unavailable = await hostedSummary(pins, false);
+			assert.equal(unavailable.status, 503);
+			assert.ok(!(await unavailable.text()).includes(record.title));
+		} finally {
+			globalThis.fetch = previous;
+		}
+	});
+
+	it('rejects an intact earlier manifest before or after a question on the same release', async () => {
+		const previous = globalThis.fetch;
+		const ids = new Set<string>();
+		const bodies: unknown[] = [];
+		let saved: string | undefined;
+		let replayAt = 0;
+		let resets = 0;
+		const transport = createVisitorTransport(service + '/api/work-si/ask', 'en', pins, () => resets++);
+		const send = () =>
+			transport.sendMessages({
+				chatId: 'visitor',
+				trigger: 'submit-message',
+				messageId: undefined,
+				abortSignal: undefined,
+				messages: [{ role: 'user', id: 'question', parts: [{ type: 'text', text: 'Calendar?' }] }]
+			});
+		try {
+			globalThis.fetch = async (input, init) => {
+				if (init?.method === 'POST') {
+					bodies.push(JSON.parse(String(init.body)));
+					return Response.json(reply);
+				}
+				const request_id = manifestRequestId(input);
+				assert.ok(!ids.has(request_id));
+				ids.add(request_id);
+				saved ??= JSON.stringify({ ...manifest, request_id });
+				if (ids.size === replayAt) return new Response(saved);
+				return Response.json({ ...manifest, request_id });
+			};
+			await send();
+			replayAt = ids.size + 1;
+			await assert.rejects(send(), /unavailable/);
+			assert.equal(bodies.length, 1);
+			await send();
+			replayAt = ids.size + 2;
+			await assert.rejects(send(), /unavailable/);
+			assert.equal(resets, 2);
+			await send();
+			const question = { question: 'Calendar?', locale: 'en' };
+			assert.deepEqual(bodies, [question, question, { ...question, cursor: 'next' }, question]);
+			assert.equal(ids.size, 9);
+		} finally {
+			globalThis.fetch = previous;
+		}
+	});
+
 	it('refuses the whole release when a later row has a mismatched public digest', async () => {
 		const original = globalThis.fetch;
 		const second = {
@@ -38,7 +114,7 @@ describe('public release boundaries', () => {
 		};
 		try {
 			const serve = (row: typeof second) => {
-				globalThis.fetch = async () => Response.json({ ...manifest, sources: [record, row] });
+				globalThis.fetch = async (input) => serveManifest(input, { ...manifest, sources: [record, row] });
 			};
 			serve(second);
 			assert.deepEqual((await fetchManifest(pins)).sources, [record, second]);
@@ -157,7 +233,8 @@ describe('public release boundaries', () => {
 		const quoted = { ...reply, claims: [{ ...claim, span, internal: 'omitted' }] };
 		const transport = createVisitorTransport(service + '/api/work-si/ask', 'en', pins);
 		try {
-			globalThis.fetch = async (_url, init) => Response.json(init?.method === 'POST' ? quoted : manifest);
+			globalThis.fetch = async (input, init) =>
+				init?.method === 'POST' ? Response.json(quoted) : serveManifest(input);
 			const stream = await transport.sendMessages({
 				chatId: 'visitor',
 				trigger: 'submit-message',
@@ -199,8 +276,8 @@ describe('public release boundaries', () => {
 				messages: [{ role: 'user', id: 'question', parts: [{ type: 'text', text: 'Calendar?' }] }]
 			});
 		try {
-			globalThis.fetch = async (_url, init) => {
-				if (init?.method !== 'POST') return Response.json(manifest);
+			globalThis.fetch = async (input, init) => {
+				if (init?.method !== 'POST') return serveManifest(input);
 				bodies.push(JSON.parse(String(init.body)));
 				return Response.json(reply);
 			};
@@ -222,7 +299,7 @@ describe('public release boundaries', () => {
 	it('does not resume stale cursors or accept responses that raced a replacement', async () => {
 		const old = globalThis.fetch;
 		const bodies: unknown[] = [];
-		const queue = [manifest, reply, manifest, manifest, reply, manifest, manifest, reply, other];
+		const queue = [manifest, manifest, manifest, manifest, manifest, other];
 		globalThis.fetch = async (url, init) => {
 			assert.equal(init?.credentials, 'omit');
 			assert.equal(init?.cache, 'no-store');
@@ -231,11 +308,12 @@ describe('public release boundaries', () => {
 			if (init?.body) {
 				assert.equal(url, service + '/api/work-si/ask');
 				bodies.push(JSON.parse(String(init.body)));
-			} else {
-				assert.equal(url, service + '/api/work-si/manifest');
-				assert.equal(new Headers(init?.headers).get('Origin'), origin);
+				return Response.json(reply);
 			}
-			return Response.json(queue.shift());
+			assert.equal(new Headers(init?.headers).get('Origin'), origin);
+			const next = queue.shift();
+			assert.ok(next);
+			return serveManifest(url, next);
 		};
 		try {
 			let cleared = 0;
