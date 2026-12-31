@@ -51,7 +51,10 @@ const schemas = {
 					comparisons: { type: 'integer' }
 				}
 			},
-			updated_at: { ...nullableString, description: 'Newest item update, as written in the item YAML (not normalised).' },
+			updated_at: {
+				...nullableString,
+				description: 'Newest item update, as written in the item YAML (not normalised).'
+			},
 			data_repository: { ...nullableString, description: 'Public Git URL of the data repository, when known.' },
 			submit_url: { ...nullableString, description: 'Page where a new item can be submitted, when enabled.' },
 			endpoints: {
@@ -119,7 +122,10 @@ const schemas = {
 			tag_ids: { ...stringArray, description: 'Tag ids (see /data/tags.json).' },
 			featured: { type: 'boolean' },
 			logo: nullableString,
-			updated_at: { ...nullableString, description: 'As written in the item YAML, e.g. "2026-11-05" (not normalised).' }
+			updated_at: {
+				...nullableString,
+				description: 'As written in the item YAML, e.g. "2026-11-05" (not normalised).'
+			}
 		}
 	},
 	ItemDetail: {
@@ -233,7 +239,12 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 			'DirectoryInfo',
 			'getDirectory'
 		),
-		'/data/items.json': jsonGet('All items', 'Every item as an ItemSummary, in directory order.', 'ItemsDocument', 'listItems'),
+		'/data/items.json': jsonGet(
+			'All items',
+			'Every item as an ItemSummary, in directory order.',
+			'ItemsDocument',
+			'listItems'
+		),
 		'/data/items/{slug}.json': {
 			get: {
 				operationId: 'getItem',
@@ -256,7 +267,12 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 			'CategoriesDocument',
 			'listCategories'
 		),
-		'/data/tags.json': jsonGet('All tags', 'Every tag with its item count, most used first.', 'TagsDocument', 'listTags')
+		'/data/tags.json': jsonGet(
+			'All tags',
+			'Every tag with its item count, most used first.',
+			'TagsDocument',
+			'listTags'
+		)
 	};
 
 	if (info.endpoints.mcp) {
@@ -292,7 +308,7 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 				summary: 'Search for agents (Markdown)',
 				description:
 					`Best-matching ${info.items_name.toLowerCase()} for a keyword or natural-language query, as Markdown ` +
-					`(retrieved entries with their page, website and JSON links; no generated answer). ` +
+					`with page links. Hosted responses identify their public release and disable caching. ` +
 					`Every page advertises it with <meta name="agent:endpoint">.`,
 				tags: ['Agents'],
 				parameters: [
@@ -303,11 +319,23 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 						description: `Search text (\`query\` is accepted too); only the first ${AGENT_SEARCH_MAX_QUERY_LENGTH} characters are used.`,
 						schema: { type: 'string' }
 					},
-					{ name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }
+					{
+						name: 'limit',
+						in: 'query',
+						required: false,
+						schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 }
+					}
 				],
 				responses: {
-					'200': { description: 'Search results', content: { 'text/markdown': { schema: { type: 'string' } } } },
-					'400': { description: 'Missing `q`.', content: { 'text/markdown': { schema: { type: 'string' } } } }
+					'200': {
+						description: 'Search results',
+						content: { 'text/markdown': { schema: { type: 'string' } } }
+					},
+					'400': {
+						description: 'Missing `q`.',
+						content: { 'text/markdown': { schema: { type: 'string' } } }
+					},
+					'503': { description: 'Hosted release unavailable.' }
 				}
 			}
 		};

@@ -1,4 +1,4 @@
-import { loadAgentDataset } from '@/lib/agent-access/server';
+import { discoveryResponse } from '@/lib/agent-access/server';
 import { agentJson, agentNotFound, agentPreflight, slugFromJsonSegment } from '@/lib/agent-access/http';
 
 /**
@@ -15,10 +15,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ fil
 	const { file } = await params;
 	const slug = slugFromJsonSegment(file);
 	if (!slug) return agentNotFound('Expected /data/items/{slug}.json.');
-	const dataset = await loadAgentDataset();
-	const item = await dataset.getItem(slug);
-	if (!item) return agentNotFound(`No item with slug "${slug}".`);
-	return agentJson(item);
+	return discoveryResponse(async (dataset) => {
+		const item = await dataset.getItem(slug);
+		return item ? agentJson(item) : agentNotFound(`No item with slug "${slug}".`);
+	});
 }
 
 export function OPTIONS(): Response {

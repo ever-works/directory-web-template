@@ -90,18 +90,35 @@ const anonymous = {
 	redirect: 'error'
 } as const;
 
+// Work SI hashes these public fields in this order. The pinned service authenticates the release.
+async function verifySource({ slug, title, description, digest }: PublicSource) {
+	const bytes = new TextEncoder().encode(JSON.stringify({ slug, title, description }));
+	const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+	const actual = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
+	if (actual !== digest) throw new Error('Invalid directory source digest');
+}
+
 /** Browsers supply Origin themselves. Servers use the independently configured directory origin. */
 export async function fetchManifest(pins: PublicPins, signal?: AbortSignal): Promise<PublicManifest> {
 	const browser = typeof window !== 'undefined';
 	if (browser && window.location.origin !== pins.origin) throw new Error('Directory origin mismatch');
 	const timeout = AbortSignal.timeout(6000);
+	const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
 	const response = await fetch(pins.service + '/api/work-si/manifest', {
 		...anonymous,
 		headers: browser ? { Accept: 'application/json' } : { Accept: 'application/json', Origin: pins.origin },
-		signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+		signal: deadline
 	});
 	if (!response.ok) throw new Error('Directory release unavailable');
-	return readManifest(await response.json(), pins.origin);
+	const manifest = readManifest(await response.json(), pins.origin);
+	// Keep verification bounded even at the 2,000-source limit.
+	const batch = 32;
+	for (let start = 0; start < manifest.sources.length; start += batch) {
+		deadline.throwIfAborted();
+		await Promise.all(manifest.sources.slice(start, start + batch).map(verifySource));
+	}
+	deadline.throwIfAborted();
+	return manifest;
 }
 
 type PublicCanvas =
@@ -122,6 +139,37 @@ function citedCanvas(value: unknown, sources: PublicSource[]): PublicCanvas | un
 	if (items.length) return { type: 'list', title: 'Directory matches', items };
 }
 
+// UTF-16 offsets may bracket a supplementary character but never split its pair.
+function boundary(value: unknown, description: string): value is number {
+	return (
+		typeof value === 'number' &&
+		Number.isSafeInteger(value) &&
+		value >= 0 &&
+		value <= description.length &&
+		(description.codePointAt(value - 1) ?? 0) <= 0xffff
+	);
+}
+
+function descriptionSpan(value: unknown, description: string) {
+	if (value === undefined) return;
+	if (!object(value)) throw new Error('Invalid citation span');
+	const { field, start, end } = value;
+	if (field !== 'description' || !boundary(start, description) || !boundary(end, description) || start >= end)
+		throw new Error('Invalid citation span');
+	return { field: 'description' as const, start, end };
+}
+
+function readCitation(claim: unknown, manifest: PublicManifest) {
+	if (!object(claim)) throw new Error('Unknown directory citation');
+	const row = manifest.sources.find(
+		(item) => item.slug === claim['source'] && item.digest === claim['digest'] && item.path === claim['path']
+	);
+	if (!row) throw new Error('Unknown directory citation');
+	const span = descriptionSpan(claim['span'], row.description);
+	const citation = { source: row.slug, path: row.path, digest: row.digest, ...(span && { span }) };
+	return { row, citation };
+}
+
 /** A response can select cited records. Only the manifest supplies labels, previews and local paths. */
 export function readHostedReply(value: unknown, manifest: PublicManifest) {
 	if (
@@ -134,22 +182,14 @@ export function readHostedReply(value: unknown, manifest: PublicManifest) {
 			value['answer'] !== 'The published directory does not have enough evidence to answer this question.')
 	)
 		throw new Error('Invalid release answer');
-	const sources = value['claims'].map((claim: unknown) => {
-		const row =
-			object(claim) &&
-			manifest.sources.find(
-				(item) =>
-					item.slug === claim['source'] && item.digest === claim['digest'] && item.path === claim['path']
-			);
-		if (!row) throw new Error('Unknown directory citation');
-		return row;
-	});
+	const citations = value['claims'].map((claim: unknown) => readCitation(claim, manifest));
+	const sources = citations.map(({ row }) => row);
 	if (new Set(sources).size !== sources.length) throw new Error('Duplicate citation');
 	const canvas = citedCanvas(value['canvas'], sources);
 	return {
 		answer: value['answer'],
 		work_si_release: manifest.work_si_release,
-		claims: sources.map(({ slug, path, digest }) => ({ source: slug, path, digest })),
+		claims: citations.map(({ citation }) => citation),
 		sources: sources.map(({ slug, title }) => ({ slug, title })),
 		...(text(value['cursor'], 4096) && { cursor: value['cursor'] }),
 		...(canvas && { canvas })
