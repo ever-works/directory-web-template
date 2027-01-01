@@ -9,7 +9,7 @@ sidebar_position: 99
 
 ## 2027-01-01
 
-- Follow-up to #1358 for spec-023 and spec-069. `apps/web-e2e` has a hosted search command and checks manifest access. `apps/web` documents exact slug lookup and the unavailable response, and its span fixtures use the published content digests.
+- Follow-up to #1358 for [spec-023](https://github.com/ever-works/directory-web-template/tree/develop/docs/spec/023-ai-chat) and [spec-069](https://github.com/ever-works/directory-web-template/tree/develop/docs/spec/069-agent-card-and-agent-search). `apps/web-e2e` has a hosted search command and checks manifest access. `apps/web` documents exact slug lookup and the unavailable response, and its span fixtures use the published content digests (#1359).
 
 ## 2026-12-21
 
