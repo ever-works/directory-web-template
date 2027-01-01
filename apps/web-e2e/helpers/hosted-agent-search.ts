@@ -78,7 +78,9 @@ async function checkDiscovery(request: APIRequestContext) {
 /** Exercise the real Next routes. Only the operator's public manifest service is simulated. */
 export async function verifyHostedSearch(request: APIRequestContext) {
 	let release: string | null = first;
+	let manifestHits = 0;
 	const server = createServer((req, res) => {
+		if (req.url === '/api/work-si/manifest') manifestHits++;
 		const valid =
 			req.method === 'GET' &&
 			req.url === '/api/work-si/manifest' &&
@@ -103,7 +105,9 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 	try {
 		const query = '/.well-known/search?q=clock';
 		noStore(await request.get('/.well-known/search'), 400);
+		expect(manifestHits).toBe(0);
 		const published = await request.get(query);
+		expect(manifestHits).toBeGreaterThan(0);
 		noStore(published, 200);
 		expect(published.headers()['x-work-si-release']).toBe(first);
 		const text = await published.text();

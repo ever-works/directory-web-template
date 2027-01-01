@@ -5,7 +5,7 @@ import { directoryOrigin, directoryPort, hostedProject, serviceOrigin } from './
 // This project needs no authenticated state. Both services run only on loopback.
 export default defineConfig({
 	testDir: './tests/api',
-	testMatch: 'agent-access.spec.ts',
+	testMatch: '**/agent-access.spec.ts',
 	grep: /hosted search follows the approved release/,
 	projects: [{ name: hostedProject }],
 	workers: 1,

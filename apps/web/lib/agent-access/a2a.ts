@@ -314,7 +314,7 @@ function helpReply(info: DirectoryInfo): A2aReply {
 		const { name, url, counts } = info;
 		return {
 			skill: null,
-			markdown: `# ${name}\n\nSend keywords to search ${counts.items} ${items} or a slug to read an item.\n`,
+			markdown: `# ${name}\n\nSend keywords to search ${counts.items} ${items} or send a data part {"slug": "<slug from a search result>"} to read an item.\n`,
 			data: { directory: { name, url, counts } }
 		};
 	}
