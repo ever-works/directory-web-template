@@ -140,6 +140,9 @@ at least one of its transports at the interface URL. So the card comes with a re
   empty and matching results, HEAD, invalid requests and failure responses. Local caching still works.
 - AC7. Exercise the hosted HTTP route in Playwright. Check both card aliases, the published
   endpoints, the empty-query cache header, rotation to an empty release and withdrawal.
+  An empty query must return 400 before contacting the manifest service. The hosted help shows
+  a slug data part for an exact match. An unavailable search returns a Markdown error body.
+  Run `pnpm --filter @ever-works/web-e2e test:e2e:hosted` to exercise this project.
 
 ## 7. Open questions
 

@@ -5,6 +5,7 @@
 	"license": "AGPL-3.0",
 	"scripts": {
 		"test:e2e": "playwright test",
+		"test:e2e:hosted": "playwright test --config=playwright.hosted-search.config.ts",
 		"test:e2e:ui": "playwright test --ui",
 		"test:e2e:chromium": "playwright test --project=chromium",
 		"test:e2e:headed": "playwright test --headed",
