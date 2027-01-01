@@ -49,6 +49,26 @@ async function checkReadApi(request: APIRequestContext, release: string) {
 	}
 }
 
+async function checkHostedItem(request: APIRequestContext) {
+	async function send(data: Record<string, string>) {
+		const response = await request.post('/a2a', {
+			data: {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'SendMessage',
+				params: { message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ data }] } }
+			}
+		});
+		noStore(response, 200);
+		const { result } = await response.json();
+		return result.message.parts;
+	}
+	const help = await send({ skill: 'get_item' });
+	expect(help[0].text).toContain('`{"slug": "example-slug"}`');
+	const found = await send({ slug: item.slug });
+	expect(found[1].data).toMatchObject({ slug: item.slug, name: item.title, work_si_release: first });
+}
+
 async function checkDiscovery(request: APIRequestContext) {
 	const directory = await request.get('/data/directory.json');
 	noStore(directory, 200);
@@ -115,6 +135,7 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 		expect(text).toContain(`[Public Clock](${directoryOrigin}/items/clock)`);
 		expect(text).not.toContain('/data/');
 		await checkDiscovery(request);
+		await checkHostedItem(request);
 		await checkReadApi(request, first);
 
 		release = second;
@@ -142,6 +163,10 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 			noStore(withdrawn, 503);
 			expect(withdrawn.headers()['x-work-si-release']).toBeUndefined();
 			expect(await withdrawn.text()).not.toContain('Public Clock');
+			if (path === query) {
+				expect(withdrawn.headers()['content-type']).toContain('text/markdown');
+				expect(await withdrawn.text()).toContain('# Error\n\nThe directory data could not be read.');
+			}
 		}
 	} finally {
 		const closed = once(server, 'close');
