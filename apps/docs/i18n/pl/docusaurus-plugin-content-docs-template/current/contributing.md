@@ -167,7 +167,7 @@ Jeśli Twoje zmiany dotykają istniejącej funkcjonalności, upewnij się, że w
 
 ## Licencja
 
-Directory Web Template jest licencjonowany na podstawie **GNU Affero General Public License v3.0 (AGPL-3.0)**. Przesyłając wkład, zgadzasz się, że Twoja praca będzie licencjonowana na tej samej licencji.
+Directory Web Template jest licencjonowany na podstawie **Apache License, Version 2.0**. Przesyłając wkład, zgadzasz się, że Twoja praca będzie licencjonowana na tej samej licencji.
 
 ## Kodeks postępowania
 

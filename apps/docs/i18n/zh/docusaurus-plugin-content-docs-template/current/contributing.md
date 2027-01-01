@@ -167,7 +167,7 @@ pnpm test:e2e
 
 ## 许可证
 
-Directory Web Template 在 **GNU Affero General Public License v3.0 (AGPL-3.0)** 下授权。提交贡献即表示您同意您的工作在同一许可证下发布。
+Directory Web Template 在 **Apache License, Version 2.0** 下授权。提交贡献即表示您同意您的工作在同一许可证下发布。
 
 ## 行为准则
 

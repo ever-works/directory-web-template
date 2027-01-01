@@ -18,7 +18,7 @@ Datos clave del manifiesto del proyecto:
 | Detalle                     | Valor                                                  |
 | --------------------------- | ------------------------------------------------------ |
 | **Nombre del paquete**      | `directory-web-template` (raíz del monorepo)           |
-| **Licencia**                | AGPL-3.0                                               |
+| **Licencia**                | Apache-2.0                                               |
 | **Requisito de Node.js**    | >= 24.11.0                                             |
 | **Gestor de paquetes**      | pnpm con Turborepo (lockfile: `pnpm-lock.yaml`)        |
 | **Framework**               | Next.js 16 con React 19                                |

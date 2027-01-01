@@ -68,7 +68,7 @@ plugin under `packages/plugin-demo/src/`.
 | Package name               | `@ever-works/eslint-config`                                                                                           |
 | Package path               | [`packages/eslint-config/`](https://github.com/ever-works/directory-web-template/tree/develop/packages/eslint-config) |
 | Visibility                 | `private: true` — workspace-only, never published                                                                     |
-| License                    | `AGPL-3.0`                                                                                                            |
+| License                    | `Apache-2.0`                                                                                                            |
 | Entry point                | `./nextjs.mjs` (single export at sub-path `./nextjs`)                                                                 |
 | Default export             | `function nextjsConfig(tsconfigPath = './tsconfig.json'): FlatConfig[]`                                               |
 | ESLint flat config version | 9 (the `flat` config format introduced in ESLint v9)                                                                  |
@@ -297,7 +297,7 @@ shared packages**:
 	"name": "@ever-works/eslint-config",
 	"version": "0.0.0",
 	"private": true,
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"exports": {
 		"./nextjs": "./nextjs.mjs"
 	},
@@ -324,7 +324,7 @@ Each field's purpose:
   must be present for `pnpm` to accept the manifest.
 - **`private: true`** — blocks accidental `pnpm publish`. The
   package is consumed via `workspace:*` only.
-- **`license: "AGPL-3.0"`** — the project's license. The
+- **`license: "Apache-2.0"`** — the project's license. The
   configuration itself is lint metadata (not redistributable as a
   binary), but the package inherits the workspace's license posture.
 - **`exports: { "./nextjs": "./nextjs.mjs" }`** — the **single

@@ -15,7 +15,7 @@ Un sito web directory Next.js completo in un monorepo Turborepo con workspace pn
 
 Dettagli chiave:
 - Nome pacchetto: directory-web-template
-- Licenza: AGPL-3.0
+- Licenza: Apache-2.0
 - Requisito Node.js: >= 24.11.0
 - Gestore pacchetti: pnpm con Turborepo
 - Framework: Next.js 16 con React 19

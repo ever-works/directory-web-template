@@ -15,7 +15,7 @@ Een volledig uitgeruste Next.js-directorywebsite in een Turborepo-monorepo met p
 
 Belangrijke details:
 - Pakketnaam: directory-web-template
-- Licentie: AGPL-3.0
+- Licentie: Apache-2.0
 - Node.js-vereiste: >= 24.11.0
 - Pakketbeheerder: pnpm met Turborepo
 - Framework: Next.js 16 met React 19

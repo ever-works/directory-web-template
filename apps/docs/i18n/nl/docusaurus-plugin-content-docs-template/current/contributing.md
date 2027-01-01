@@ -167,7 +167,7 @@ Als uw wijzigingen bestaande functionaliteit raken, zorg dan dat alle gerelateer
 
 ## Licentie
 
-De Directory Web Template is gelicenseerd onder de **GNU Affero General Public License v3.0 (AGPL-3.0)**. Door een bijdrage in te dienen, gaat u ermee akkoord dat uw werk onder dezelfde licentie wordt gelicenseerd.
+De Directory Web Template is gelicenseerd onder de **Apache License, Version 2.0**. Door een bijdrage in te dienen, gaat u ermee akkoord dat uw werk onder dezelfde licentie wordt gelicenseerd.
 
 ## Gedragscode
 

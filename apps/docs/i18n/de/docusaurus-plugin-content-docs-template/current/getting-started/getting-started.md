@@ -15,7 +15,7 @@ Eine voll ausgestattete Next.js-Verzeichniswebsite in einem Turborepo-Monorepo m
 
 Wichtige Details:
 - Paketname: directory-web-template
-- Lizenz: AGPL-3.0
+- Lizenz: Apache-2.0
 - Node.js-Anforderung: >= 24.11.0
 - Paketmanager: pnpm mit Turborepo
 - Framework: Next.js 16 mit React 19

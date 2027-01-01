@@ -167,7 +167,7 @@ pnpm test:e2e
 
 ## רישיון
 
-Directory Web Template מורשה תחת **GNU Affero General Public License v3.0 (AGPL-3.0)**. בהגשת תרומה, אתה מסכים שעבודתך תהיה מורשית תחת אותו רישיון.
+Directory Web Template מורשה תחת **Apache License, Version 2.0**. בהגשת תרומה, אתה מסכים שעבודתך תהיה מורשית תחת אותו רישיון.
 
 ## קוד התנהגות
 

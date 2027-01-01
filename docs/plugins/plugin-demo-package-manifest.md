@@ -67,7 +67,7 @@ changed.
 | `name`                                 | `@ever-works/plugin-demo`                                                 | The scoped name the host app puts in its workspace dependency list. The scope locks the package to the workspace.                              |
 | `version`                              | `0.1.0`                                                                   | The current demo version. Pinned in lock-step with `@ever-works/plugin-sdk` so a `templateRange: '>=0.1 <1.0'` always admits the demo.         |
 | `description`                          | `"Reference / demo plugin for the Directory Web Template plugin system."` | One-line human-readable summary; surfaces in `pnpm list`, the admin plugin browser, and any package-graph tool.                                |
-| `license`                              | `AGPL-3.0`                                                                | The project's license. Plugins linking against the SDK and shipped in-tree inherit AGPL obligations when distributed.                          |
+| `license`                              | `Apache-2.0`                                                              | The project's license. Plugins linking against the SDK and shipped in-tree choose their own license.                                           |
 | `private`                              | `true`                                                                    | Blocks accidental `pnpm publish`. The demo is consumed via `workspace:*` only; downstream plugin authors will flip this to `false` to publish. |
 | `type`                                 | `"module"`                                                                | The package is a native ESM module. CommonJS hosts must `import()` it dynamically.                                                             |
 | `sideEffects`                          | `false`                                                                   | Opts the package into bundler tree-shaking — the demo's `Header.tsx` is dead code in builds where the `'header.right'` slot isn't rendered.    |
@@ -167,25 +167,17 @@ The description is intentionally written in present-tense
 imperative-free English so it reads cleanly in all three surfaces. A
 downstream plugin author should follow the same convention.
 
-### `license` — the AGPL-3.0 obligation chain
+### `license` — Apache-2.0
 
 ```jsonc
-"license": "AGPL-3.0"
+"license": "Apache-2.0"
 ```
 
-The demo plugin inherits the project's AGPL-3.0 license. Because the
-demo is in-tree and ships as part of the workspace, it does not have a
-separate `LICENSE.md` file — the
-[root `LICENSE.md`](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md)
-governs it transitively.
+The demo plugin is released under the Apache License 2.0, like the rest of the project. Because the demo is in-tree and
+ships as part of the workspace, it does not have a separate `LICENSE.md` file; the
+[root `LICENSE.md`](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md) governs it.
 
-A third-party plugin author can pick any license they like for their
-own package, **but** linking against `@ever-works/plugin-sdk` (which
-is itself AGPL-3.0) brings the AGPL obligation chain into play
-whenever the resulting host app is distributed. The plugin author who
-needs a commercial license should reach out via the project's
-[license documentation](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md)
-before publishing.
+A third-party plugin author can pick any license for their own package, including a closed-source one.
 
 ### `private` — never published, never resolvable from a registry
 
