@@ -2,7 +2,7 @@
 	"name": "@ever-works/web",
 	"version": "0.1.0",
 	"description": "Ever Works Directory Web Template",
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"homepage": "https://ever.works",
 	"repository": {
 		"type": "git",

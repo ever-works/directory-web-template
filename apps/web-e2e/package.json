@@ -2,7 +2,7 @@
 	"name": "@ever-works/web-e2e",
 	"version": "0.0.0",
 	"private": true,
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"scripts": {
 		"test:e2e": "playwright test",
 		"test:e2e:hosted": "playwright test --config=playwright.hosted-search.config.ts",

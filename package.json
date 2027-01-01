@@ -2,7 +2,7 @@
 	"name": "ever-works-monorepo",
 	"version": "0.1.0",
 	"private": true,
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"packageManager": "pnpm@10.31.0",
 	"engines": {
 		"node": ">=24.11.0"
