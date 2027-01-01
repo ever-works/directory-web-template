@@ -43,9 +43,9 @@ export function releaseDataset(manifest: PublicManifest, mcpEnabled = true) {
 				llms_full: origin + '/llms-full.txt',
 				sitemap: '',
 				mcp: mcpEnabled ? origin + '/mcp' : null,
-				a2a: null,
-				agent_card: null,
-				search: null
+				a2a: mcpEnabled ? origin + '/a2a' : null,
+				agent_card: mcpEnabled ? origin + '/.well-known/agent-card.json' : null,
+				search: mcpEnabled ? origin + '/.well-known/search?q={query}' : null
 			}
 		},
 		categories: [],

@@ -300,3 +300,84 @@ describe('A2A JSON-RPC endpoint', () => {
 		assert.ok(options.headers.get('access-control-allow-headers')?.includes('A2A-Version'));
 	});
 });
+
+describe('hosted A2A releases', () => {
+	const local = fixtureDataset();
+	const site = local.info.url;
+	const release = '11111111-1111-4111-8111-111111111111';
+	const empty = {
+		...local,
+		items: [],
+		info: { ...local.info, work_si_release: release },
+		getItem: () => Promise.resolve(null)
+	};
+	const call = (body: object, read: () => Promise<typeof local>) => {
+		const request = new Request(site + '/a2a', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		return handleA2aRequest(request, read);
+	};
+	for (const method of ['SendMessage', 'message/send']) {
+		const message = (data: object, textOnly = false) => ({
+			jsonrpc: '2.0',
+			id: 1,
+			method,
+			params: {
+				message: { parts: [method === 'SendMessage' ? { data } : { kind: 'data', data }] },
+				configuration: textOnly ? { acceptedOutputModes: ['text/plain'] } : {}
+			}
+		});
+		it(method + ' identifies the publication in help, missing and empty results', async () => {
+			const read = () => Promise.resolve(empty);
+			for (const data of [
+				{},
+				{ skill: 'get_item' },
+				{ slug: 'missing' },
+				{ skill: 'list_items' },
+				{ query: 'nothing' }
+			]) {
+				const response = await call(message(data), read);
+				assert.equal(response.headers.get('cache-control'), 'no-store');
+				const { result } = await response.json();
+				const { parts } = method === 'SendMessage' ? result.message : result;
+				assert.equal(
+					parts[0].text.split('\n').filter((line: string) => line === 'work_si_release: ' + release).length,
+					1
+				);
+				assert.equal(parts[1].data.work_si_release, release);
+				assert.doesNotMatch(JSON.stringify(parts), /\/data\/|\.md\b/);
+			}
+			const { result } = await (await call(message({ skill: 'list_items' }, true), read)).json();
+			const { parts } = method === 'SendMessage' ? result.message : result;
+			assert.equal(parts.length, 1);
+			assert.ok(parts[0].text.includes('work_si_release: ' + release));
+			const ordinary = await call(message({ skill: 'list_items' }), () => Promise.resolve(local));
+			assert.doesNotMatch(await ordinary.text(), /work_si_release/);
+		});
+	}
+
+	it('does not disclose provider failures or cache empty responses', async (t) => {
+		const log = t.mock.method(console, 'error', () => undefined);
+		try {
+			const read = () => Promise.reject(new Error('synthetic-provider-path'));
+			const response = await call(sendV1([{ text: 'lookup' }]), read);
+			const body = await response.json();
+			assert.equal(body.error.code, -32603);
+			assert.doesNotMatch(JSON.stringify(body), /synthetic-provider-path|work_si_release/);
+			assert.deepEqual(
+				log.mock.calls.map((call) => call.arguments),
+				[['[a2a] Directory data unavailable']]
+			);
+			const notification = await call({ jsonrpc: '2.0', method: 'SendMessage' }, read);
+			assert.equal(notification.status, 202);
+			assert.equal(notification.headers.get('cache-control'), 'no-store');
+			const preflight = await handleA2aRequest(new Request(site + '/a2a', { method: 'OPTIONS' }), read);
+			assert.equal(preflight.status, 204);
+			assert.equal(preflight.headers.get('cache-control'), 'no-store');
+		} finally {
+			log.mock.restore();
+		}
+	});
+});

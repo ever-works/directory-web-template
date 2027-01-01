@@ -357,6 +357,8 @@ The service must support anonymous CORS for that exact directory origin. It retu
 
 ### Deploy and test a hosted directory
 
+A citation can include a `span` with `field` set to `description` and integer `start` and `end` offsets. The range includes `start` and excludes `end`, measured in UTF-16 code units. It identifies relevant context and can cover the entire approved description. Invalid ranges block the answer. Older services can omit this field.
+
 Use HTTPS for both origins. Literal loopback origins are supported for local tests. The browser sends the service only a question, locale and optional continuation cursor. Hosted chat shows a numbered list of links to local item pages. The preview uses only the approved title and description. The directory can continue to serve its ordinary public pages and search during a chat outage.
 
 Server routes read the manifest with the configured directory origin. They never derive the service address from a request, item, chat message or YAML field. `/llms.txt`, `/llms-full.txt`, `/.well-known/mcp.json` and `/mcp` observe the public release without using the local catalog cache. The short summary lists approved links. The longer summary includes their public descriptions. The read-only tools include `work_si_release` in structured results. Keep private records out of local site content. Bypass CDN caching on these routes and purge older summaries when changing modes.

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { directoryOrigin, hostedProject, verifyHostedSearch } from '../../helpers/hosted-agent-search';
 
 /**
  * Agent Access Contract v1 (Spec 062): the JSON Read API under `/data/`, the
@@ -224,4 +225,10 @@ test.describe('Agent access: agent search (/.well-known/search)', () => {
 		expect(html).toContain('name="agent:instructions"');
 		expect(html).toMatch(/<meta name="agent:documentation" content="https?:\/\/[^"]+\/llms\.txt"/);
 	});
+});
+
+test('hosted search follows the approved release across rotation and withdrawal', async ({ request }, testInfo) => {
+	test.skip(testInfo.project.name !== hostedProject, 'Run with playwright.hosted-search.config.ts');
+	expect(testInfo.project.use.baseURL).toBe(directoryOrigin);
+	await verifyHostedSearch(request);
 });

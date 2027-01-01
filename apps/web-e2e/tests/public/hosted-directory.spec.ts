@@ -9,7 +9,7 @@ test('hosted releases bind local citations and retire old cursors', async ({ pag
 		slug: 'clockify',
 		title: 'Clockify',
 		path: '/item/clockify',
-		digest: 'c'.repeat(64),
+		digest: '28a6cebf69281ee299980dff4f3855fe848e22bd1d711b75993ba7a40841428c',
 		description: 'Track hours across projects and review team timesheets.'
 	};
 	const requests: unknown[] = [];
@@ -93,4 +93,22 @@ test('hosted releases bind local citations and retire old cursors', async ({ pag
 	await expect(citation).toHaveCount(0);
 	await expect(page.getByText('The directory has been updated.')).toHaveCount(0);
 	expect(requests).toHaveLength(2);
+
+	revoked = false;
+	release = first;
+	await ask('Check project hours');
+	await expect(citation).toHaveText('Clockify');
+	// ChatMemory survives surface changes. Fresh history stays visible, retired answers must not return.
+	await canvas.locator('a[href$="/chat"]').first().click();
+	const chat = page.getByTestId('chat-page');
+	await expect(chat.getByText('Try Clockify to record time by project and review team timesheets.')).toBeVisible();
+	release = 'b6f3a5a9-4269-40d3-bc42-715b2cfd115f';
+	await chat.locator('a[href$="/chat/canvas"]').first().click();
+	await expect(canvas.locator('textarea')).toBeVisible();
+	await expect(citation).toHaveCount(0);
+	await expect(page.getByText('Try Clockify to record time by project and review team timesheets.')).toHaveCount(0);
+	expect(requests).toHaveLength(3);
+	await ask('Check again');
+	await expect(page.getByText('The directory has been updated.')).toBeVisible();
+	expect(requests.at(-1)).toEqual({ question: 'Check again', locale: 'en' });
 });

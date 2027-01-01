@@ -1,6 +1,6 @@
 'use client';
 
-import type { PublicPins } from '@ever-works/plugin-ai-chat/release';
+import { fetchManifest, readHostedReply, type PublicPins } from '@ever-works/plugin-ai-chat/release';
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useChatMemory } from './ChatMemory';
@@ -31,6 +31,7 @@ export interface AiChatProviderProps {
 	isAuthenticated: boolean;
 	conversationId?: string;
 	sessionKey?: string;
+	historySurface?: string;
 	request?: ChatRequest;
 	children: ReactNode;
 }
@@ -57,6 +58,7 @@ export function AiChatProvider({
 	isAuthenticated,
 	conversationId,
 	sessionKey,
+	historySurface,
 	request,
 	children
 }: AiChatProviderProps) {
@@ -118,7 +120,61 @@ export function AiChatProvider({
 		[scenario, locale, isAuthenticated, chat, draft, request, pins, session.resetPreview]
 	);
 
-	return <AiChatContext.Provider value={value}>{children}</AiChatContext.Provider>;
+	return (
+		<AiChatContext.Provider value={value}>
+			{pins && historySurface ? (
+				<HostedHistory key={historySurface} pins={pins}>
+					{children}
+				</HostedHistory>
+			) : (
+				children
+			)}
+		</AiChatContext.Provider>
+	);
+}
+
+const HistoryReady = createContext(true);
+
+// Keep the panel's heading and close controls available while its contents are being checked.
+export function CurrentHistory({ children, fallback = null }: { children: ReactNode; fallback?: ReactNode }) {
+	return useContext(HistoryReady) ? children : fallback;
+}
+
+// The transport outlives the dialog, rail and page. Validate its existing answers before showing them again.
+function HostedHistory({ pins, children }: { pins: PublicPins; children: ReactNode }) {
+	const { chat, resetPreview } = useAiChat();
+	const [history] = useState(() =>
+		chat.messages.flatMap((message) =>
+			message.parts.flatMap((part) => {
+				if (part.type !== 'data-visitor') return [];
+				const data = part.data;
+				if (!data || typeof data !== 'object' || !('release' in data) || typeof data.release !== 'string')
+					return [];
+				return [{ ...data, work_si_release: data.release }];
+			})
+		)
+	);
+	const [ready, setReady] = useState(history.length === 0);
+	const { service, origin } = pins;
+
+	useEffect(() => {
+		const expected = history[0]?.work_si_release;
+		if (!expected) return;
+		const controller = new AbortController();
+		void fetchManifest({ service, origin }, controller.signal)
+			.then((manifest) => {
+				for (const reply of history) readHostedReply(reply, manifest);
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) resetPreview?.(expected);
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setReady(true);
+			});
+		return () => controller.abort();
+	}, [history, origin, service, resetPreview]);
+
+	return <HistoryReady.Provider value={ready}>{children}</HistoryReady.Provider>;
 }
 
 export function useAiChat(): AiChatContextValue {
