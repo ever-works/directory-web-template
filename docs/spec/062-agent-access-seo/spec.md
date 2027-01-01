@@ -75,6 +75,8 @@ shapes, tools and wire behaviour, except the date ordering and empty-slug matchi
   `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` (unknown: latest); notifications and client
   responses 202; `ping`; `tools/list`; `tools/call`; `resources/list` / `prompts/list` empty; unknown
   method -32601; batch -32600; invalid JSON -32700.
+  Dataset failures return a generic JSON-RPC `-32603`. Log one fixed message for operational
+  monitoring. Exclude request data, upstream details, file paths and exception objects.
 - **R3 Tools.** `get_directory_info`, `search_items {query, category?, tag?, limit 1-50 = 10}`,
   `list_items {category?, tag?, featured?, sort?, offset?, limit 1-100 = 25}`, `get_item {slug}`,
   `list_categories`, `list_tags {limit?}`. Result `{ content: [{type: 'text', text: JSON}],
@@ -167,5 +169,12 @@ Q-062a–f in [`docs/questions.md`](../../questions.md#spec-062--agent-access-an
 ## Optional hosted public releases
 
 A publisher can bind anonymous answers, source links, item previews, agent tools and directory summaries to one approved publication. Only the operator's two origin settings enable hosted discovery. A visitor sends a question explicitly. Show plain-text local source links beside the answer, even outside the canvas. A changed or unavailable release clears stale turns, previews and continuation state. A missing, foreign or mismatched claim blocks the hosted answer. A valid abstention may have no sources. Directory browsing and ordinary search remain usable during an outage.
+
+The hosted Read API and API catalog must identify the same publication as agent search. Each
+successful Read API response includes `X-Work-SI-Release`, exposed to cross-origin callers.
+An approved empty release also names the release on a missing item. Read the current manifest
+once per valid request. If the origin settings are incomplete or the publication is withdrawn,
+return 503 with a generic error. Use `Cache-Control: no-store` for all hosted outcomes, including
+404. Never consult the local catalog after a hosted failure.
 
 An unconfigured installation keeps its existing directory content, custom chat and discovery routes. Test wrong origins, forged paths and digests, withdrawal during an answer, stale cursors, public tool parity, desktop and narrow screens.

@@ -10,7 +10,7 @@ import type { AuthenticatedScenario } from '@ever-works/plugin-ai-chat';
 import { Link, usePathname } from '@/i18n/navigation';
 import { cn } from '@/lib/utils';
 import { ToggleGroup } from '@/components/ui/toggle-group';
-import { AiChatProvider } from './ChatProvider';
+import { AiChatProvider, CurrentHistory } from './ChatProvider';
 import { ChatInput } from './ChatInput';
 import { ChatMessages } from './ChatMessages';
 import { ChatCanvas } from './ChatCanvas';
@@ -89,10 +89,18 @@ export function ChatPanel({
 					</button>
 				)}
 			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto">
-				<ChatMessages />
-			</div>
-			<ChatInput focusOnMount={mode === 'dialog'} />
+			<CurrentHistory
+				fallback={
+					<div role="status" aria-busy="true">
+						{t('TYPING')}
+					</div>
+				}
+			>
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					<ChatMessages />
+				</div>
+				<ChatInput focusOnMount={mode === 'dialog'} />
+			</CurrentHistory>
 		</div>
 	);
 
@@ -105,6 +113,7 @@ export function ChatPanel({
 			isAuthenticated={isAuthenticated}
 			conversationId={conversationId}
 			sessionKey={sessionKey}
+			historySurface={isOpen ? mode : ''}
 			request={request}
 		>
 			{isOpen && mode === 'dialog' && (
@@ -187,7 +196,9 @@ export function ChatPanel({
 									!preview && 'hidden md:block'
 								)}
 							>
-								<ChatCanvas onPreview={setPreview}>{children}</ChatCanvas>
+								<CurrentHistory>
+									<ChatCanvas onPreview={setPreview}>{children}</ChatCanvas>
+								</CurrentHistory>
 							</div>
 						)}
 					</div>

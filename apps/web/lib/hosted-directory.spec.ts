@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { createVisitorTransport } from '@ever-works/plugin-ai-chat/visitor';
 import { handleMcpRequest } from './agent-access/mcp';
-import { askHosted, readManifest, readHostedReply, releaseSettings } from '@ever-works/plugin-ai-chat/release';
+import {
+	askHosted,
+	fetchManifest,
+	readManifest,
+	readHostedReply,
+	releaseSettings
+} from '@ever-works/plugin-ai-chat/release';
 import { releaseDataset, hostedSummary, releaseText } from '@ever-works/plugin-ai-chat/discovery';
 
 const service = 'https://service.example';
@@ -13,14 +20,85 @@ const record = {
 	title: 'Calendar',
 	description: 'Plan a week.',
 	path: '/item/calendar',
-	digest: 'c'.repeat(64)
+	digest: 'e22b4d72eba5ab18be8c580a8f6b72cc54c7633b5cf592816c4769bdb5db77fd'
 };
 const manifest = { origin, work_si_release: '07fa2e34-a3a1-4f89-875e-4e8f22984309', sources: [record] };
 const other = { ...manifest, work_si_release: 'b6f3a5a9-4269-40d3-bc42-715b2cfd115f' };
 const claim = { source: record.slug, path: record.path, digest: record.digest };
 const reply = { answer: 'Try Calendar.', work_si_release: manifest.work_si_release, claims: [claim], cursor: 'next' };
 
+function withDigest(row: typeof record) {
+	const { slug, title, description } = row;
+	const digest = createHash('sha256').update(JSON.stringify({ slug, title, description })).digest('hex');
+	return { ...row, digest };
+}
+
 describe('public release boundaries', () => {
+	it('refuses the whole release when a later row has a mismatched public digest', async () => {
+		const original = globalThis.fetch;
+		const second = {
+			slug: 'next',
+			title: 'Calendar',
+			description: 'Plan 🌍 now.',
+			path: '/item/next',
+			digest: 'de6a435f87fa81082748cb8b20d37d43e440ba380a8bc426632740d9dae20325'
+		};
+		try {
+			const serve = (row: typeof second) => {
+				globalThis.fetch = async () => Response.json({ ...manifest, sources: [record, row] });
+			};
+			serve(second);
+			assert.deepEqual((await fetchManifest(pins)).sources, [record, second]);
+			for (const change of [{ title: 'Old' }, { description: 'Old' }, { slug: 'old', path: '/item/old' }]) {
+				serve({ ...second, ...change });
+				await assert.rejects(fetchManifest(pins), /digest/);
+			}
+		} finally {
+			globalThis.fetch = original;
+		}
+	});
+
+	it('keeps bounded public description spans across JSON round trips and accepts older claims', () => {
+		const source = withDigest({ ...record, description: 'Plan 🌍 now.' });
+		const cited = { ...claim, digest: source.digest };
+		const published = { ...manifest, sources: [source] };
+		const span = { field: 'description', start: 5, end: 7 };
+		const quoted = { ...reply, claims: [{ ...cited, span: { ...span, metadata: 'ignored' } }] };
+		const result = readHostedReply(quoted, published);
+		assert.deepEqual(result.claims, [{ ...cited, span }]);
+		assert.deepEqual(readHostedReply(JSON.parse(JSON.stringify(result)), published).claims, result.claims);
+		assert.deepEqual(readHostedReply({ ...reply, claims: [cited] }, published).claims, [cited]);
+		const entire = { field: 'description', start: 0, end: source.description.length };
+		const whole = { ...reply, claims: [{ ...cited, span: entire }] };
+		assert.deepEqual(readHostedReply(whole, published).claims, whole.claims);
+	});
+
+	it('rejects invalid offsets on any cited row, including a split UTF-16 pair', () => {
+		const row = withDigest({ ...record, slug: 'next', path: '/item/next', description: '🌍x' });
+		const published = { ...manifest, sources: [record, row] };
+		const cited = { source: row.slug, path: row.path, digest: row.digest };
+		const valid = { field: 'description', start: 0, end: 2 };
+		for (const span of [
+			null,
+			[],
+			{},
+			{ ...valid, field: 'title' },
+			{ ...valid, start: -1 },
+			{ ...valid, start: 1 },
+			{ ...valid, end: 1 },
+			{ ...valid, start: 2 },
+			{ ...valid, start: 3 },
+			{ ...valid, end: 4 },
+			{ ...valid, end: 2.5 },
+			{ ...valid, start: '0' }
+		]) {
+			const invalid = { ...reply, claims: [claim, { ...cited, span }] };
+			assert.throws(() => readHostedReply(invalid, published), /span/);
+		}
+		const selected = [{ ...cited, span: valid }, claim];
+		assert.deepEqual(readHostedReply({ ...reply, claims: selected }, published).claims, selected);
+	});
+
 	it('requires independently pinned origins and rejects duplicates and unsafe paths', () => {
 		assert.equal(releaseSettings(), undefined);
 		assert.deepEqual(releaseSettings(service, origin), pins);
@@ -78,6 +156,40 @@ describe('public release boundaries', () => {
 		assert.throws(() => readHostedReply(answer, other));
 		for (const bad of [{ source: 'other' }, { digest: '0'.repeat(64) }, { path: '//outside.example' }]) {
 			assert.throws(() => readHostedReply({ ...reply, claims: [{ ...claim, ...bad }] }, manifest));
+		}
+	});
+
+	it('passes only the verified citation fields to the visitor stream', async () => {
+		const previous = globalThis.fetch;
+		const span = { field: 'description', start: 0, end: 4 };
+		const quoted = { ...reply, claims: [{ ...claim, span, internal: 'omitted' }] };
+		const transport = createVisitorTransport(service + '/api/work-si/ask', 'en', pins);
+		try {
+			globalThis.fetch = async (_url, init) => Response.json(init?.method === 'POST' ? quoted : manifest);
+			const stream = await transport.sendMessages({
+				chatId: 'visitor',
+				trigger: 'submit-message',
+				messageId: undefined,
+				abortSignal: undefined,
+				messages: [{ role: 'user', id: 'question', parts: [{ type: 'text', text: 'Calendar?' }] }]
+			});
+			const reader = stream.getReader();
+			assert.equal((await reader.read()).value?.type, 'start');
+			const part = (await reader.read()).value;
+			assert.deepEqual(part, {
+				type: 'data-visitor',
+				data: {
+					answer: reply.answer,
+					canvas: undefined,
+					sources: [{ slug: record.slug, title: record.title }],
+					claims: [{ ...claim, span }],
+					release: manifest.work_si_release
+				}
+			});
+			assert.equal((await reader.read()).value?.type, 'finish');
+			assert.equal((await reader.read()).done, true);
+		} finally {
+			globalThis.fetch = previous;
 		}
 	});
 
@@ -158,6 +270,11 @@ describe('public release boundaries', () => {
 		assert.equal(dataset.info.endpoints.items, origin + '/data/items.json');
 		assert.equal(dataset.info.endpoints.item, origin + '/data/items/{slug}.json');
 		assert.equal(dataset.info.endpoints.openapi, origin + '/data/openapi.json');
+		assert.equal(dataset.info.endpoints.search, origin + '/.well-known/search?q={query}');
+		assert.equal(dataset.info.endpoints.agent_card, origin + '/.well-known/agent-card.json');
+		assert.equal(dataset.info.endpoints.a2a, origin + '/a2a');
+		const disabled = releaseDataset(safe, false).info.endpoints;
+		for (const key of ['mcp', 'search', 'agent_card', 'a2a'] as const) assert.equal(disabled[key], null);
 		assert.equal(dataset.info.endpoints.categories, origin + '/data/categories.json');
 		assert.equal(dataset.info.endpoints.tags, origin + '/data/tags.json');
 		assert.equal(dataset.info.work_si_release, manifest.work_si_release);

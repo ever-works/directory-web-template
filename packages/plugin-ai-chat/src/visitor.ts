@@ -106,7 +106,11 @@ export function createVisitorTransport(
 					controller.enqueue({ type: 'start' });
 					controller.enqueue({
 						type: 'data-visitor',
-						data: { answer, canvas, ...(hosted && { sources: hosted.sources, release }) }
+						data: {
+							answer,
+							canvas,
+							...(hosted && { sources: hosted.sources, claims: hosted.claims, release })
+						}
 					});
 					controller.enqueue({ type: 'finish' });
 					controller.close();

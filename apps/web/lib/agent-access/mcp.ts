@@ -424,9 +424,9 @@ export async function handleMcpRequest(request: Request, loadDataset: () => Prom
 			default:
 				return rpcError(id, JSON_RPC_ERRORS.METHOD_NOT_FOUND, `Method not found: ${rpc.method}`);
 		}
-	} catch (error) {
-		// The detail stays in the server log: it can name filesystem paths.
-		console.error('[mcp] request failed:', error);
+	} catch {
+		// Loader exceptions can include internal URLs and file paths.
+		console.error('[mcp] Directory data unavailable');
 		return rpcError(id, JSON_RPC_ERRORS.INTERNAL_ERROR, 'Internal error while reading the directory data');
 	}
 }

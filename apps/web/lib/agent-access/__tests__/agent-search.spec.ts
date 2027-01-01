@@ -158,3 +158,98 @@ describe('llms.txt lists the agent search and the A2A agent', () => {
 		assert.ok(!plain.includes('/.well-known/search'));
 	});
 });
+
+describe('hosted agent search', () => {
+	const local = fixtureDataset();
+	const url = 'https://tools.example.com' + '/.well-known/search';
+	const endpoint = (q = 'toggl', method = 'GET') => new Request(url + '?q=' + q, { method });
+	const first = '00000000-0000-4000-8000-000000000001';
+	const next = '00000000-0000-4000-8000-000000000002';
+	const release = (id: string) => ({
+		...local,
+		info: { ...local.info, work_si_release: id },
+		items: local.items.map((row) => ({ ...row, description: 'Public [text](https://other.example) <em>' }))
+	});
+	const request = (req: Request, loadDataset: () => Promise<typeof local>, hosted = true) =>
+		handleAgentSearchRequest(req, loadDataset, hosted);
+
+	it('identifies each release and omits independently published details', async () => {
+		let current = first;
+		const loadDataset = () => Promise.resolve(release(current));
+		const res = await request(endpoint(), loadDataset);
+		assert.equal(res.status, 200);
+		assert.equal(res.headers.get('cache-control'), 'no-store');
+		assert.equal(res.headers.get('x-work-si-release'), first);
+		assert.equal(res.headers.get('access-control-expose-headers'), 'X-Work-SI-Release');
+		const text = await res.text();
+		assert.ok(text.includes('work_si_release: ' + first));
+		assert.ok(text.includes('[Toggl](' + 'https://tools.example.com' + '/items/toggl)'));
+		assert.ok(text.includes('Public \\[text\\]\\(https://other.example\\) \\<em\\>'));
+		assert.doesNotMatch(text, /Website:|Details:|Categories:|\.md\b|\/data\/|llms\.txt/);
+
+		current = next;
+		const head = await request(endpoint('toggl', 'HEAD'), loadDataset);
+		assert.equal(head.status, 200);
+		assert.equal(head.headers.get('cache-control'), 'no-store');
+		assert.equal(head.headers.get('x-work-si-release'), next);
+		assert.equal(await head.text(), '');
+		const empty = await request(endpoint('-'), loadDataset, false);
+		assert.equal(empty.status, 200);
+		assert.equal(empty.headers.get('cache-control'), 'no-store');
+		assert.equal(empty.headers.get('x-work-si-release'), next);
+		const body = await empty.text();
+		assert.ok(body.includes('work_si_release: ' + next));
+		assert.ok(body.includes('No tools in '));
+		assert.doesNotMatch(body, /\/data\/|## 1\./);
+	});
+
+	it('never caches early returns or reads a dataset for them', async () => {
+		let calls = 0;
+		const loadDataset = () => {
+			calls++;
+			return Promise.resolve(release(first));
+		};
+		for (const [method, status] of [
+			['GET', 400],
+			['HEAD', 400],
+			['POST', 405],
+			['OPTIONS', 204]
+		] as const) {
+			const response = await request(endpoint('', method), loadDataset);
+			assert.equal(response.status, status);
+			assert.equal(response.headers.get('cache-control'), 'no-store');
+			assert.equal(response.headers.get('x-work-si-release'), null);
+		}
+		assert.equal(calls, 0);
+	});
+
+	it('refuses unavailable releases and local fallback without emitting provider details', async (t) => {
+		const log = t.mock.method(console, 'error', () => undefined);
+		try {
+			const offline = () => Promise.reject(new Error('synthetic-provider-path'));
+			for (const loadDataset of [offline, () => Promise.resolve(local)]) {
+				const res = await request(endpoint(), loadDataset);
+				assert.equal(res.status, 503);
+				assert.equal(res.headers.get('cache-control'), 'no-store');
+				assert.equal(res.headers.get('x-work-si-release'), null);
+				assert.doesNotMatch(await res.text(), /synthetic-provider-path|Toggl/);
+			}
+			const head = await request(endpoint('toggl', 'HEAD'), offline);
+			assert.equal(head.status, 503);
+			assert.equal(head.headers.get('cache-control'), 'no-store');
+			assert.equal(await head.text(), '');
+			assert.equal((await request(endpoint(), offline, false)).status, 500);
+			assert.deepEqual(
+				log.mock.calls.map((call) => call.arguments),
+				[
+					['[agent-search] Hosted publication unavailable'],
+					['[agent-search] Hosted publication unavailable'],
+					['[agent-search] Hosted publication unavailable'],
+					['[agent-search] Local catalog unavailable']
+				]
+			);
+		} finally {
+			log.mock.restore();
+		}
+	});
+});
