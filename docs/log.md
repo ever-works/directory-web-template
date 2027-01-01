@@ -7,6 +7,10 @@ sidebar_position: 99
 
 # Documentation & Specs Change Log
 
+## 2027-01-01
+
+- Follow-up to #1358 for [spec-023](https://github.com/ever-works/directory-web-template/tree/develop/docs/spec/023-ai-chat) and [spec-069](https://github.com/ever-works/directory-web-template/tree/develop/docs/spec/069-agent-card-and-agent-search). `apps/web-e2e` has a hosted search command and checks manifest access. `apps/web` documents exact slug lookup and the unavailable response, and its span fixtures use the published content digests (#1359).
+
 ## 2026-12-21
 
 - [spec-023](https://github.com/ever-works/directory-web-template/blob/develop/docs/spec/023-ai-chat/spec.md) `packages/plugin-ai-chat/src/release.ts` validates optional citation offsets against the approved description in hosted replies. Earlier replies can omit offsets (#1354).

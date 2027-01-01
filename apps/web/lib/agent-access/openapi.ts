@@ -335,7 +335,10 @@ export function buildOpenApiDocument(info: DirectoryInfo): Record<string, unknow
 						description: 'Missing `q`.',
 						content: { 'text/markdown': { schema: { type: 'string' } } }
 					},
-					'503': { description: 'Hosted release unavailable.' }
+					'503': {
+						description: 'Hosted release unavailable.',
+						content: { 'text/markdown': { schema: { type: 'string' } } }
+					}
 				}
 			}
 		};

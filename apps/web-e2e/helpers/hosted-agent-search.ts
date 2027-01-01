@@ -49,6 +49,26 @@ async function checkReadApi(request: APIRequestContext, release: string) {
 	}
 }
 
+async function checkHostedItem(request: APIRequestContext) {
+	async function send(data: Record<string, string>) {
+		const response = await request.post('/a2a', {
+			data: {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'SendMessage',
+				params: { message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ data }] } }
+			}
+		});
+		noStore(response, 200);
+		const { result } = await response.json();
+		return result.message.parts;
+	}
+	const help = await send({ skill: 'get_item' });
+	expect(help[0].text).toContain('`{"slug": "example-slug"}`');
+	const found = await send({ slug: item.slug });
+	expect(found[1].data).toMatchObject({ slug: item.slug, name: item.title, work_si_release: first });
+}
+
 async function checkDiscovery(request: APIRequestContext) {
 	const directory = await request.get('/data/directory.json');
 	noStore(directory, 200);
@@ -78,7 +98,9 @@ async function checkDiscovery(request: APIRequestContext) {
 /** Exercise the real Next routes. Only the operator's public manifest service is simulated. */
 export async function verifyHostedSearch(request: APIRequestContext) {
 	let release: string | null = first;
+	let manifestHits = 0;
 	const server = createServer((req, res) => {
+		if (req.url === '/api/work-si/manifest') manifestHits++;
 		const valid =
 			req.method === 'GET' &&
 			req.url === '/api/work-si/manifest' &&
@@ -103,7 +125,9 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 	try {
 		const query = '/.well-known/search?q=clock';
 		noStore(await request.get('/.well-known/search'), 400);
+		expect(manifestHits).toBe(0);
 		const published = await request.get(query);
+		expect(manifestHits).toBeGreaterThan(0);
 		noStore(published, 200);
 		expect(published.headers()['x-work-si-release']).toBe(first);
 		const text = await published.text();
@@ -111,6 +135,7 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 		expect(text).toContain(`[Public Clock](${directoryOrigin}/items/clock)`);
 		expect(text).not.toContain('/data/');
 		await checkDiscovery(request);
+		await checkHostedItem(request);
 		await checkReadApi(request, first);
 
 		release = second;
@@ -138,6 +163,10 @@ export async function verifyHostedSearch(request: APIRequestContext) {
 			noStore(withdrawn, 503);
 			expect(withdrawn.headers()['x-work-si-release']).toBeUndefined();
 			expect(await withdrawn.text()).not.toContain('Public Clock');
+			if (path === query) {
+				expect(withdrawn.headers()['content-type']).toContain('text/markdown');
+				expect(await withdrawn.text()).toContain('# Error\n\nThe directory data could not be read.');
+			}
 		}
 	} finally {
 		const closed = once(server, 'close');

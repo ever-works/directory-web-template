@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { createVisitorTransport } from '@ever-works/plugin-ai-chat/visitor';
 import { handleMcpRequest } from './agent-access/mcp';
@@ -26,6 +27,12 @@ const other = { ...manifest, work_si_release: 'b6f3a5a9-4269-40d3-bc42-715b2cfd1
 const claim = { source: record.slug, path: record.path, digest: record.digest };
 const reply = { answer: 'Try Calendar.', work_si_release: manifest.work_si_release, claims: [claim], cursor: 'next' };
 
+function withDigest(row: typeof record) {
+	const { slug, title, description } = row;
+	const digest = createHash('sha256').update(JSON.stringify({ slug, title, description })).digest('hex');
+	return { ...row, digest };
+}
+
 describe('public release boundaries', () => {
 	it('refuses the whole release when a later row has a mismatched public digest', async () => {
 		const original = globalThis.fetch;
@@ -52,21 +59,22 @@ describe('public release boundaries', () => {
 	});
 
 	it('keeps bounded public description spans across JSON round trips and accepts older claims', () => {
-		const source = { ...record, description: 'Plan 🌍 now.' };
+		const source = withDigest({ ...record, description: 'Plan 🌍 now.' });
+		const cited = { ...claim, digest: source.digest };
 		const published = { ...manifest, sources: [source] };
 		const span = { field: 'description', start: 5, end: 7 };
-		const quoted = { ...reply, claims: [{ ...claim, span: { ...span, metadata: 'ignored' } }] };
+		const quoted = { ...reply, claims: [{ ...cited, span: { ...span, metadata: 'ignored' } }] };
 		const result = readHostedReply(quoted, published);
-		assert.deepEqual(result.claims, [{ ...claim, span }]);
+		assert.deepEqual(result.claims, [{ ...cited, span }]);
 		assert.deepEqual(readHostedReply(JSON.parse(JSON.stringify(result)), published).claims, result.claims);
-		assert.deepEqual(readHostedReply(reply, published).claims, [claim]);
+		assert.deepEqual(readHostedReply({ ...reply, claims: [cited] }, published).claims, [cited]);
 		const entire = { field: 'description', start: 0, end: source.description.length };
-		const whole = { ...reply, claims: [{ ...claim, span: entire }] };
+		const whole = { ...reply, claims: [{ ...cited, span: entire }] };
 		assert.deepEqual(readHostedReply(whole, published).claims, whole.claims);
 	});
 
 	it('rejects invalid offsets on any cited row, including a split UTF-16 pair', () => {
-		const row = { ...record, slug: 'next', path: '/item/next', description: '🌍x', digest: 'e'.repeat(64) };
+		const row = withDigest({ ...record, slug: 'next', path: '/item/next', description: '🌍x' });
 		const published = { ...manifest, sources: [record, row] };
 		const cited = { source: row.slug, path: row.path, digest: row.digest };
 		const valid = { field: 'description', start: 0, end: 2 };
