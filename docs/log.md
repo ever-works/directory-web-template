@@ -9,7 +9,7 @@ sidebar_position: 99
 
 ## 2027-01-02
 
-- The project moves to the Apache License 2.0. `LICENSE.md` holds the new text, `NOTICE` is new, and every `package.json`, the README and the docs name the new license. Versions released before 1 January 2027 keep the AGPL v3 (#1362).
+- The project moves to the Apache License 2.0. `LICENSE.md` holds the new text, `NOTICE` is new, and the README, the docs and every `package.json` with a license field name the new one. Versions released before 1 January 2027 keep the AGPL v3 (#1362).
 
 ## 2027-01-01
 
