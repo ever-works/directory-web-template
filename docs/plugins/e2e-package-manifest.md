@@ -281,7 +281,7 @@ workspace.
 | --- | --- |
 | `description` | The `name` field already conveys role (`web-e2e`); a description would be one more thing to drift on a directory rename. The host-app and library manifests carry descriptions because they appear in the npm registry; this private package never does. |
 | `homepage` / `repository` / `bugs` | Same rationale — these fields surface only on published packages. The repo-root [`workspace-root-manifest.md`](./workspace-root-manifest.md) is the single source of truth for repository metadata. |
-| `author` | Inherited from the workspace-wide `Apache-2.0` license; no per-package author. |
+| `author` | No author is declared for this private package. |
 | `keywords` | Same rationale as `description` — surfaces only in the registry. |
 | `engines` | Inherited from [`workspace-root-manifest.md`](./workspace-root-manifest.md)'s `engines.node: '>=24.11.0'`. Repeating here would risk drift. |
 | `packageManager` | Inherited from the workspace root; pnpm's Corepack lookup walks up to the first `packageManager` field it finds. |

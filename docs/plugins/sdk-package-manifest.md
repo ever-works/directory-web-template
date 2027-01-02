@@ -135,7 +135,8 @@ land in the same Spec Kit change that documents the new SDK contract.
 ```
 
 The plugin SDK is released under the Apache License 2.0, like the rest of the project. A plugin that links against the
-SDK may use any license its author chooses, including a closed-source one. The license field is here so that any tool
+SDK may use any license its author chooses, including a closed-source one. Whoever redistributes code of the SDK with
+it includes a copy of the Apache license and keeps its notices. The license field is here so that any tool
 that scans the workspace for license compatibility (`pnpm licenses ls`, `license-checker`, FOSSA, etc.) sees the correct
 license for the SDK and not a default `UNLICENSED` placeholder. See the
 [LICENSE.md](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md) file for the full text.
