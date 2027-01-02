@@ -18,7 +18,7 @@ Key facts from the project manifest:
 | Detail                  | Value                                                 |
 | ----------------------- | ----------------------------------------------------- |
 | **Package name**        | `directory-web-template` (monorepo root)              |
-| **License**             | AGPL-3.0                                              |
+| **License**             | Apache-2.0                                            |
 | **Node.js requirement** | >= 24.11.0                                            |
 | **Package manager**     | pnpm with Turborepo (lockfile: `pnpm-lock.yaml`)      |
 | **Framework**           | Next.js 16 with React 19                              |

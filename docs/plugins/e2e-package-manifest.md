@@ -72,7 +72,7 @@ deliberately omits a `dependencies` block.
 | `name` | `@ever-works/web-e2e` | The workspace identifier `pnpm --filter @ever-works/web-e2e` and Turborepo's `test:e2e` task resolve through. Must match the directory name's role (`apps/web-e2e/`) and the scope used by the rest of the workspace (`@ever-works/*`). |
 | `version` | `0.0.0` | Symbolic-only because `private: true` blocks publishing. Pinned to `0.0.0` to make the "this is not a versioned artefact" stance explicit; bumping is meaningless. |
 | `private` | `true` | Hard-blocks `pnpm publish` from accidentally pushing the e2e suite to the npm registry. Removing this field would let CI's `pnpm publish -r` walk the suite. |
-| `license` | `AGPL-3.0` | Inherits the workspace-wide license declared in [`workspace-root-manifest.md`](./workspace-root-manifest.md). Required by the AGPL-3.0 inheritance convention even on private members. |
+| `license` | `Apache-2.0` | Inherits the workspace-wide license declared in [`workspace-root-manifest.md`](./workspace-root-manifest.md). Required by the Apache-2.0 inheritance convention even on private members. |
 | `scripts.test:e2e` | `playwright test` | The canonical Playwright invocation. Turborepo's `test:e2e` task delegates here; `pnpm test:e2e` from the repo root runs this through the `--filter` shortcut. Reads `apps/web-e2e/playwright.config.ts` per [`playwright-config.md`](./playwright-config.md). |
 | `scripts.test:e2e:ui` | `playwright test --ui` | Opens Playwright's interactive UI mode for local-development authoring. Not invoked by CI; surfaces as a contributor convenience. |
 | `scripts.test:e2e:chromium` | `playwright test --project=chromium` | Runs only the Chromium project from `playwright.config.ts`. Used by the smoke-subset CI invocation and by contributors iterating on a flake bisect. |
@@ -92,7 +92,7 @@ deliberately omits a `dependencies` block.
 	"name": "@ever-works/web-e2e",
 	"version": "0.0.0",
 	"private": true,
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"scripts": {
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",
@@ -152,15 +152,12 @@ walk this package and surface a fresh `@ever-works/web-e2e@0.0.0`
 artefact on every release — exactly the wrong outcome for a
 test-only package.
 
-### Why `license: 'AGPL-3.0'`
+### Why `license: 'Apache-2.0'`
 
-Inherits the workspace's `AGPL-3.0` license declared in
-[`workspace-root-manifest.md`](./workspace-root-manifest.md). The
-SPDX identifier is the canonical form pnpm and editors rely on.
-The AGPL-3.0 inheritance convention requires every member of a
-copyleft-licensed workspace to either repeat the license at the
-member level or omit it (pnpm walks up to the parent on the
-omission); we repeat it for explicitness.
+Inherits the workspace's `Apache-2.0` license declared in
+[`workspace-root-manifest.md`](./workspace-root-manifest.md). The SPDX identifier is the canonical form pnpm and editors
+rely on. Every member of the workspace either repeats the license at the member level or omits it (pnpm walks up to the
+parent on the omission); we repeat it for explicitness.
 
 ### Why the five Playwright `scripts.*` entries
 
@@ -284,7 +281,7 @@ workspace.
 | --- | --- |
 | `description` | The `name` field already conveys role (`web-e2e`); a description would be one more thing to drift on a directory rename. The host-app and library manifests carry descriptions because they appear in the npm registry; this private package never does. |
 | `homepage` / `repository` / `bugs` | Same rationale — these fields surface only on published packages. The repo-root [`workspace-root-manifest.md`](./workspace-root-manifest.md) is the single source of truth for repository metadata. |
-| `author` | Inherited from the workspace-wide `AGPL-3.0` license; no per-package author. |
+| `author` | No author is declared for this private package. |
 | `keywords` | Same rationale as `description` — surfaces only in the registry. |
 | `engines` | Inherited from [`workspace-root-manifest.md`](./workspace-root-manifest.md)'s `engines.node: '>=24.11.0'`. Repeating here would risk drift. |
 | `packageManager` | Inherited from the workspace root; pnpm's Corepack lookup walks up to the first `packageManager` field it finds. |
@@ -318,7 +315,7 @@ workspace.
 | Drop the `name` field. | `pnpm install` errors at parse time: the workspace member becomes unaddressable, the `apps/*` glob in [`pnpm-workspace.md`](./pnpm-workspace.md) skips it, and `pnpm --filter @ever-works/web-e2e` resolves to nothing. |
 | Rename `name` to a non-`@ever-works/*` scope. | The workspace's CI `pnpm --filter "@ever-works/*"` glob silently skips the package, dropping e2e coverage from CI without surfacing a parse error. |
 | Drop `private: true`. | `pnpm publish -r` walks the package and pushes `@ever-works/web-e2e@0.0.0` to the npm registry on the next release. |
-| Drop the `license` field. | pnpm walks up to the workspace root for inheritance — works today but breaks the AGPL-3.0 declaration model the moment the workspace root's license drifts. |
+| Drop the `license` field. | pnpm walks up to the workspace root for inheritance — works today but breaks the Apache-2.0 declaration model the moment the workspace root's license drifts. |
 | Drop `scripts.test:e2e`. | Turborepo's `test:e2e` task fails with `Couldn't find script "test:e2e"`; CI breaks. |
 | Drop `scripts.lint`. | The workspace-wide `pnpm -r lint` walks this package and exits non-zero with `missing script "lint"`. CI breaks. |
 | Switch `scripts.lint` from a no-op echo to a real lint command without first wiring `eslint.config.mjs`. | `pnpm install` succeeds; `pnpm lint` fails with `Cannot find module 'eslint'` because the manifest does not declare ESLint as a dev-dep. |
@@ -342,7 +339,7 @@ workspace.
 | 2 | `"name": "@ever-works/web-e2e"` | Declares the workspace identifier. |
 | 3 | `"version": "0.0.0"` | Symbolic version. |
 | 4 | `"private": true` | Hard-blocks publishing. |
-| 5 | `"license": "AGPL-3.0"` | SPDX license identifier. |
+| 5 | `"license": "Apache-2.0"` | SPDX license identifier. |
 | 6 | `"scripts": {` | Opens the script map. |
 | 7 | `"test:e2e": "playwright test"` | Headless Playwright run, the canonical CI invocation. |
 | 8 | `"test:e2e:ui": "playwright test --ui"` | Interactive UI mode. |

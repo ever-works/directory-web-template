@@ -2,7 +2,7 @@
 	"name": "@ever-works/plugin-sdk",
 	"version": "0.1.0",
 	"description": "Plugin SDK for the Directory Web Template — interfaces, types, and the defineDirectoryPlugin factory.",
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"private": true,
 	"type": "module",
 	"sideEffects": false,

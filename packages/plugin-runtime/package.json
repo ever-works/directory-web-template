@@ -2,7 +2,7 @@
 	"name": "@ever-works/plugin-runtime",
 	"version": "0.1.0",
 	"description": "Plugin runtime for the Directory Web Template — registry, config loader, and React SlotHost.",
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"private": true,
 	"type": "module",
 	"sideEffects": false,

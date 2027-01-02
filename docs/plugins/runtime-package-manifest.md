@@ -64,7 +64,7 @@ surface is changed.
 | `name`                                 | `@ever-works/plugin-runtime`                                                                     | The scoped name host apps put in `dependencies`. The scope locks the package to the workspace.                                                       |
 | `version`                              | `0.1.0`                                                                                          | The current runtime version. Pinned in lock-step with `@ever-works/plugin-sdk` so the registry / loader / `<SlotHost />` always agree on shape.      |
 | `description`                          | `"Plugin runtime for the Directory Web Template — registry, config loader, and React SlotHost."` | One-line human-readable summary; surfaces in `pnpm list` and any package-graph tool.                                                                 |
-| `license`                              | `AGPL-3.0`                                                                                       | The project's license. Plugins linking against the runtime via the host inherit AGPL obligations when distributed.                                   |
+| `license`                              | `Apache-2.0`                                                                                     | The project's license. Plugins linking against the runtime via the host choose their own license.                                                    |
 | `private`                              | `true`                                                                                           | Blocks accidental `pnpm publish`. The runtime is consumed via `workspace:*` only.                                                                    |
 | `type`                                 | `"module"`                                                                                       | The package is a native ESM module. CommonJS hosts must `import()` it dynamically.                                                                   |
 | `sideEffects`                          | `false`                                                                                          | Opts the package into bundler tree-shaking — critical for keeping `<SlotHost />` out of server bundles that only need `PluginRegistry`.              |
@@ -161,22 +161,17 @@ is **not** load-bearing — removing it would not break any
 consumer — but it costs nothing to keep up to date and aids
 discoverability.
 
-### `license` — the AGPL-3.0 obligation chain
+### `license` — Apache-2.0
 
 ```jsonc
-"license": "AGPL-3.0"
+"license": "Apache-2.0"
 ```
 
-The runtime inherits the project's AGPL-3.0 license. Plugins that
-link against the runtime via the host (the host imports both the
-runtime and every plugin and is itself AGPL) inherit the AGPL
-obligations under the network-use clause. A host author who needs a
-commercial license should reach out via the project's
-[license documentation](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md)
-before deploying a third-party fork. The license field is here so
-that any tool that scans the workspace for license compatibility
-(`pnpm licenses ls`, `license-checker`, FOSSA, etc.) sees the correct
-license for the runtime and not a default `UNLICENSED` placeholder.
+The runtime is released under the Apache License 2.0, like the rest of the project. Plugins that load through the
+runtime, and host apps that embed it, may use any license their authors choose, including a closed-source one. The
+license field is here so that any tool that scans the workspace for license compatibility (`pnpm licenses ls`,
+`license-checker`, FOSSA, etc.) sees the correct license for the runtime and not a default `UNLICENSED` placeholder.
+See the [LICENSE.md](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md) file for the full text.
 
 ### `private` — never published, never resolvable from a registry
 

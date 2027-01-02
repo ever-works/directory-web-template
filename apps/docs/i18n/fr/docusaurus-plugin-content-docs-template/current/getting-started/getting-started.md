@@ -18,7 +18,7 @@ Informations clés du manifeste du projet :
 | Détail                     | Valeur                                                      |
 | -------------------------- | ----------------------------------------------------------- |
 | **Nom du paquet**          | `directory-web-template` (racine du monorepo)              |
-| **Licence**                | AGPL-3.0                                                    |
+| **Licence**                | Apache-2.0                                                    |
 | **Prérequis Node.js**      | >= 24.11.0                                                  |
 | **Gestionnaire de paquets**| pnpm avec Turborepo (lockfile : `pnpm-lock.yaml`)           |
 | **Framework**              | Next.js avec React 19                                       |

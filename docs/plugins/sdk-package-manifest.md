@@ -57,7 +57,7 @@ surface is changed.
 | -------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | `name`                                 | `@ever-works/plugin-sdk`                   | The scoped name plugin authors put in `dependencies`. The scope locks the package to the workspace.                           |
 | `version`                              | `0.1.0`                                    | The current SDK version. Plugins gate against it via `manifest.templateRange`.                                                |
-| `license`                              | `AGPL-3.0`                                 | The project's license. Plugins linking against the SDK inherit AGPL obligations when distributed.                             |
+| `license`                              | `Apache-2.0`                               | The project's license. Plugins linking against the SDK choose their own license.                                              |
 | `private`                              | `true`                                     | Blocks accidental `pnpm publish`. The SDK is consumed via `workspace:*` only.                                                 |
 | `type`                                 | `"module"`                                 | The package is a native ESM module. CommonJS hosts must `import()` it dynamically.                                            |
 | `sideEffects`                          | `false`                                    | Opts the package into bundler tree-shaking. Type-only re-exports cost zero bytes at runtime.                                  |
@@ -128,21 +128,18 @@ a **plugin-API event** — every plugin author needs to either widen
 their `templateRange` or accept rejection. The version bump should
 land in the same Spec Kit change that documents the new SDK contract.
 
-### `license` — the AGPL-3.0 obligation chain
+### `license` — Apache-2.0
 
 ```jsonc
-"license": "AGPL-3.0"
+"license": "Apache-2.0"
 ```
 
-The plugin SDK inherits the project's AGPL-3.0 license. Plugins that
-link against the SDK and are distributed (including the network-use
-clause) inherit the AGPL obligations. A plugin author who needs a
-commercial license should reach out via the project's
-[license documentation](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md)
-before publishing a third-party plugin. The license field is here so
-that any tool that scans the workspace for license compatibility
-(`pnpm licenses ls`, `license-checker`, FOSSA, etc.) sees the correct
-license for the SDK and not a default `UNLICENSED` placeholder.
+The plugin SDK is released under the Apache License 2.0, like the rest of the project. A plugin that links against the
+SDK may use any license its author chooses, including a closed-source one. Whoever redistributes code of the SDK with
+it includes a copy of the Apache license and keeps its notices. The license field is here so that any tool
+that scans the workspace for license compatibility (`pnpm licenses ls`, `license-checker`, FOSSA, etc.) sees the correct
+license for the SDK and not a default `UNLICENSED` placeholder. See the
+[LICENSE.md](https://github.com/ever-works/directory-web-template/blob/develop/LICENSE.md) file for the full text.
 
 ### `private` — never published, never resolvable from a registry
 

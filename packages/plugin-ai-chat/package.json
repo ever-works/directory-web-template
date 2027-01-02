@@ -2,7 +2,7 @@
 	"name": "@ever-works/plugin-ai-chat",
 	"version": "0.1.0",
 	"description": "AI chat plugin for the Directory Web Template — Vercel AI SDK chat for visitors, configured from works.yml. See docs/spec/023-ai-chat/.",
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"private": true,
 	"type": "module",
 	"sideEffects": false,

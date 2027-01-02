@@ -167,7 +167,7 @@ Wenn Ihre Änderungen bestehende Funktionalität berühren, stellen Sie sicher, 
 
 ## Lizenz
 
-Das Directory Web Template ist unter der **GNU Affero General Public License v3.0 (AGPL-3.0)** lizenziert. Durch das Einreichen eines Beitrags stimmen Sie zu, dass Ihre Arbeit unter derselben Lizenz lizenziert wird.
+Das Directory Web Template ist unter der **Apache License, Version 2.0** lizenziert. Durch das Einreichen eines Beitrags stimmen Sie zu, dass Ihre Arbeit unter derselben Lizenz lizenziert wird.
 
 ## Verhaltenskodex
 

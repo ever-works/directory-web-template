@@ -2,7 +2,7 @@
 	"name": "@ever-works/plugin-demo",
 	"version": "0.1.0",
 	"description": "Reference / demo plugin for the Directory Web Template plugin system.",
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"private": true,
 	"type": "module",
 	"sideEffects": false,

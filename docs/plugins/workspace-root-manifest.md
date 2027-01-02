@@ -80,7 +80,7 @@ transitive dependencies, the native-build allow-list that gates
 | `name`                                            | `ever-works-monorepo`                                                                                 | The workspace-root identifier. Never published; pnpm uses it only as a label.                                                        |
 | `version`                                         | `0.1.0`                                                                                               | Symbolic — the workspace as a whole has no published artefact. Individual packages have their own version fields.                    |
 | `private`                                         | `true`                                                                                                | Hard-blocks `pnpm publish` against the root. Combined with the per-package `private: true` it guarantees nothing reaches a registry. |
-| `license`                                         | `AGPL-3.0`                                                                                            | The project's license. Inherited by every workspace member that does not override it.                                                |
+| `license`                                         | `Apache-2.0`                                                                                            | The project's license. Inherited by every workspace member that does not override it.                                                |
 | `packageManager`                                  | `pnpm@10.31.0`                                                                                        | The exact pnpm version every contributor and every CI runner must use, enforced by Corepack and `engineStrict`.                      |
 | `engines.node`                                    | `>=24.11.0`                                                                                           | The Node.js floor. Below this version, `pnpm install` and `turbo` will error before any package code is read.                        |
 | `scripts.build`                                   | `turbo run build`                                                                                     | The fan-out script that builds every workspace member in topological order according to [`turbo.json`](./turbo-config.md).           |
@@ -132,7 +132,7 @@ relies on.
 	"name": "ever-works-monorepo",
 	"version": "0.1.0",
 	"private": true,
-	"license": "AGPL-3.0",
+	"license": "Apache-2.0",
 	"packageManager": "pnpm@10.31.0",
 	"engines": {
 		"node": ">=24.11.0"
@@ -236,10 +236,10 @@ Combined with the per-package `private: true` on every workspace
 member, the workspace is closed end-to-end against any registry
 publish path.
 
-### `license` — AGPL-3.0 inheritance root
+### `license` — Apache-2.0 inheritance root
 
 ```jsonc
-"license": "AGPL-3.0"
+"license": "Apache-2.0"
 ```
 
 The root license is the default for any workspace member that does
