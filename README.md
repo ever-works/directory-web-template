@@ -809,7 +809,7 @@ Check the [Next.js deployment docs](https://nextjs.org/docs/app/building-your-ap
 
 ## License
 
-Ever® Works directory web template is open source under the [Apache License, Version 2.0](LICENSE.md). Copyright © 2025-present, Ever Co. LTD (see [NOTICE](NOTICE)).
+Ever® Works directory web template is open source under the [Apache License, Version 2.0](LICENSE.md). Copyright © 2024-present, Ever Co. LTD (see [NOTICE](NOTICE)).
 
 You may use, change and distribute it, in open-source and in closed-source products, under the terms of that license.
 
