@@ -7,6 +7,10 @@ sidebar_position: 99
 
 # Documentation & Specs Change Log
 
+## 2027-01-02
+
+- The project moves to the Apache License 2.0. `LICENSE.md` holds the new text, `NOTICE` is new, and every `package.json`, the README and the docs name the new license. Versions released before 1 January 2027 keep the AGPL v3 (#1362).
+
 ## 2027-01-01
 
 - Follow-up to #1358 for [spec-023](https://github.com/ever-works/directory-web-template/tree/develop/docs/spec/023-ai-chat) and [spec-069](https://github.com/ever-works/directory-web-template/tree/develop/docs/spec/069-agent-card-and-agent-search). `apps/web-e2e` has a hosted search command and checks manifest access. `apps/web` documents exact slug lookup and the unavailable response, and its span fixtures use the published content digests (#1359).
